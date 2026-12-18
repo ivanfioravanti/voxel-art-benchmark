@@ -73,7 +73,12 @@ def inspect_run_dir(run_dir, rel_prefix):
         "parallel_agents": stats.get("parallel_agents") or run_cfg.get("parallel_agents") or len(built_worlds),
         "worlds": built_worlds,
         "has_stats": stats_path.is_file(),
-        "has_contact_sheet": (run_dir / "contact-sheet.png").is_file(),
+        "has_contact_sheet": (run_dir / "contact-sheet.png").is_file() or (run_dir / "contact-sheet.webp").is_file(),
+        "contact_sheet": stats.get("contact_sheet") or (
+            "contact-sheet.png"
+            if (run_dir / "contact-sheet.png").is_file()
+            else ("contact-sheet.webp" if (run_dir / "contact-sheet.webp").is_file() else "")
+        ),
         "has_highlight_reel": (run_dir / "highlight-reel.mp4").is_file(),
         "rendered_voxels": totals.get("rendered_voxels", 0),
         "output_tokens": totals.get("output_tokens", 0),
@@ -100,13 +105,32 @@ def build_runs_index(root=ROOT):
                 info["is_root"] = False
                 entries.append(info)
 
+    examples_dir = root / "examples"
+    example_entries = []
+    if examples_dir.is_dir():
+        for child in sorted(examples_dir.iterdir()):
+            if not child.is_dir() or child.name.startswith("."):
+                continue
+            info = inspect_run_dir(child, f"examples/{child.name}")
+            if info:
+                info["is_root"] = False
+                info["is_example"] = True
+                example_entries.append(info)
+                entries.append(info)
+
+    now_iso = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     payload = {
-        "generated_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "generated_at": now_iso,
         "runs": entries,
     }
     runs_dir.mkdir(parents=True, exist_ok=True)
     out = runs_dir / "index.json"
     out.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
+    if example_entries:
+        (examples_dir / "index.json").write_text(
+            json.dumps({"generated_at": now_iso, "runs": example_entries}, indent=2) + "\n",
+            encoding="utf-8",
+        )
     return out, payload
 
 

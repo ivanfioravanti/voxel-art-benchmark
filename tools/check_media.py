@@ -192,14 +192,16 @@ def check_html(worlds, allow_cdn=False):
 def check_untouched(worlds):
     issues = []
     cat = {w["id"]: w for w in catalog.load_catalog(ROOT).get("worlds", [])}
+    active = {w["id"]: w for w in catalog.active_worlds(ROOT)}
     prompt_style = catalog.load_run_config(ROOT).get("prompt_style") or catalog.DEFAULT_PROMPT_STYLE
     for sid, _ in worlds:
         p = ROOT / sid / "prompt.md"
         if not p.exists():
             issues.append(f"{sid}/prompt.md missing")
             continue
-        if sid in cat:
-            expected = catalog.world_prompt(cat[sid], prompt_style)
+        base_id = active.get(sid, {}).get("base_id", sid)
+        if base_id in cat:
+            expected = catalog.world_prompt(cat[base_id], prompt_style)
             if expected and expected not in p.read_text(encoding="utf-8"):
                 issues.append(f"{sid}/prompt.md text differs from worlds.json ({prompt_style})")
     return issues

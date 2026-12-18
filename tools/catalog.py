@@ -2,6 +2,7 @@
 
 import json
 import math
+import random
 import re
 from pathlib import Path
 
@@ -9,8 +10,8 @@ ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_WORLDS = 16
 DEFAULT_PARALLEL = 16
 VALID_MODES = ("scratch", "studio", "fixed-engine")
-VALID_PROMPT_STYLES = ("standard", "creative")
-DEFAULT_PROMPT_STYLE = "standard"
+VALID_PROMPT_STYLES = ("creative", "standard")
+DEFAULT_PROMPT_STYLE = "creative"
 
 # Author-recommended sampling & reasoning defaults for known model families.
 # Avoids temp=0 greedy collapse/loops on creative & reasoning voxel workloads.
@@ -154,27 +155,90 @@ def load_run_config(root=ROOT):
         return {}
 
 
-def select_worlds(catalog_worlds, count=None, select=None):
-    """Select an ordered subset of worlds by explicit IDs/numbers or count."""
+def _parse_seed(val):
+    if val in (None, "", False):
+        return None
+    if isinstance(val, bool):
+        return None
+    return int(val)
+
+
+def _fresh_seed(used_seeds):
+    rng = random.SystemRandom()
+    for _ in range(1000):
+        cand = rng.randint(10000, 999999)
+        if cand not in used_seeds:
+            used_seeds.add(cand)
+            return cand
+    cand = max(used_seeds, default=10000) + 1
+    used_seeds.add(cand)
+    return cand
+
+
+def select_worlds(catalog_worlds, count=None, select=None, allow_duplicates=True, seeds=None):
+    """Select an ordered list of worlds by explicit IDs/numbers/specs or count.
+
+    When allow_duplicates is True and the same catalog world is selected multiple times,
+    each copy gets a unique instance id (`<base>-1`, `<base>-2`, ...), display title
+    (`<Title> #1`, `<Title> #2`, ...), `base_id`, `variant`, and a distinct integer `seed`.
+    """
     by_id = {w["id"]: w for w in catalog_worlds}
     by_num = {int(w["index"]): w for w in catalog_worlds if str(w.get("index", "")).isdigit()}
+
+    raw_entries = []
     if select:
-        chosen = []
-        seen = set()
-        for item in select:
-            token = str(item).strip()
+        seen_unique = set()
+        for idx, item in enumerate(select):
+            explicit_id = None
+            explicit_title = None
+            explicit_variant = None
+            explicit_seed = None
+            if isinstance(item, dict):
+                token = str(item.get("base_id") or item.get("world") or item.get("id") or "").strip()
+                if item.get("id") and item.get("base_id"):
+                    explicit_id = str(item["id"]).strip()
+                if item.get("title"):
+                    explicit_title = str(item["title"]).strip()
+                if item.get("variant") is not None:
+                    explicit_variant = int(item["variant"])
+                explicit_seed = _parse_seed(item.get("seed"))
+            else:
+                token = str(item).strip()
             if not token:
                 continue
+            if seeds and idx < len(seeds) and explicit_seed is None:
+                explicit_seed = _parse_seed(seeds[idx])
+
             if token.isdigit() and int(token) in by_num:
-                w = by_num[int(token)]
+                base_w = by_num[int(token)]
             elif token in by_id:
-                w = by_id[token]
+                base_w = by_id[token]
             else:
-                raise ValueError(f"Unknown world selector: {token!r}")
-            if w["id"] not in seen:
-                chosen.append(dict(w))
-                seen.add(w["id"])
-        if not chosen:
+                # Support suffixed instance IDs like "medieval-castle-1" when base matches catalog
+                m = re.fullmatch(r"(.+)-(\d+)", token)
+                if m and m.group(1) in by_id:
+                    base_w = by_id[m.group(1)]
+                    explicit_id = explicit_id or token
+                    if explicit_variant is None:
+                        explicit_variant = int(m.group(2))
+                else:
+                    raise ValueError(f"Unknown world selector: {token!r}")
+
+            if not allow_duplicates:
+                if base_w["id"] in seen_unique:
+                    continue
+                seen_unique.add(base_w["id"])
+
+            raw_entries.append(
+                {
+                    "base": base_w,
+                    "explicit_id": explicit_id,
+                    "explicit_title": explicit_title,
+                    "explicit_variant": explicit_variant,
+                    "explicit_seed": explicit_seed,
+                }
+            )
+        if not raw_entries:
             raise ValueError("Selection produced zero worlds")
     else:
         n = DEFAULT_WORLDS if count is None else int(count)
@@ -184,7 +248,71 @@ def select_worlds(catalog_worlds, count=None, select=None):
             raise ValueError(
                 f"Requested {n} worlds, but catalog contains {len(catalog_worlds)}"
             )
-        chosen = [dict(w) for w in catalog_worlds[:n]]
+        for idx, base_w in enumerate(catalog_worlds[:n]):
+            explicit_seed = _parse_seed(seeds[idx]) if (seeds and idx < len(seeds)) else None
+            raw_entries.append(
+                {
+                    "base": base_w,
+                    "explicit_id": None,
+                    "explicit_title": None,
+                    "explicit_variant": None,
+                    "explicit_seed": explicit_seed,
+                }
+            )
+
+    base_counts = {}
+    for entry in raw_entries:
+        bid = entry["base"]["id"]
+        base_counts[bid] = base_counts.get(bid, 0) + 1
+
+    used_seeds = {entry["explicit_seed"] for entry in raw_entries if entry["explicit_seed"] is not None}
+    assigned_seeds = set()
+    used_ids = set()
+    occ = {}
+    chosen = []
+    for entry in raw_entries:
+        base_w = entry["base"]
+        bid = base_w["id"]
+        total_for_base = base_counts[bid]
+        occ[bid] = occ.get(bid, 0) + 1
+        w = dict(base_w)
+        w["base_id"] = bid
+        w["duplicate_count"] = total_for_base
+
+        if total_for_base > 1:
+            variant = entry["explicit_variant"] if entry["explicit_variant"] is not None else occ[bid]
+            inst_id = entry["explicit_id"] or f"{bid}-{variant}"
+            while inst_id in used_ids:
+                variant += 1
+                inst_id = f"{bid}-{variant}"
+            inst_title = entry["explicit_title"] or f"{base_w['title']} #{variant}"
+            if entry["explicit_seed"] is not None and entry["explicit_seed"] not in assigned_seeds:
+                seed = entry["explicit_seed"]
+            else:
+                seed = _fresh_seed(used_seeds | assigned_seeds)
+            assigned_seeds.add(seed)
+            used_seeds.add(seed)
+            w["id"] = inst_id
+            w["title"] = inst_title
+            w["variant"] = variant
+            w["seed"] = seed
+        else:
+            inst_id = entry["explicit_id"] or bid
+            if inst_id in used_ids:
+                suffix = 2
+                while f"{bid}-{suffix}" in used_ids:
+                    suffix += 1
+                inst_id = f"{bid}-{suffix}"
+            seed = entry["explicit_seed"]
+            if seed is not None:
+                assigned_seeds.add(seed)
+            w["id"] = inst_id
+            w["title"] = entry["explicit_title"] or base_w["title"]
+            w["variant"] = entry["explicit_variant"]
+            w["seed"] = seed
+
+        used_ids.add(w["id"])
+        chosen.append(w)
 
     # Re-index sequentially for clean 01..NN numbering in the run
     width = 2 if len(chosen) < 100 else 3
@@ -201,8 +329,11 @@ def active_worlds(root=ROOT):
     by_id = {w["id"]: w for w in catalog_worlds}
     run_cfg = load_run_config(root)
 
+    if isinstance(run_cfg.get("world_specs"), list) and run_cfg["world_specs"]:
+        return select_worlds(catalog_worlds, select=run_cfg["world_specs"], allow_duplicates=True)
+
     if isinstance(run_cfg.get("worlds"), list) and run_cfg["worlds"]:
-        return select_worlds(catalog_worlds, select=run_cfg["worlds"])
+        return select_worlds(catalog_worlds, select=run_cfg["worlds"], allow_duplicates=True)
 
     if isinstance(run_cfg.get("world_count"), int) and run_cfg["world_count"] > 0:
         return select_worlds(catalog_worlds, count=run_cfg["world_count"])

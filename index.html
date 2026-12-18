@@ -631,7 +631,7 @@
       const data = await fetchJson(`${prefix}/benchmark-stats.json`);
       const runCfg = await fetchJson(`${prefix}/tools/run.json`);
       const byId = Object.fromEntries(catalogWorlds.map(w => [w.id, w]));
-      const promptStyle = (data && data.prompt_style) || (runCfg && runCfg.prompt_style) || "standard";
+      const promptStyle = (data && data.prompt_style) || (runCfg && runCfg.prompt_style) || (data ? "standard" : "creative");
       const pickPrompt = meta => (promptStyle === "creative" && meta.prompt_creative) ? meta.prompt_creative : (meta.prompt || "");
 
       if (data && Array.isArray(data.scenes) && data.scenes.length) {
@@ -700,9 +700,20 @@
         headerSub.textContent = `${n} configured voxel worlds · interactive viewer`;
       }
 
-      const sheetUrl = `${prefix}/contact-sheet.png`;
-      contactSheetBtn.href = sheetUrl;
-      contactSheetBtn.classList.toggle("hidden", !(await assetExists(sheetUrl)) || blindMode);
+      const sheetCandidates = [];
+      if (data && data.contact_sheet) sheetCandidates.push(`${prefix}/${data.contact_sheet}`);
+      if (run && run.contact_sheet) sheetCandidates.push(`${prefix}/${run.contact_sheet}`);
+      sheetCandidates.push(`${prefix}/contact-sheet.png`, `${prefix}/contact-sheet.webp`);
+      const uniqueSheets = [...new Set(sheetCandidates)];
+      let resolvedSheet = null;
+      for (const cand of uniqueSheets) {
+        if (await assetExists(cand)) {
+          resolvedSheet = cand;
+          break;
+        }
+      }
+      contactSheetBtn.href = resolvedSheet || `${prefix}/contact-sheet.png`;
+      contactSheetBtn.classList.toggle("hidden", !resolvedSheet || blindMode);
     }
 
     function renderCards() {
@@ -756,17 +767,20 @@
       const sceneUrl = `${leftPrefix}/${scene.id}/index.html`;
       const videoUrl = `${leftPrefix}/${scene.id}/showcase.mp4`;
 
+      const promptUrl = `${leftPrefix}/${scene.id}/prompt.md`;
+      const fallbackPromptUrl = `./${scene.id}/prompt.md`;
       stageTitle.textContent = `${scene.index} · ${scene.title}`;
       promptPreview.textContent = scene.prompt || "";
       promptPreview.title = scene.prompt || "";
       openTabBtn.href = sceneUrl;
-      openPromptBtn.href = `./${scene.id}/prompt.md`;
       showcaseBtn.href = videoUrl;
 
-      const [hasScene, hasVideo] = await Promise.all([
+      const [hasScene, hasVideo, hasRunPrompt] = await Promise.all([
         assetExists(sceneUrl),
-        assetExists(videoUrl)
+        assetExists(videoUrl),
+        assetExists(promptUrl)
       ]);
+      openPromptBtn.href = hasRunPrompt ? promptUrl : fallbackPromptUrl;
       showcaseBtn.classList.toggle("hidden", !hasVideo || blindMode);
 
       if (hasScene) {
@@ -858,22 +872,37 @@
         catalogWorlds = cat.worlds;
       }
 
-      const idxData = await fetchJson("./runs/index.json");
-      if (idxData && Array.isArray(idxData.runs) && idxData.runs.length) {
-        runsIndex = idxData.runs;
+      const [runsIdxData, examplesIdxData] = await Promise.all([
+        fetchJson("./runs/index.json"),
+        fetchJson("./examples/index.json")
+      ]);
+      const mergedRuns = [];
+      const seenPaths = new Set();
+      for (const src of [runsIdxData, examplesIdxData]) {
+        if (src && Array.isArray(src.runs)) {
+          for (const r of src.runs) {
+            if (!r || !r.path || seenPaths.has(r.path)) continue;
+            seenPaths.add(r.path);
+            mergedRuns.push(r);
+          }
+        }
+      }
+      if (mergedRuns.length) {
+        runsIndex = mergedRuns;
         primaryRun = runsIndex[0];
         compareRun = runsIndex[1] || null;
 
-        if (runsIndex.length > 1) {
-          runSelectWrap.classList.add("visible");
-          compareBtn.classList.remove("hidden");
-          blindBtn.classList.remove("hidden");
+        if (runsIndex.length >= 1) {
+          runSelectWrap.classList.toggle("visible", runsIndex.length > 1);
+          compareBtn.classList.toggle("hidden", runsIndex.length <= 1);
+          blindBtn.classList.toggle("hidden", runsIndex.length <= 1);
           runsIndex.forEach((r, i) => {
-            const label = `${r.label} (${r.world_count}W${r.is_root ? " · active" : ""})`;
+            const tag = r.is_root ? " · active" : (r.is_example ? " · example" : "");
+            const label = `${r.label} (${r.world_count}W${tag})`;
             runSelect.add(new Option(label, String(i)));
             compareSelect.add(new Option(label, String(i)));
           });
-          compareSelect.value = "1";
+          if (runsIndex.length > 1) compareSelect.value = "1";
         }
       }
 

@@ -67,179 +67,7 @@ def utc_now():
 
 
 VALID_THINKING = ("off", "minimal", "low", "medium", "high", "xhigh", "max")
-VALID_AGY_EFFORTS = ("none", "low", "medium", "high", "xhigh", "max")
-
-DEFAULT_AGY_MODELS = [
-    "Gemini 4 Neon (High)",
-    "Gemini 4 Neon (XHigh)",
-    "Gemini 4 Neon (Medium)",
-    "Gemini 4 Neon (Low)",
-    "Gemini 4 Carbon (Medium)",
-    "Gemini 4 Carbon (High)",
-    "Gemini 4 Carbon (Low)",
-    "Gemini 4 Hydrogen (High)",
-    "Gemini 4 Hydrogen (XHigh)",
-    "Gemini 4 Hydrogen (Medium)",
-    "Gemini 4 Hydrogen (Low)",
-    "Orchestrator (Neon)",
-    "Orchestrator (Carbon)",
-    "Claude Opus 5.5 (Low)",
-    "Claude Opus 5.5 (Medium)",
-    "Claude Opus 5.5 (High)",
-    "Claude Sonnet 5.5 (Low)",
-    "Claude Sonnet 5.5 (Medium)",
-    "Claude Sonnet 5.5 (High)",
-]
-
-
-def _parse_agy_models_output(stdout_text):
-    """Parse stdout of `agy models` (often tab-separated `slug\\tDisplay Name`) into [{slug, label}]."""
-    import re
-
-    entries = []
-    for raw in (stdout_text or "").splitlines():
-        line = raw.strip()
-        if not line:
-            continue
-        low = line.lower()
-        if low.startswith(("available models", "models:", "error:", "warning:", "usage:", "i1", "e1", "w1", "slug\t", "id\t", "model\t")):
-            continue
-        if line.startswith(("-", "*", "•")):
-            line = line.lstrip("-*• ").strip()
-        if not line or line.startswith("|") or len(line) > 160:
-            continue
-        if "\t" in line:
-            parts = [p.strip() for p in line.split("\t") if p.strip()]
-            slug = parts[0]
-            label = parts[1] if len(parts) > 1 else parts[0]
-        else:
-            parts = [p.strip() for p in re.split(r"\s{2,}", line) if p.strip()]
-            slug = parts[0]
-            label = parts[1] if len(parts) > 1 else parts[0]
-        for suffix in (" (default)", " [default]", " *"):
-            if label.endswith(suffix):
-                label = label[: -len(suffix)].strip()
-            if slug.endswith(suffix):
-                slug = slug[: -len(suffix)].strip()
-        if slug:
-            entries.append({"slug": slug, "label": label})
-    return entries
-
-
-def _group_agy_models(raw_entries):
-    """Group agy model entries into base models with per-effort exact slugs."""
-    import re
-
-    effort_re = re.compile(r"^(.*?)\s*\((none|low|medium|high|xhigh|max)\)$", re.IGNORECASE)
-    slug_effort_re = re.compile(r"[-_](none|low|medium|high|xhigh|max)$", re.IGNORECASE)
-    grouped = {}
-    order = []
-    for item in raw_entries:
-        if isinstance(item, dict):
-            slug = str(item.get("slug") or item.get("label") or "").strip()
-            label = str(item.get("label") or slug).strip()
-        else:
-            slug = str(item).strip()
-            label = slug
-        if not slug:
-            continue
-        m = effort_re.match(label)
-        if m:
-            base = m.group(1).strip()
-            eff = m.group(2).lower()
-        else:
-            base = label
-            sm = slug_effort_re.search(slug)
-            eff = sm.group(1).lower() if sm else ""
-        if base not in grouped:
-            grouped[base] = {
-                "id": base,
-                "name": base,
-                "efforts": [],
-                "effort_slugs": {},
-                "default_slug": slug,
-                "variants": [],
-            }
-            order.append(base)
-        if eff:
-            if eff not in grouped[base]["efforts"]:
-                grouped[base]["efforts"].append(eff)
-            grouped[base]["effort_slugs"][eff] = slug
-        else:
-            grouped[base]["default_slug"] = slug
-        if slug not in grouped[base]["variants"]:
-            grouped[base]["variants"].append(slug)
-    return [grouped[k] for k in order]
-
-
-def _load_agy_custom_models(settings_path=None):
-    """Extract custom model IDs from ~/.gemini/antigravity-cli/settings.json without exposing keys."""
-    p = Path(settings_path).expanduser() if settings_path else Path.home() / ".gemini" / "antigravity-cli" / "settings.json"
-    if not p.is_file():
-        return []
-    try:
-        data = json.loads(p.read_text(encoding="utf-8"))
-    except Exception:
-        return []
-    found = []
-    if isinstance(data, dict):
-        for key in ("customModels", "custom_models", "models"):
-            val = data.get(key)
-            if isinstance(val, list):
-                for item in val:
-                    if isinstance(item, str) and item.strip():
-                        found.append(item.strip())
-                    elif isinstance(item, dict):
-                        mid = item.get("name") or item.get("id") or item.get("model")
-                        if isinstance(mid, str) and mid.strip():
-                            found.append(mid.strip())
-            elif isinstance(val, dict):
-                for k in val.keys():
-                    if isinstance(k, str) and k.strip():
-                        found.append(k.strip())
-    return found
-
-
-def load_agy_models(settings_path=None):
-    """Discover available Antigravity CLI models (live `agy models` + custom settings + built-in fallback)."""
-    discovered = []
-    source = "builtin"
-    agy_bin = shutil.which("agy")
-    if agy_bin:
-        try:
-            res = subprocess.run(
-                [agy_bin, "models"],
-                capture_output=True,
-                text=True,
-                timeout=3.0,
-            )
-            if res.returncode == 0:
-                parsed = _parse_agy_models_output(res.stdout)
-                if parsed:
-                    discovered = parsed
-                    source = "agy models"
-        except Exception:
-            pass
-
-    custom = _load_agy_custom_models(settings_path)
-    combined = list(discovered or [{"slug": m, "label": m} for m in DEFAULT_AGY_MODELS])
-    existing_slugs = {e["slug"] for e in combined}
-    for c in custom:
-        if c not in existing_slugs:
-            combined.append({"slug": c, "label": c})
-            existing_slugs.add(c)
-    if custom and source == "builtin":
-        source = "builtin + settings.json"
-    elif custom:
-        source = f"{source} + settings.json"
-
-    return {
-        "installed": agy_bin is not None,
-        "source": source,
-        "efforts": list(VALID_AGY_EFFORTS),
-        "models": _group_agy_models(combined),
-        "raw_models": [e["slug"] for e in combined],
-    }
+SUPPORTED_BACKENDS = ("pi", "demo")
 
 
 def pi_models_candidates(root=ROOT, explicit_path=None):
@@ -357,16 +185,17 @@ def load_pi_models(root=ROOT, explicit_path=None):
 
 
 def detect_backends():
-    found = {}
-    for name in ("agy", "codex", "pi", "claude"):
-        found[name] = shutil.which(name) is not None
-    found["custom"] = True
-    found["demo"] = True
-    return found
+    return {
+        "pi": shutil.which("pi") is not None,
+        "demo": True,
+    }
 
 
 def build_worker_prompt(world, mode, max_passes=None, prompt_style=catalog.DEFAULT_PROMPT_STYLE):
     wid = world["id"]
+    base_id = world.get("base_id") or wid
+    seed = world.get("seed")
+    variant = world.get("variant")
     target_file = f"{wid}/index.html" if mode == "scratch" else f"src/{wid}.js"
     pass_note = f" Limit yourself to at most {max_passes} visual review passes." if max_passes else ""
     creative_note = (
@@ -374,6 +203,16 @@ def build_worker_prompt(world, mode, max_passes=None, prompt_style=catalog.DEFAU
         if prompt_style == "creative"
         else ""
     )
+    if variant is not None and seed is not None:
+        seed_note = (
+            f" This is independent variant #{variant} of `{base_id}` (seed: {seed}). "
+            f"Use seed {seed} for your procedural RNG (e.g. `V.seed({seed})` or your seeded PRNG) "
+            f"and craft an original composition, layout, and lighting/palette interpretation distinct from other runs."
+        )
+    elif seed is not None:
+        seed_note = f" Use seed {seed} for your procedural RNG (e.g. `V.seed({seed})` or your seeded PRNG)."
+    else:
+        seed_note = ""
     extra = (
         f"Build a completely self-contained single-file HTML voxel scene at `{target_file}`."
         if mode == "scratch"
@@ -381,7 +220,7 @@ def build_worker_prompt(world, mode, max_passes=None, prompt_style=catalog.DEFAU
     )
     return (
         f"You are one parallel scene-author agent in the Voxel Art Benchmark, assigned strictly to world `{wid}` ({world['title']}). "
-        f"Read `{wid}/prompt.md` and `AGENTS.md`. {extra}{creative_note} "
+        f"Read `{wid}/prompt.md` and `AGENTS.md`. {extra}{creative_note}{seed_note} "
         f"Do NOT edit any other world's files, shared engine files, `index.html`, `worlds.json`, or any `prompt.md`.{pass_note} "
         f"Verify with `python3 tools/verify.py {wid}` until zero browser errors, and save `.captures/agents/{wid}/timing.json`."
     )
@@ -393,40 +232,10 @@ def build_command(
     world,
     run_dir,
     model="",
-    custom_cmd="",
     provider="",
     thinking="",
-    effort="",
     sampling=None,
 ):
-    wid = world["id"]
-    if backend == "agy":
-        cmd = ["agy", "-p", prompt, "--output-format", "stream-json"]
-        clean_model = (model or "").strip()
-        if "\t" in clean_model:
-            clean_model = clean_model.split("\t", 1)[0].strip()
-        if clean_model:
-            cmd.extend(["--model", clean_model])
-        eff = (effort or thinking or "").strip().lower()
-        if eff:
-            if eff not in VALID_AGY_EFFORTS:
-                raise ValueError(f"Unsupported agy effort level: {eff!r}")
-            low_m = clean_model.lower()
-            # Avoid --effort when the selected model slug/name already encodes the effort level
-            already_encoded = (
-                low_m.endswith(f"({eff})")
-                or low_m.endswith(f"-{eff}")
-                or low_m.endswith(f"_{eff}")
-            )
-            if not already_encoded:
-                cmd.extend(["--effort", eff])
-        return cmd
-    if backend == "codex":
-        cmd = ["codex", "exec", "--json"]
-        if model:
-            cmd.extend(["-m", model])
-        cmd.append(prompt)
-        return cmd
     if backend == "pi":
         cmd = ["pi", "--mode", "json"]
         if provider:
@@ -439,30 +248,7 @@ def build_command(
             cmd.extend(["--thinking", thinking])
         cmd.append(prompt)
         return cmd
-    if backend == "claude":
-        cmd = ["claude", "-p", prompt, "--output-format", "stream-json", "--verbose"]
-        if model:
-            cmd.extend(["--model", model])
-        return cmd
-    if backend == "custom":
-        if not custom_cmd or not custom_cmd.strip():
-            raise ValueError("Custom backend requires a command template (e.g. 'my-agent --prompt {prompt}')")
-        samp = sampling if isinstance(sampling, dict) else {}
-        tokens = shlex.split(custom_cmd)
-        return [
-            tok.replace("{prompt}", prompt)
-            .replace("{world}", wid)
-            .replace("{dir}", str(run_dir))
-            .replace("{model}", model or "")
-            .replace("{provider}", provider or "")
-            .replace("{thinking}", thinking or "")
-            .replace("{effort}", effort or "")
-            .replace("{temperature}", "" if samp.get("temperature") is None else str(samp["temperature"]))
-            .replace("{top_p}", "" if samp.get("top_p") is None else str(samp["top_p"]))
-            .replace("{top_k}", "" if samp.get("top_k") is None else str(samp["top_k"]))
-            for tok in tokens
-        ]
-    raise ValueError(f"Unsupported backend: {backend!r}")
+    raise ValueError(f"Unsupported backend: {backend!r} (supported: {', '.join(SUPPORTED_BACKENDS)})")
 
 
 def _safe_int(val):
@@ -680,6 +466,9 @@ class AgentSlot:
     def __init__(self, world):
         self.world = world
         self.id = world["id"]
+        self.base_id = world.get("base_id") or world["id"]
+        self.seed = world.get("seed")
+        self.variant = world.get("variant")
         self.index = world["index"]
         self.title = world["title"]
         self.tag = world.get("tag", "Voxel")
@@ -898,6 +687,9 @@ class AgentSlot:
             decode_s = self.decode_seconds + in_flight_decode
             d = {
                 "id": self.id,
+                "base_id": self.base_id,
+                "seed": self.seed,
+                "variant": self.variant,
                 "index": self.index,
                 "title": self.title,
                 "tag": self.tag,
@@ -934,14 +726,12 @@ class ArenaManager:
         self.model = ""
         self.provider = ""
         self.thinking = ""
-        self.effort = ""
         self.hardware = ""
-        self.backend = "demo"
+        self.backend = "pi"
         self.mode = "fixed-engine"
         self.prompt_style = catalog.DEFAULT_PROMPT_STYLE
         self.sampling = {}
         self.max_passes = None
-        self.custom_cmd = ""
         self.auto_finalize = True
         self.running = False
         self.stop_event = threading.Event()
@@ -1055,7 +845,6 @@ class ArenaManager:
             "model": model,
             "provider": self.provider,
             "thinking": self.thinking,
-            "effort": self.effort,
             "hardware": hardware,
             "backend": backend,
             "mode": mode,
@@ -1085,9 +874,9 @@ class ArenaManager:
         count = int(params.get("count", DEFAULT_AGENTS))
         if count < 1 or count > MAX_AGENTS:
             raise ValueError(f"Agent count must be between 1 and {MAX_AGENTS}")
-        backend = str(params.get("backend", "demo")).strip().lower()
-        if backend not in ("agy", "codex", "pi", "claude", "custom", "demo"):
-            raise ValueError(f"Unsupported backend: {backend}")
+        backend = str(params.get("backend", "pi")).strip().lower()
+        if backend not in SUPPORTED_BACKENDS:
+            raise ValueError(f"Unsupported backend: {backend!r} (supported: {', '.join(SUPPORTED_BACKENDS)})")
         mode = str(params.get("mode", "fixed-engine")).strip().lower()
         if mode not in catalog.VALID_MODES:
             raise ValueError(f"Unsupported mode: {mode}")
@@ -1095,17 +884,14 @@ class ArenaManager:
         if prompt_style not in catalog.VALID_PROMPT_STYLES:
             raise ValueError(f"Unsupported prompt_style: {prompt_style}")
 
-        model = str(params.get("model") or ("Demo 16x Voxel Cluster" if backend == "demo" else ("Gemini 4 Neon" if backend == "agy" else "Local Model"))).strip()
+        model = str(params.get("model") or ("Demo 16x Voxel Cluster" if backend == "demo" else "Local Model")).strip()
         provider = str(params.get("provider") or "").strip()
         model_defaults = catalog.resolve_model_defaults(model)
         thinking = str(params.get("thinking") or "").strip().lower()
         if backend == "pi" and not thinking and model_defaults.get("thinking"):
             thinking = str(model_defaults["thinking"]).strip().lower()
-        effort = str(params.get("effort") or "").strip().lower()
         if backend == "pi" and thinking and thinking not in VALID_THINKING:
             raise ValueError(f"Thinking level must be one of {VALID_THINKING}")
-        if backend == "agy" and effort and effort not in VALID_AGY_EFFORTS:
-            raise ValueError(f"Agy effort must be one of {VALID_AGY_EFFORTS}")
 
         def _parse_opt_float(raw, name, lo, hi):
             if raw in (None, ""):
@@ -1134,14 +920,12 @@ class ArenaManager:
             "top_p": raw_top_p if raw_top_p is not None else model_defaults["top_p"],
             "top_k": raw_top_k if raw_top_k is not None else model_defaults["top_k"],
             "thinking": thinking or model_defaults.get("thinking") or "",
-            "effort": effort or model_defaults.get("effort") or "",
             "provider": provider,
             "source": "explicit" if explicit_sampling else "auto-default",
             "note": model_defaults["note"],
         }
         sampling_cfg = {k: v for k, v in sampling_cfg.items() if v not in (None, "")}
         hardware = str(params.get("hardware") or "").strip()
-        custom_cmd = str(params.get("custom_cmd") or "").strip()
         max_passes = params.get("max_passes")
         max_passes = int(max_passes) if max_passes not in (None, "", 0) else None
         auto_finalize = params.get("auto_finalize", True)
@@ -1152,11 +936,12 @@ class ArenaManager:
         select = params.get("worlds") or None
         if isinstance(select, str):
             select = [p.strip() for p in select.split(",") if p.strip()] or None
+        seeds = params.get("seeds") if isinstance(params.get("seeds"), list) else None
 
         self.stop_all()
 
         all_w = self.catalog_worlds()
-        selected = catalog.select_worlds(all_w, count=count, select=select)
+        selected = catalog.select_worlds(all_w, count=count, select=select, allow_duplicates=True, seeds=seeds)
         if len(selected) > MAX_AGENTS:
             selected = selected[:MAX_AGENTS]
 
@@ -1175,7 +960,7 @@ class ArenaManager:
                 model,
                 hardware=hardware,
                 worlds_count=len(selected),
-                select=[w["id"] for w in selected],
+                select=selected,
                 parallel=len(selected),
                 mode=mode,
                 prompt_style=prompt_style,
@@ -1210,14 +995,12 @@ class ArenaManager:
             self.model = model
             self.provider = provider
             self.thinking = thinking
-            self.effort = effort
             self.hardware = hardware
             self.backend = backend
             self.mode = mode
             self.prompt_style = prompt_style
             self.sampling = sampling_cfg
             self.max_passes = max_passes
-            self.custom_cmd = custom_cmd
             self.auto_finalize = auto_finalize
             self.postproc = self._empty_postproc()
             self.stop_event = threading.Event()
@@ -1389,15 +1172,19 @@ class ArenaManager:
         self._check_run_finished()
 
     def _run_demo_slot(self, slot, slot_idx):
-        rng = random.Random(1000 + slot_idx * 97)
+        demo_seed = slot.seed if slot.seed is not None else (1000 + slot_idx * 97)
+        rng = random.Random(demo_seed)
         base_rate = rng.uniform(24.0, 38.0)  # realistic per-agent tok/s on 16-way cluster
         total_steps = rng.randint(24, 34)
-        self._append_log(slot, f"$ {self.backend} --world {slot.id} --mode {self.mode} --prompt-style {self.prompt_style}")
+        seed_flag = f" --seed {slot.seed}" if slot.seed is not None else ""
+        self._append_log(slot, f"$ {self.backend} --world {slot.id} --mode {self.mode} --prompt-style {self.prompt_style}{seed_flag}")
         offset = slot_idx % len(DEMO_SNIPPETS)
         for step in range(total_steps):
             if self.stop_event.is_set() or slot.status == "stopped":
                 return
             snippet = DEMO_SNIPPETS[(step + offset) % len(DEMO_SNIPPETS)].replace("{world}", slot.id)
+            if slot.seed is not None:
+                snippet = snippet.replace("V.seed(4096)", f"V.seed({slot.seed})")
             if "[preview]" in snippet:
                 with slot.lock:
                     slot.passes += 1
@@ -1444,10 +1231,8 @@ class ArenaManager:
             slot.world,
             self.run_dir,
             self.model,
-            self.custom_cmd,
             provider=self.provider,
             thinking=self.thinking,
-            effort=self.effort,
             sampling=self.sampling,
         )
         self._append_log(slot, f"$ {' '.join(shlex.quote(c) for c in cmd[:4])} ...")
@@ -1457,6 +1242,10 @@ class ArenaManager:
         env["VOXEL_TRACE"] = self.run_id
         env["VOXEL_SOURCE"] = "1"
         env["VOXEL_DIFF"] = "1"
+        env["VOXEL_WORLD"] = slot.id
+        env["VOXEL_BASE_WORLD"] = slot.base_id
+        if slot.seed is not None:
+            env["VOXEL_SEED"] = str(slot.seed)
         if self.sampling.get("temperature") is not None:
             env["VOXEL_TEMPERATURE"] = str(self.sampling["temperature"])
         if self.sampling.get("top_p") is not None:
@@ -1470,6 +1259,7 @@ class ArenaManager:
             cmd,
             cwd=str(self.run_dir),
             env=env,
+            stdin=subprocess.DEVNULL,
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
             text=True,
@@ -1485,7 +1275,7 @@ class ArenaManager:
             self._kill_proc_group(proc, grace_s=0.5)
             return
 
-        json_only = self.backend in ("pi", "agy", "codex", "claude")
+        json_only = self.backend == "pi"
         assert proc.stdout is not None
         try:
             for raw_line in proc.stdout:
@@ -1828,9 +1618,7 @@ def make_handler(manager):
                         "model_defaults": catalog.MODEL_SAMPLING_DEFAULTS,
                         "fallback_default": catalog.FALLBACK_SAMPLING_DEFAULT,
                         "thinking_levels": list(VALID_THINKING),
-                        "agy_efforts": list(VALID_AGY_EFFORTS),
                         "pi_models": load_pi_models(manager.root, manager.pi_models_path),
-                        "agy_models": load_agy_models(),
                         "worlds": manager.catalog_worlds(),
                         "state": manager.aggregate_snapshot(include_logs=True),
                     }
@@ -1839,10 +1627,6 @@ def make_handler(manager):
 
             if path == "/api/pi-models":
                 self._send_json(load_pi_models(manager.root, manager.pi_models_path))
-                return
-
-            if path == "/api/agy-models":
-                self._send_json(load_agy_models())
                 return
 
             if path == "/api/state":

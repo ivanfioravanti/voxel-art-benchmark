@@ -1,0 +1,3664 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Desert Canyon Oasis — Voxel World</title>
+<link rel="icon" href="data:,">
+<style>
+  :root { color-scheme: dark; --ink:#070a11; --gold:#f2c777; }
+  * { box-sizing: border-box; }
+  html, body { width:100%; height:100%; margin:0; overflow:hidden; background:var(--ink); }
+  body { font-family:"Avenir Next","Helvetica Neue",Helvetica,Arial,sans-serif; color:#fff; -webkit-font-smoothing:antialiased; }
+  #stage { display:block; width:100vw; height:100vh; touch-action:none; cursor:grab; outline:none; background:#070a11; }
+  #stage:active { cursor:grabbing; }
+  #hud { position:fixed; inset:0; z-index:3; pointer-events:none; padding:clamp(18px,3vw,42px); display:flex; flex-direction:column; justify-content:space-between; transition:opacity .4s ease; }
+  body.hide-hud #hud, body.capture #hud { opacity:0; pointer-events:none; }
+  body.hide-hud #hud * , body.capture #hud * { pointer-events:none !important; }
+  .top { display:flex; align-items:flex-start; justify-content:space-between; gap:20px; }
+  .eyebrow { font-size:clamp(9px,.82vw,12px); font-weight:600; letter-spacing:.24em; text-transform:uppercase; color:rgba(255,255,255,.66); text-shadow:0 1px 14px rgba(0,0,0,.75); }
+  .eyebrow b { color:var(--gold); font-weight:700; }
+  .hud-title { margin-top:9px; font-size:clamp(28px,3.35vw,52px); line-height:.96; font-weight:700; letter-spacing:-.035em; max-width:15em; text-shadow:0 3px 28px rgba(0,0,0,.6); }
+  .hud-sub { margin-top:10px; font-size:clamp(11px,1.02vw,15px); line-height:1.45; max-width:34em; color:rgba(255,255,255,.82); text-shadow:0 1px 14px rgba(0,0,0,.85); }
+  .actions { display:flex; flex-wrap:wrap; justify-content:flex-end; gap:7px; pointer-events:auto; max-width:56vw; }
+  .pill { appearance:none; border:1px solid rgba(255,255,255,.2); border-radius:999px; background:rgba(7,11,20,.42); backdrop-filter:blur(12px); -webkit-backdrop-filter:blur(12px); color:rgba(255,255,255,.86); font:600 11px/1 "Avenir Next","Helvetica Neue",sans-serif; letter-spacing:.045em; padding:8px 12px; cursor:pointer; transition:background .18s,border-color .18s,color .18s; white-space:nowrap; }
+  .pill:hover { background:rgba(18,26,42,.7); border-color:rgba(255,255,255,.42); color:#fff; }
+  .pill.on { border-color:rgba(242,199,119,.7); color:#ffe4b0; background:rgba(54,38,16,.5); }
+  .pill .k { opacity:.55; margin-right:5px; font-weight:700; }
+  .bottom { display:flex; align-items:flex-end; justify-content:space-between; gap:18px; }
+  .hint { font-size:clamp(10px,.86vw,12.5px); line-height:1.55; color:rgba(255,255,255,.78); text-shadow:0 1px 14px rgba(0,0,0,.9); }
+  .hint b { color:#ffe0a8; font-weight:600; }
+  .hint .sep { opacity:.35; padding:0 5px; }
+  .chips { display:flex; flex-direction:column; align-items:flex-end; gap:7px; }
+  .chip { border:1px solid rgba(255,255,255,.18); border-radius:999px; padding:7px 11px; background:rgba(7,11,20,.38); backdrop-filter:blur(12px); -webkit-backdrop-filter:blur(12px); font-size:clamp(9px,.8vw,11.5px); letter-spacing:.11em; text-transform:uppercase; color:rgba(255,255,255,.8); white-space:nowrap; }
+  .chip b { color:#fff; font-weight:700; letter-spacing:.04em; }
+  #loading { position:fixed; inset:0; z-index:6; background:radial-gradient(circle at 50% 46%, #131b2b 0%, #070a11 70%); display:flex; flex-direction:column; align-items:center; justify-content:center; gap:14px; transition:opacity .5s ease; pointer-events:none; }
+  #loading.done { opacity:0; }
+  .load-mark { width:34px; height:34px; border:2px solid rgba(255,255,255,.16); border-top-color:var(--gold); border-radius:50%; animation:spin 1s linear infinite; }
+  .load-text { font-size:11px; letter-spacing:.26em; text-transform:uppercase; color:rgba(255,255,255,.62); }
+  @keyframes spin { to { transform:rotate(360deg); } }
+  #nogl, #fatal { display:none; position:fixed; inset:0; z-index:10; align-items:center; justify-content:center; padding:32px; text-align:center; background:#0b1020; }
+  #nogl h1, #fatal h1 { font-size:22px; margin:0 0 8px; }
+  #nogl p, #fatal p { color:#aab6cc; font-size:13px; line-height:1.6; margin:0; }
+  #fatal pre { margin-top:14px; max-width:80vw; overflow:auto; text-align:left; font:11px/1.5 Menlo,monospace; color:#ffb4a8; background:rgba(255,255,255,.05); padding:12px 14px; border-radius:10px; }
+  body.no-webgl #nogl { display:flex; }
+  body.fatal #fatal { display:flex; }
+  @media (max-width:760px) {
+    .actions { max-width:62vw; }
+    .hint .desktop { display:none; }
+    .hud-sub { display:none; }
+    .chips .chip.secondary { display:none; }
+  }
+</style>
+</head>
+<body>
+<canvas id="stage" tabindex="0" role="img" aria-label="Desert Canyon Oasis. Drag to orbit, right-drag or shift-drag to pan, scroll or pinch to zoom. Space pauses, Home resets, O toggles auto-orbit, H hides the overlay."></canvas>
+<div id="hud">
+  <div class="top">
+    <div>
+      <div class="eyebrow">8-World Voxel Art Benchmark <span style="opacity:.45">/</span> <b>12 / 08</b></div>
+      <div class="hud-title">Desert Canyon Oasis</div>
+      <div class="hud-sub" id="hudSub"></div>
+    </div>
+    <div class="actions" id="actions">
+      <button class="pill" id="btnAuto" type="button" title="Toggle gentle auto-orbit (O)"><span class="k">O</span>Auto-orbit</button>
+      <button class="pill" id="btnHide" type="button" title="Hide all interface overlays (H)"><span class="k">H</span>Hide UI</button>
+    </div>
+  </div>
+  <div class="bottom">
+    <div class="hint">
+      <span class="desktop"><b>Drag</b> orbit<span class="sep">·</span><b>Scroll</b> zoom<span class="sep">·</span><b>Right-drag</b> pan<span class="sep">·</span><b>Space</b> pause<span class="sep">·</span><b>O</b> auto-orbit<span class="sep">·</span><b>H</b> hide UI</span>
+      <span style="display:none" class="mobile"><b>Drag</b> orbit · <b>Pinch</b> zoom · <b>Two-finger drag</b> pan</span>
+    </div>
+    <div class="chips">
+      <div class="chip"><b id="chipVox">0</b> voxels <span style="opacity:.4">·</span> WebGL 2</div>
+      <div class="chip secondary">single-file standalone</div>
+    </div>
+  </div>
+</div>
+<div id="loading"><div class="load-mark"></div><div class="load-text">Assembling voxel world</div></div>
+<div id="nogl"><div><h1>WebGL 2 is needed to view this world</h1><p>Try a current desktop or mobile browser with hardware acceleration enabled.</p></div></div>
+<div id="fatal"><div><h1>This world hit a rendering error</h1><p id="fatalMsg">Please reload the page.</p><pre id="fatalDetail"></pre></div></div>
+<script>
+'use strict';
+/* ============================================================================
+   Voxel Forge — compact WebGL2 voxel scene engine
+   Instanced cuboids · sun + PCF shadows · HDR bloom · planar water reflections
+   · procedural sky · FXAA · voxel text · dynamic groups & particles
+   ========================================================================== */
+(() => {
+'use strict';
+
+const PI = Math.PI, TAU = PI * 2, RAD = PI / 180;
+const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+const lerp = (a, b, t) => a + (b - a) * t;
+
+/* ------------------------------------------------------------------ RNG */
+let _seed = 0x51f15e;
+function seedRng(n) { _seed = (n >>> 0) || 1; }
+function rand() {
+  _seed = (_seed + 0x6D2B79F5) >>> 0;
+  let t = _seed;
+  t = Math.imul(t ^ (t >>> 15), t | 1);
+  t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+  return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+}
+const rrange = (a, b) => {
+  if (a === undefined) { a = 0; b = 1; }
+  else if (b === undefined) { b = a; a = 0; }
+  return a + (b - a) * rand();
+};
+const pick = (arr) => arr[Math.floor(rand() * arr.length)];
+const chance = (p) => rand() < p;
+
+/* --------------------------------------------------------------- COLOURS */
+function srgbToLinear(c) { return c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4); }
+const _hexCache = new Map();
+function hexToLinear(hex) {
+  let h = hex.trim();
+  if (h[0] === '#') h = h.slice(1);
+  if (h.length === 3) h = h[0] + h[0] + h[1] + h[1] + h[2] + h[2];
+  if (!/^[0-9a-fA-F]{6}$/.test(h)) throw new Error('Invalid colour: ' + JSON.stringify(hex));
+  let v = _hexCache.get(h);
+  if (!v) {
+    v = [srgbToLinear(parseInt(h.slice(0, 2), 16) / 255),
+         srgbToLinear(parseInt(h.slice(2, 4), 16) / 255),
+         srgbToLinear(parseInt(h.slice(4, 6), 16) / 255)];
+    _hexCache.set(h, v);
+  }
+  return v;
+}
+function parseColor(value) {
+  if (Array.isArray(value)) {
+    if (value.length === 3 && typeof value[0] === 'number') {
+      return [value[0], value[1], value[2]];
+    }
+    return parseColor(value[Math.floor(rand() * value.length)]);
+  }
+  if (typeof value !== 'string') throw new Error('Colour must be a hex string or array');
+  let s = value.trim();
+  if (!s) throw new Error('Empty colour');
+  if (/\s/.test(s)) {
+    const parts = s.split(/\s+/);
+    return hexToLinear(parts[Math.floor(rand() * parts.length)]);
+  }
+  return hexToLinear(s);
+}
+
+/* ------------------------------------------------------------ QUATERNIONS */
+/* Euler degrees, order: rotate X (pitch), then Y (yaw), then Z (roll). */
+function qFromEuler(deg) {
+  const rx = (deg[0] || 0) * RAD * 0.5, ry = (deg[1] || 0) * RAD * 0.5, rz = (deg[2] || 0) * RAD * 0.5;
+  const cx = Math.cos(rx), sx = Math.sin(rx), cy = Math.cos(ry), sy = Math.sin(ry), cz = Math.cos(rz), sz = Math.sin(rz);
+  return [
+    sx * cy * cz - cx * sy * sz,
+    cx * sy * cz + sx * cy * sz,
+    cx * cy * sz - sx * sy * cz,
+    cx * cy * cz + sx * sy * sz,
+  ];
+}
+function qMul(a, b) {
+  return [
+    a[3] * b[0] + a[0] * b[3] + a[1] * b[2] - a[2] * b[1],
+    a[3] * b[1] - a[0] * b[2] + a[1] * b[3] + a[2] * b[0],
+    a[3] * b[2] + a[0] * b[1] - a[1] * b[0] + a[2] * b[3],
+    a[3] * b[3] - a[0] * b[0] - a[1] * b[1] - a[2] * b[2],
+  ];
+}
+function qNorm(q) {
+  const l = Math.hypot(q[0], q[1], q[2], q[3]) || 1;
+  return [q[0] / l, q[1] / l, q[2] / l, q[3] / l];
+}
+function qRot(q, v) {
+  const x = q[0], y = q[1], z = q[2], w = q[3];
+  const ix = w * v[0] + y * v[2] - z * v[1];
+  const iy = w * v[1] + z * v[0] - x * v[2];
+  const iz = w * v[2] + x * v[1] - y * v[0];
+  const iw = -x * v[0] - y * v[1] - z * v[2];
+  return [
+    ix * w + iw * -x + iy * -z - iz * -y,
+    iy * w + iw * -y + iz * -x - ix * -z,
+    iz * w + iw * -z + ix * -y - iy * -x,
+  ];
+}
+const QI = [0, 0, 0, 1];
+function qFromUnitVectors(a, b) {
+  const d = a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+  if (d > 0.999999) return QI;
+  if (d < -0.999999) {
+    let axis = Math.abs(a[0]) < 0.9 ? [1, 0, 0] : [0, 1, 0];
+    const cx = a[1] * axis[2] - a[2] * axis[1];
+    const cy = a[2] * axis[0] - a[0] * axis[2];
+    const cz = a[0] * axis[1] - a[1] * axis[0];
+    const l = Math.hypot(cx, cy, cz) || 1;
+    return [cx / l, cy / l, cz / l, 0];
+  }
+  const cx = a[1] * b[2] - a[2] * b[1];
+  const cy = a[2] * b[0] - a[0] * b[2];
+  const cz = a[0] * b[1] - a[1] * b[0];
+  return qNorm([cx, cy, cz, 1 + d]);
+}
+
+/* ----------------------------------------------------------------- MAT4 */
+function m4Mul(a, b) {
+  const o = new Float32Array(16);
+  for (let c = 0; c < 4; c++) {
+    for (let r = 0; r < 4; r++) {
+      o[c * 4 + r] = a[r] * b[c * 4] + a[4 + r] * b[c * 4 + 1] + a[8 + r] * b[c * 4 + 2] + a[12 + r] * b[c * 4 + 3];
+    }
+  }
+  return o;
+}
+function m4Perspective(fovy, aspect, near, far) {
+  const f = 1 / Math.tan(fovy * 0.5), o = new Float32Array(16);
+  o[0] = f / aspect; o[5] = f; o[10] = (far + near) / (near - far); o[11] = -1; o[14] = (2 * far * near) / (near - far);
+  return o;
+}
+function m4LookAt(eye, target, up) {
+  let zx = eye[0] - target[0], zy = eye[1] - target[1], zz = eye[2] - target[2];
+  let l = Math.hypot(zx, zy, zz) || 1; zx /= l; zy /= l; zz /= l;
+  let xx = up[1] * zz - up[2] * zy, xy = up[2] * zx - up[0] * zz, xz = up[0] * zy - up[1] * zx;
+  l = Math.hypot(xx, xy, xz) || 1; xx /= l; xy /= l; xz /= l;
+  const yx = zy * xz - zz * xy, yy = zz * xx - zx * xz, yz = zx * xy - zy * xx;
+  return new Float32Array([
+    xx, yx, zx, 0,
+    xy, yy, zy, 0,
+    xz, yz, zz, 0,
+    -(xx * eye[0] + xy * eye[1] + xz * eye[2]),
+    -(yx * eye[0] + yy * eye[1] + yz * eye[2]),
+    -(zx * eye[0] + zy * eye[1] + zz * eye[2]),
+    1,
+  ]);
+}
+function m4Ortho(l, r, b, t, n, f) {
+  const o = new Float32Array(16);
+  o[0] = 2 / (r - l); o[5] = 2 / (t - b); o[10] = -2 / (f - n);
+  o[12] = -(r + l) / (r - l); o[13] = -(t + b) / (t - b); o[14] = -(f + n) / (f - n); o[15] = 1;
+  return o;
+}
+
+/* --------------------------------------------------------------- 5x7 FONT */
+const FONT = {
+  A: ['01110', '10001', '10001', '11111', '10001', '10001', '10001'],
+  B: ['11110', '10001', '10001', '11110', '10001', '10001', '11110'],
+  C: ['01110', '10001', '10000', '10000', '10000', '10001', '01110'],
+  D: ['11110', '10001', '10001', '10001', '10001', '10001', '11110'],
+  E: ['11111', '10000', '10000', '11110', '10000', '10000', '11111'],
+  F: ['11111', '10000', '10000', '11110', '10000', '10000', '10000'],
+  G: ['01110', '10001', '10000', '10111', '10001', '10001', '01111'],
+  H: ['10001', '10001', '10001', '11111', '10001', '10001', '10001'],
+  I: ['11111', '00100', '00100', '00100', '00100', '00100', '11111'],
+  J: ['00111', '00010', '00010', '00010', '00010', '10010', '01100'],
+  K: ['10001', '10010', '10100', '11000', '10100', '10010', '10001'],
+  L: ['10000', '10000', '10000', '10000', '10000', '10000', '11111'],
+  M: ['10001', '11011', '10101', '10101', '10001', '10001', '10001'],
+  N: ['10001', '11001', '10101', '10011', '10001', '10001', '10001'],
+  O: ['01110', '10001', '10001', '10001', '10001', '10001', '01110'],
+  P: ['11110', '10001', '10001', '11110', '10000', '10000', '10000'],
+  Q: ['01110', '10001', '10001', '10001', '10101', '10010', '01101'],
+  R: ['11110', '10001', '10001', '11110', '10100', '10010', '10001'],
+  S: ['01111', '10000', '10000', '01110', '00001', '00001', '11110'],
+  T: ['11111', '00100', '00100', '00100', '00100', '00100', '00100'],
+  U: ['10001', '10001', '10001', '10001', '10001', '10001', '01110'],
+  V: ['10001', '10001', '10001', '10001', '10001', '01010', '00100'],
+  W: ['10001', '10001', '10001', '10101', '10101', '10101', '01010'],
+  X: ['10001', '10001', '01010', '00100', '01010', '10001', '10001'],
+  Y: ['10001', '10001', '01010', '00100', '00100', '00100', '00100'],
+  Z: ['11111', '00001', '00010', '00100', '01000', '10000', '11111'],
+  '0': ['01110', '10001', '10011', '10101', '11001', '10001', '01110'],
+  '1': ['00100', '01100', '00100', '00100', '00100', '00100', '01110'],
+  '2': ['01110', '10001', '00001', '00010', '00100', '01000', '11111'],
+  '3': ['11110', '00001', '00001', '01110', '00001', '00001', '11110'],
+  '4': ['00010', '00110', '01010', '10010', '11111', '00010', '00010'],
+  '5': ['11111', '10000', '11110', '00001', '00001', '10001', '01110'],
+  '6': ['00110', '01000', '10000', '11110', '10001', '10001', '01110'],
+  '7': ['11111', '00001', '00010', '00100', '01000', '01000', '01000'],
+  '8': ['01110', '10001', '10001', '01110', '10001', '10001', '01110'],
+  '9': ['01110', '10001', '10001', '01111', '00001', '00010', '01100'],
+  ' ': ['00000', '00000', '00000', '00000', '00000', '00000', '00000'],
+  '.': ['00000', '00000', '00000', '00000', '00000', '01100', '01100'],
+  ',': ['00000', '00000', '00000', '00000', '01100', '00100', '01000'],
+  '-': ['00000', '00000', '00000', '11111', '00000', '00000', '00000'],
+  '!': ['00100', '00100', '00100', '00100', '00100', '00000', '00100'],
+  "'": ['00100', '00100', '00000', '00000', '00000', '00000', '00000'],
+  ':': ['00000', '01100', '01100', '00000', '01100', '01100', '00000'],
+  '/': ['00001', '00010', '00010', '00100', '01000', '01000', '10000'],
+  '?': ['01110', '10001', '00001', '00010', '00100', '00000', '00100'],
+  '&': ['01100', '10010', '10100', '01000', '10101', '10010', '01101'],
+  '+': ['00000', '00100', '00100', '11111', '00100', '00100', '00000'],
+  '=': ['00000', '00000', '11111', '00000', '11111', '00000', '00000'],
+  '_': ['00000', '00000', '00000', '00000', '00000', '00000', '11111'],
+  '*': ['00000', '10101', '01110', '11111', '01110', '10101', '00000'],
+  '<': ['00001', '00010', '00100', '01000', '00100', '00010', '00001'],
+  '>': ['10000', '01000', '00100', '00010', '00100', '01000', '10000'],
+  '(': ['00010', '00100', '01000', '01000', '01000', '00100', '00010'],
+  ')': ['01000', '00100', '00010', '00010', '00010', '00100', '01000'],
+  '#': ['01010', '01010', '11111', '01010', '11111', '01010', '01010'],
+};
+
+/* ----------------------------------------------------------------- STATE */
+const DEFAULTS = {
+  fov: 38,
+  exposure: 1.0,
+  grade: { contrast: 1.035, saturation: 1.07 },
+  vignette: 0.34,
+  grain: 0.018,
+  sun: { azimuth: -38, elevation: 36, color: '#fff0d2', intensity: 2.25 },
+  sky: { zenith: '#3d74c4', horizon: '#ffd8b2', ground: '#d6a27e', sunColor: '#ffe4b8', sunSize: 0.03, sunGlow: 0.85, stars: 0, clouds: 0.0, cloudColor: '#ffffff', cloudSpeed: 0.004 },
+  ambient: { sky: '#a7c2ee', ground: '#786a58', intensity: 0.62 },
+  fog: { color: null, density: 0.0026, start: 95, max: 0.82 },
+  bloom: { strength: 0.55, threshold: 1.0, knee: 0.45, radius: 1.25 },
+  shadow: { enabled: true, center: null, span: 0, strength: 0.88, resolution: 2048, bias: 0.0005, normalBias: 0.12, softness: 1.6 },
+  water: null,
+  camera: { minDist: 10, maxDist: 320, minPitch: 3, maxPitch: 86, autoOrbit: 1.35 },
+  timeSpeed: 1.0,
+  fxaa: true,
+};
+
+function deepMerge(base, over) {
+  if (over === undefined || over === null) return structuredClone(base);
+  if (Array.isArray(base) || Array.isArray(over) || typeof base !== 'object' || typeof over !== 'object' || base === null || over === null) return structuredClone(over);
+  const out = {};
+  for (const k of new Set([...Object.keys(base), ...Object.keys(over)])) {
+    if (k in over) out[k] = k in base ? deepMerge(base[k], over[k]) : structuredClone(over[k]);
+    else out[k] = structuredClone(base[k]);
+  }
+  return out;
+}
+
+const V = {};
+window.V = V;
+
+let stage = null;               // active build context
+const boxes = [];               // static / group-member records
+const dynHandles = [];          // V.dyn handles
+const groups = [];              // V.group objects
+let finalized = false;
+let worldAPI = null;
+
+function requireBuilding(what) {
+  if (finalized) throw new Error(what + '() cannot be called after the world is built');
+}
+function requireLive() {
+  if (!finalized) throw new Error('World has not been built yet');
+}
+
+/* ----------------------------------------------------------- AUTHOR HELPERS */
+V.seed = (n) => { seedRng(n); };
+V.rand = rrange;
+V.range = rrange;
+V.pick = pick;
+V.chance = chance;
+V.clamp = clamp;
+V.lerp = lerp;
+V.mix = (a, b, t) => {
+  const ca = parseColor(a), cb = parseColor(b);
+  return [lerp(ca[0], cb[0], t), lerp(ca[1], cb[1], t), lerp(ca[2], cb[2], t)];
+};
+V.shade = (c, f) => {
+  const ca = parseColor(c);
+  return [Math.min(1, ca[0] * f), Math.min(1, ca[1] * f), Math.min(1, ca[2] * f)];
+};
+V.palette = (...args) => args.flat().join(' ');
+
+V.group = (opts = {}) => {
+  requireBuilding('group');
+  const g = {
+    x: opts.x || 0, y: opts.y || 0, z: opts.z || 0,
+    quat: qFromEuler(opts.rot || [0, 0, 0]),
+    dynamic: !!opts.dynamic,
+    visible: opts.visible !== false,
+    members: [],
+    set(patch) {
+      if (!this.dynamic) throw new Error('Only groups created with {dynamic:true} can be animated');
+      if (patch.x !== undefined) this.x = patch.x;
+      if (patch.y !== undefined) this.y = patch.y;
+      if (patch.z !== undefined) this.z = patch.z;
+      if (patch.rot !== undefined) this.quat = qFromEuler(patch.rot);
+      if (patch.visible !== undefined) this.visible = patch.visible;
+      return this;
+    },
+  };
+  groups.push(g);
+  return g;
+};
+
+function pushBox(x, y, z, w, h, d, color, opts = {}, quatOverride) {
+  const rec = {
+    x, y, z, w, h, d,
+    c: parseColor(color),
+    glow: opts.glow || 0,
+    quat: quatOverride || qFromEuler(opts.rot || [0, 0, 0]),
+    group: opts.group || null,
+    visible: opts.visible !== false,
+  };
+  if (rec.group && !rec.group.dynamic) rec.group.members.push(rec);
+  boxes.push(rec);
+  return rec;
+}
+V.box = (x, y, z, w, h, d, color, opts = {}) => {
+  requireBuilding('box');
+  return pushBox(x, y, z, w, h, d, color, opts);
+};
+
+V.dyn = (x, y, z, w, h, d, color, opts = {}) => {
+  requireBuilding('dyn');
+  const handle = {
+    x, y, z, w, h, d,
+    c: parseColor(color),
+    glow: opts.glow || 0,
+    quat: qFromEuler(opts.rot || [0, 0, 0]),
+    group: opts.group || null,
+    visible: opts.visible !== false,
+    _slot: -1,
+    _kind: 'dyn',
+    set(patch) {
+      if (patch.x !== undefined) this.x = patch.x;
+      if (patch.y !== undefined) this.y = patch.y;
+      if (patch.z !== undefined) this.z = patch.z;
+      if (patch.w !== undefined) this.w = patch.w;
+      if (patch.h !== undefined) this.h = patch.h;
+      if (patch.d !== undefined) this.d = patch.d;
+      if (patch.color !== undefined) this.c = parseColor(patch.color);
+      if (patch.glow !== undefined) this.glow = patch.glow;
+      if (patch.rot !== undefined) this.quat = qFromEuler(patch.rot);
+      if (patch.visible !== undefined) this.visible = patch.visible;
+      return this;
+    },
+  };
+  handle.set = handle.set.bind(handle);
+  dynHandles.push(handle);
+  return handle;
+};
+
+V.line = (x1, y1, z1, x2, y2, z2, thickness, color, opts = {}) => {
+  requireBuilding('line');
+  const dx = x2 - x1, dy = y2 - y1, dz = z2 - z1;
+  const len = Math.hypot(dx, dy, dz);
+  if (len < 1e-6) return null;
+  const q = qFromUnitVectors([0, 1, 0], [dx / len, dy / len, dz / len]);
+  return pushBox((x1 + x2) / 2, (y1 + y2) / 2, (z1 + z2) / 2, thickness, len, thickness, color, opts, q);
+};
+
+V.rope = (x1, y1, z1, x2, y2, z2, sag, thickness, color, opts = {}) => {
+  requireBuilding('rope');
+  const segs = opts.segments || 12;
+  let px = x1, py = y1, pz = z1;
+  for (let i = 1; i <= segs; i++) {
+    const u = i / segs;
+    const nx = lerp(x1, x2, u), nz = lerp(z1, z2, u);
+    const ny = lerp(y1, y2, u) - sag * 4 * u * (1 - u);
+    V.line(px, py, pz, nx, ny, nz, thickness, color, opts);
+    px = nx; py = ny; pz = nz;
+  }
+};
+
+V.text = (str, x, y, z, opts = {}) => {
+  requireBuilding('text');
+  const text = String(str).toUpperCase();
+  const size = opts.size === undefined ? 1 : opts.size;
+  const thickness = opts.thickness === undefined ? Math.max(0.3, size * 0.85) : opts.thickness;
+  const plane = opts.plane || 'xy';
+  const align = opts.align || 'left';
+  const dir = opts.dir === -1 ? -1 : 1;
+  const glow = opts.glow === undefined ? 0 : opts.glow;
+  const group = opts.group || null;
+  const gap = opts.gap === undefined ? 1 : opts.gap;
+  const fill = opts.fill === undefined ? 0.94 : opts.fill;
+  const col = parseColor(opts.color || '#ffffff');
+  const n = text.length;
+  if (!n) return;
+  const width = (n * 5 + (n - 1) * gap) * size;
+  let start;
+  const origin = plane === 'zy' ? z : x;
+  if (dir > 0) start = align === 'center' ? origin - width / 2 : align === 'right' ? origin - width : origin;
+  else start = align === 'center' ? origin + width / 2 : origin;
+  let cursor = 0;
+  for (let ci = 0; ci < n; ci++) {
+    const glyph = FONT[text[ci]] || FONT['?'];
+    for (let row = 0; row < 7; row++) {
+      for (let colI = 0; colI < 5; colI++) {
+        if (glyph[row][colI] !== '1') continue;
+        const along = (cursor + colI + 0.5) * size;
+        const up = y + (6.5 - row) * size;
+        if (plane === 'xy') {
+          V.box(start + dir * along, up, z, size * fill, size * fill, thickness, col, { glow, group });
+        } else if (plane === 'zy') {
+          V.box(x, up, start + dir * along, thickness, size * fill, size * fill, col, { glow, group });
+        } else {
+          throw new Error('text plane must be "xy" or "zy"');
+        }
+      }
+    }
+    cursor += 5 + gap;
+  }
+};
+
+/* ------------------------------------------------------------- WORLD SETUP */
+function normCam(cam, fovDefault) {
+  if (!cam) return null;
+  if (Array.isArray(cam)) {
+    return [cam[0] ?? 0, cam[1] ?? 0, cam[2] ?? 0, cam[3] ?? 60, cam[4] ?? 0, cam[5] ?? 20, cam[6] ?? fovDefault];
+  }
+  return [cam.target ? cam.target[0] : cam.x || 0, cam.target ? cam.target[1] : cam.y || 0, cam.target ? cam.target[2] : cam.z || 0,
+          cam.dist ?? cam.distance ?? 60, cam.yaw ?? 0, cam.pitch ?? 20, cam.fov ?? fovDefault];
+}
+
+V.setWorld = (cfg) => {
+  if (stage) throw new Error('setWorld called twice');
+  const settings = deepMerge(DEFAULTS, cfg.settings || {});
+  const fov = settings.fov;
+  const hero = normCam(cfg.hero, fov);
+  if (!hero) throw new Error('hero camera is required');
+  const shots = (cfg.shots || []).map((c) => normCam(c, fov));
+  const meta = {
+    title: cfg.title || 'Voxel World',
+    subtitle: cfg.subtitle || '',
+    features: cfg.features || [],
+    accent: cfg.accent || '#f2c777',
+    shotLabels: cfg.shotLabels || ['Hero', 'Vista', 'Detail', 'Aerial'],
+    hero, shots,
+  };
+  const cfgFull = Object.assign(cfg, { settings, meta, hero, shots });
+  stage = { cfg: cfgFull, settings, meta, hero, shots };
+  seedRng(cfg.seed || 0x51f15e);
+  finalized = false;
+  if (typeof cfg.build === 'function') cfg.build(V);
+  finalized = true;
+  initWorld(cfgFull);
+};
+
+/* ------------------------------------------------------------- RENDERER */
+const _tm = {};
+function mat4Tmp() { return _tm; }
+
+function createProgram(gl, vsSrc, fsSrc, name) {
+  const compile = (type, src) => {
+    const sh = gl.createShader(type);
+    gl.shaderSource(sh, src);
+    gl.compileShader(sh);
+    if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS)) {
+      const log = gl.getShaderInfoLog(sh);
+      gl.deleteShader(sh);
+      throw new Error(`Shader compile failed (${name}):\n${log}`);
+    }
+    return sh;
+  };
+  const vs = compile(gl.VERTEX_SHADER, vsSrc);
+  const fs = compile(gl.FRAGMENT_SHADER, fsSrc);
+  const p = gl.createProgram();
+  gl.attachShader(p, vs); gl.attachShader(p, fs);
+  gl.linkProgram(p);
+  gl.deleteShader(vs); gl.deleteShader(fs);
+  if (!gl.getProgramParameter(p, gl.LINK_STATUS)) {
+    const log = gl.getProgramInfoLog(p);
+    gl.deleteProgram(p);
+    throw new Error(`Program link failed (${name}):\n${log}`);
+  }
+  const uniforms = {};
+  const n = gl.getProgramParameter(p, gl.ACTIVE_UNIFORMS);
+  for (let i = 0; i < n; i++) {
+    const info = gl.getActiveUniform(p, i);
+    uniforms[info.name] = gl.getUniformLocation(p, info.name);
+  }
+  return { p, u: uniforms, name };
+}
+
+const VS_SCENE = `#version 300 es
+precision highp float;
+layout(location=0) in vec3 aInstPos;
+layout(location=1) in vec3 aInstSize;
+layout(location=2) in vec3 aInstColor;
+layout(location=3) in float aInstGlow;
+layout(location=4) in vec4 aInstQuat;
+layout(location=5) in vec3 aCorner;
+layout(location=6) in vec3 aNormal;
+uniform mat4 uVP;
+out vec3 vWorld;
+out vec3 vNormal;
+out vec3 vColor;
+out float vGlow;
+out vec3 vNormalL;
+vec3 qrot(vec4 q, vec3 v){
+  return v + 2.0*cross(q.xyz, cross(q.xyz, v) + q.w*v);
+}
+void main(){
+  vec3 local = aCorner * aInstSize;
+  vec3 world = aInstPos + qrot(aInstQuat, local);
+  vWorld = world;
+  vNormal = qrot(aInstQuat, aNormal);
+  vNormalL = normalize(vNormal);
+  vColor = aInstColor;
+  vGlow = aInstGlow;
+  gl_Position = uVP * vec4(world, 1.0);
+}`;
+
+const FS_SCENE = `#version 300 es
+precision highp float;
+precision highp sampler2DShadow;
+in vec3 vWorld;
+in vec3 vNormal;
+in vec3 vColor;
+in float vGlow;
+in vec3 vNormalL;
+uniform vec3 uCamPos;
+uniform vec3 uSunDir;
+uniform vec3 uSunColor;
+uniform vec3 uSkyAmb;
+uniform vec3 uGroundAmb;
+uniform vec3 uFogColor;
+uniform float uFogDensity;
+uniform float uFogStart;
+uniform float uFogMax;
+uniform float uClipY;
+uniform float uShadowStrength;
+uniform float uShadowBias;
+uniform float uShadowNormalBias;
+uniform float uShadowTexel;
+uniform float uShadowSoft;
+uniform mat4 uLightVP;
+uniform highp sampler2DShadow uShadowMap;
+out vec4 outColor;
+
+float sampleShadow(vec3 p, vec3 N){
+  vec4 lp = uLightVP * vec4(p + N * uShadowNormalBias, 1.0);
+  vec3 pc = lp.xyz * 0.5 + 0.5;
+  if (pc.x < 0.002 || pc.x > 0.998 || pc.y < 0.002 || pc.y > 0.998 || pc.z > 1.0) return 1.0;
+  float bias = uShadowBias;
+  float sum = 0.0;
+  float o = uShadowTexel * uShadowSoft;
+  for (int y = -1; y <= 1; y++) {
+    for (int x = -1; x <= 1; x++) {
+      sum += texture(uShadowMap, vec3(pc.xy + vec2(float(x), float(y)) * o, pc.z - bias));
+    }
+  }
+  return sum / 9.0;
+}
+
+void main(){
+  if (vWorld.y < uClipY) discard;
+  vec3 N = normalize(vNormalL);
+  float ndl = max(dot(N, uSunDir), 0.0);
+  float sh = mix(1.0, sampleShadow(vWorld, N), uShadowStrength);
+  vec3 hemi = mix(uGroundAmb, uSkyAmb, clamp(N.y * 0.5 + 0.5, 0.0, 1.0));
+  vec3 direct = uSunColor * ndl * sh;
+  float glow = max(vGlow, 0.0);
+  vec3 base = vColor;
+  vec3 lit = base * (hemi + direct) * (1.0 - 0.82 * min(glow, 1.0));
+  vec3 emis = base * glow * 2.35;
+  vec3 col = lit + emis;
+  float dist = length(vWorld - uCamPos);
+  float fog = clamp(1.0 - exp(-max(dist - uFogStart, 0.0) * uFogDensity), 0.0, uFogMax);
+  col = mix(col, uFogColor, fog);
+  outColor = vec4(col, 1.0);
+}`;
+
+const VS_SHADOW = `#version 300 es
+precision highp float;
+layout(location=0) in vec3 aInstPos;
+layout(location=1) in vec3 aInstSize;
+layout(location=2) in vec3 aInstColor;
+layout(location=3) in float aInstGlow;
+layout(location=4) in vec4 aInstQuat;
+layout(location=5) in vec3 aCorner;
+layout(location=6) in vec3 aNormal;
+uniform mat4 uVP;
+vec3 qrot(vec4 q, vec3 v){ return v + 2.0*cross(q.xyz, cross(q.xyz, v) + q.w*v); }
+void main(){
+  vec3 world = aInstPos + qrot(aInstQuat, aCorner * aInstSize);
+  gl_Position = uVP * vec4(world, 1.0);
+}`;
+const FS_SHADOW = `#version 300 es
+precision highp float;
+void main(){}`;
+
+const VS_FULL = `#version 300 es
+precision highp float;
+out vec2 vUv;
+void main(){
+  vec2 p = vec2((gl_VertexID << 1) & 2, gl_VertexID & 2);
+  vUv = p;
+  gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0);
+}`;
+
+const FS_SKY = `#version 300 es
+precision highp float;
+in vec2 vUv;
+out vec4 outColor;
+uniform vec3 uCamPos, uCamRight, uCamUp, uCamFwd, uSunDir;
+uniform vec3 uZenith, uHorizon, uGround, uSunColor, uCloudColor;
+uniform float uTanHalf, uAspect, uSunSize, uSunGlow, uStars, uClouds, uTime, uCloudSpeed;
+
+float hash21(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
+float hash31(vec3 p){ p = fract(p * 0.1031); p += dot(p, p.yzx + 33.33); return fract((p.x + p.y) * p.z); }
+float noise2(vec2 p){
+  vec2 i = floor(p), f = fract(p);
+  f = f * f * (3.0 - 2.0 * f);
+  float a = hash21(i), b = hash21(i + vec2(1,0)), c = hash21(i + vec2(0,1)), d = hash21(i + vec2(1,1));
+  return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+}
+float fbm(vec2 p){
+  float v = 0.0, a = 0.5;
+  mat2 m = mat2(1.6, 1.2, -1.2, 1.6);
+  for (int i = 0; i < 4; i++) { v += a * noise2(p); p = m * p + 7.1; a *= 0.5; }
+  return v;
+}
+void main(){
+  vec2 ndc = vUv * 2.0 - 1.0;
+  vec3 dir = normalize(uCamFwd + uCamRight * ndc.x * uTanHalf * uAspect + uCamUp * ndc.y * uTanHalf);
+  float h = dir.y;
+  float t = clamp(h, 0.0, 1.0);
+  vec3 sky = mix(uHorizon, uZenith, smoothstep(0.0, 0.27, h));
+  sky = mix(sky, uGround, smoothstep(0.0, -0.16, h));
+  float sd = dot(dir, uSunDir);
+  float disc = smoothstep(cos(uSunSize), cos(uSunSize * 0.72), sd);
+  float halo = pow(max(sd, 0.0), 220.0) * 1.8 + pow(max(sd, 0.0), 26.0) * 0.5 + pow(max(sd, 0.0), 4.0) * 0.09;
+  vec3 sun = uSunColor * (disc * 7.0 + halo * uSunGlow);
+  sun *= smoothstep(-0.08, 0.06, h);
+  sky += sun;
+  if (uClouds > 0.001 && h > 0.0) {
+    vec2 cp = dir.xz / (h + 0.2) * 0.82 + vec2(uTime * uCloudSpeed, uTime * uCloudSpeed * 0.35);
+    float cl = fbm(cp * 1.55);
+    float mask = smoothstep(0.47, 0.78, cl) * smoothstep(0.0, 0.12, h) * (1.0 - 0.72 * smoothstep(0.5, 0.95, h));
+    vec3 ccol = mix(uHorizon * 0.75, uCloudColor, 0.6) + uSunColor * pow(max(sd, 0.0), 8.0) * 0.22;
+    sky = mix(sky, ccol, uClouds * mask * 0.92);
+  }
+  if (uStars > 0.001) {
+    vec3 sv = dir * 160.0;
+    vec3 cell = floor(sv);
+    vec3 f = fract(sv) - 0.5;
+    float rnd = hash31(cell);
+    float star = smoothstep(0.972, 1.0, rnd) * smoothstep(0.42, 0.0, length(f));
+    star *= smoothstep(0.015, 0.24, h) * (0.62 + 0.38 * sin(uTime * 1.6 + rnd * 47.0));
+    sky += vec3(0.82, 0.9, 1.0) * star * uStars * 2.4;
+  }
+  outColor = vec4(sky, 1.0);
+}`;
+
+const VS_WATER = `#version 300 es
+precision highp float;
+layout(location=0) in vec2 aXZ;
+uniform mat4 uVP;
+uniform float uLevel;
+out vec2 vWorld;
+void main(){
+  vWorld = vec2(aXZ.x, aXZ.y);
+  gl_Position = uVP * vec4(vWorld.x, uLevel, vWorld.y, 1.0);
+}`;
+
+const FS_WATER = `#version 300 es
+precision highp float;
+in vec2 vWorld;
+out vec4 outColor;
+uniform mat4 uReflVP;
+uniform vec3 uCamPos, uSunDir, uSunColor, uDeep, uShallow, uHorizon, uFogColor;
+uniform float uTime, uLevel, uRipple, uSpec, uAlpha, uReflect, uFogDensity, uFogStart, uFogMax, uHasRefl;
+uniform sampler2D uReflTex;
+
+void main(){
+  vec3 world = vec3(vWorld.x, uLevel, vWorld.y);
+  vec2 p = vWorld;
+  vec3 V = normalize(uCamPos - world);
+  float t = uTime;
+  float ph1 = p.x * 0.31 + p.y * 0.17 + t * 0.9;
+  float ph2 = p.x * 0.19 - p.y * 0.43 - t * 0.7;
+  float ph3 = (p.x + p.y) * 0.53 + t * 1.5;
+  float ph4 = (p.x - p.y) * 0.11 + t * 0.35;
+  float dx = cos(ph1) * 0.31 * 0.55 + cos(ph2) * 0.19 * 0.45 + cos(ph3) * 0.53 * 0.28 + cos(ph4) * 0.11 * 0.6;
+  float dz = cos(ph1) * 0.17 * 0.55 - cos(ph2) * 0.43 * 0.45 + cos(ph3) * 0.53 * 0.28 - cos(ph4) * 0.11 * 0.6;
+  vec3 N = normalize(vec3(-dx * uRipple * 0.55, 1.0, -dz * uRipple * 0.55));
+  float fres = 0.025 + 0.975 * pow(1.0 - max(dot(N, V), 0.0), 5.0);
+  float wave = 0.5 + 0.5 * sin(ph1 * 0.7 + ph4 * 1.3);
+  vec3 base = mix(uDeep, uShallow, 0.3 + 0.34 * wave);
+  vec3 refl = uHorizon * 0.72;
+  if (uHasRefl > 0.5) {
+    vec4 rc = uReflVP * vec4(world, 1.0);
+    if (rc.w > 0.001) {
+      vec2 uv = rc.xy / rc.w * 0.5 + 0.5;
+      uv += N.xz * vec2(0.012, 0.026) * (0.4 + uRipple);
+      if (uv.x > 0.002 && uv.x < 0.998 && uv.y > 0.002 && uv.y < 0.998) {
+        refl = texture(uReflTex, uv).rgb;
+      }
+    }
+  }
+  vec3 col = mix(base, refl * 0.94, clamp(fres * uReflect * 0.88 + 0.05, 0.0, 1.0));
+  vec3 H = normalize(uSunDir + V);
+  float spec = pow(max(dot(N, H), 0.0), 190.0) * uSpec * 2.6;
+  spec += pow(max(dot(N, H), 0.0), 26.0) * uSpec * 0.1;
+  col += uSunColor * spec;
+  float dist = length(world - uCamPos);
+  float fog = clamp(1.0 - exp(-max(dist - uFogStart, 0.0) * uFogDensity), 0.0, uFogMax);
+  col = mix(col, uFogColor, fog);
+  outColor = vec4(col, uAlpha);
+}`;
+
+const FS_BRIGHT = `#version 300 es
+precision highp float;
+in vec2 vUv;
+out vec4 outColor;
+uniform sampler2D uTex;
+uniform float uThreshold, uKnee;
+void main(){
+  vec3 c = texture(uTex, vUv).rgb;
+  float br = max(max(c.r, c.g), c.b);
+  float soft = clamp(br - uThreshold + uKnee, 0.0, 2.0 * uKnee);
+  soft = soft * soft / (4.0 * uKnee + 1e-5);
+  float contrib = max(soft, br - uThreshold) / max(br, 1e-5);
+  outColor = vec4(c * contrib, 1.0);
+}`;
+
+const FS_BLUR = `#version 300 es
+precision highp float;
+in vec2 vUv;
+out vec4 outColor;
+uniform sampler2D uTex;
+uniform vec2 uDir;
+void main(){
+  const float w0 = 0.2270270270, w1 = 0.1945945946, w2 = 0.1216216216, w3 = 0.0540540541, w4 = 0.0162162162;
+  vec3 c = texture(uTex, vUv).rgb * w0;
+  c += texture(uTex, vUv + uDir * 1.0).rgb * w1;
+  c += texture(uTex, vUv - uDir * 1.0).rgb * w1;
+  c += texture(uTex, vUv + uDir * 2.0).rgb * w2;
+  c += texture(uTex, vUv - uDir * 2.0).rgb * w2;
+  c += texture(uTex, vUv + uDir * 3.0).rgb * w3;
+  c += texture(uTex, vUv - uDir * 3.0).rgb * w3;
+  c += texture(uTex, vUv + uDir * 4.0).rgb * w4;
+  c += texture(uTex, vUv - uDir * 4.0).rgb * w4;
+  outColor = vec4(c, 1.0);
+}`;
+
+const FS_COMPOSITE = `#version 300 es
+precision highp float;
+in vec2 vUv;
+out vec4 outColor;
+uniform sampler2D uScene, uBloom;
+uniform float uBloomStrength, uExposure, uContrast, uSaturation;
+vec3 aces(vec3 x){
+  const float a = 2.51, b = 0.03, c = 2.43, d = 0.59, e = 0.14;
+  return clamp((x * (a * x + b)) / (x * (c * x + d) + e), 0.0, 1.0);
+}
+void main(){
+  vec3 c = texture(uScene, vUv).rgb;
+  vec3 b = texture(uBloom, vUv).rgb * uBloomStrength;
+  c = aces((c + b) * uExposure);
+  c = pow(c, vec3(1.0 / 2.2));
+  float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
+  c = mix(vec3(l), c, uSaturation);
+  c = clamp((c - 0.5) * uContrast + 0.5, 0.0, 1.0);
+  outColor = vec4(c, 1.0);
+}`;
+
+const FS_FINAL = `#version 300 es
+precision highp float;
+in vec2 vUv;
+out vec4 outColor;
+uniform sampler2D uTex;
+uniform vec2 uTexel;
+uniform float uVignette, uGrain, uTime, uFxaa, uAspect;
+float luma(vec3 c){ return dot(c, vec3(0.299, 0.587, 0.114)); }
+float hash(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
+void main(){
+  vec3 c;
+  if (uFxaa > 0.5) {
+    vec2 uv = vUv;
+    vec3 nw = texture(uTex, uv + vec2(-1.0, -1.0) * uTexel).rgb;
+    vec3 ne = texture(uTex, uv + vec2( 1.0, -1.0) * uTexel).rgb;
+    vec3 sw = texture(uTex, uv + vec2(-1.0,  1.0) * uTexel).rgb;
+    vec3 se = texture(uTex, uv + vec2( 1.0,  1.0) * uTexel).rgb;
+    vec3 m  = texture(uTex, uv).rgb;
+    float lnw = luma(nw), lne = luma(ne), lsw = luma(sw), lse = luma(se), lm = luma(m);
+    float lmin = min(lm, min(min(lnw, lne), min(lsw, lse)));
+    float lmax = max(lm, max(max(lnw, lne), max(lsw, lse)));
+    vec2 dir = vec2(-((lnw + lne) - (lsw + lse)), ((lnw + lsw) - (lne + lse)));
+    float reduce = max((lnw + lne + lsw + lse) * 0.03125, 0.0078125);
+    float rcpMin = 1.0 / (min(abs(dir.x), abs(dir.y)) + reduce);
+    dir = clamp(dir * rcpMin, vec2(-8.0), vec2(8.0)) * uTexel;
+    vec3 a = 0.5 * (texture(uTex, uv + dir * (1.0 / 3.0 - 0.5)).rgb + texture(uTex, uv + dir * (2.0 / 3.0 - 0.5)).rgb);
+    vec3 b = a * 0.5 + 0.25 * (texture(uTex, uv + dir * -0.5).rgb + texture(uTex, uv + dir * 0.5).rgb);
+    float lb = luma(b);
+    c = (lb < lmin || lb > lmax) ? a : b;
+  } else {
+    c = texture(uTex, vUv).rgb;
+  }
+  vec2 q = (vUv - 0.5) * vec2(uAspect, 1.0);
+  float vig = smoothstep(0.34, 0.94, dot(q, q) * 1.35);
+  c *= 1.0 - uVignette * vig;
+  float g = hash(vUv * 900.0 + fract(uTime) * 17.0) - 0.5;
+  c += g * uGrain;
+  outColor = vec4(clamp(c, 0.0, 1.0), 1.0);
+}`;
+
+let gl, canvas, progScene, progShadow, progSky, progWater, progBright, progBlur, progComposite, progFinal;
+let cubeVao, cubeVbo, cubeIbo, instVbo, quadVao, waterVao, waterVbo;
+let staticCount = 0, dynCount = 0, totalCount = 0;
+let staticBytes = null, dynBytes = null;
+let dynSlots = [];
+let shadowFbo, shadowTex, shadowSize = 2048;
+let sceneFbo, sceneTex, sceneDepth;
+let reflFbo, reflTex, reflDepth;
+let bloomA, bloomB, bloomW = 1, bloomH = 1;
+let ldrFbo, ldrTex;
+let W = 1, H = 1, reflW = 1, reflH = 1;
+let hdr = false;
+let rendererReady = false;
+let bounds = { min: [0, 0, 0], max: [0, 0, 0], center: [0, 0, 0], radius: 30 };
+
+/* rig / state */
+const rig = {
+  goal: [0, 0, 0, 60, 30, 20],
+  current: [0, 0, 0, 60, 30, 20],
+  spin: 0,
+  autoOrbit: true,
+  playing: true,
+  time: 0,
+  capture: false,
+  error: 0,
+};
+
+function initWorld(cfg) {
+  canvas = document.getElementById('stage');
+  const glOpts = { antialias: false, alpha: false, depth: false, stencil: false, powerPreference: 'high-performance', preserveDrawingBuffer: false, desynchronized: false };
+  gl = canvas.getContext('webgl2', glOpts);
+  if (!gl) {
+    document.body.classList.add('no-webgl');
+    throw new Error('WebGL 2 is unavailable');
+  }
+  gl.getExtension('EXT_color_buffer_float');
+  gl.getExtension('OES_texture_float_linear');
+  hdr = !!gl.getExtension('EXT_color_buffer_float');
+  const s = cfg.settings;
+  rig.goal = cfg.hero.slice();
+  rig.current = cfg.hero.slice();
+  rig.autoOrbit = !location.search.includes('capture');
+  rig.capture = location.search.includes('capture');
+  rig.playing = !rig.capture;
+  if (rig.capture) {
+    document.body.classList.add('capture');
+    rig.time = parseFloat(new URLSearchParams(location.search).get('t') || '0') || 0;
+  }
+
+  /* ---- finalize instance layout ---- */
+  const staticList = [];
+  const dynLocal = [];
+  for (const rec of boxes) {
+    if (rec.group && rec.group.dynamic) {
+      rec._slot = dynSlots.length;
+      dynSlots.push({ kind: 'member', rec });
+      dynLocal.push(rec);
+    } else {
+      staticList.push(rec);
+    }
+  }
+  for (const h of dynHandles) {
+    h._slot = dynSlots.length;
+    dynSlots.push({ kind: 'dyn', h });
+  }
+  staticCount = staticList.length;
+  dynCount = dynSlots.length;
+  totalCount = staticCount + dynCount;
+  staticBytes = new Float32Array(staticCount * 14);
+  dynBytes = new Float32Array(dynCount * 14);
+  let off = 0;
+  const bbMin = [1e9, 1e9, 1e9], bbMax = [-1e9, -1e9, -1e9];
+  const tmpP = [0, 0, 0];
+  for (const rec of staticList) {
+    let p = [rec.x, rec.y, rec.z], q = rec.quat;
+    if (rec.group) {
+      const g = rec.group;
+      const rp = qRot(g.quat, p);
+      p = [g.x + rp[0], g.y + rp[1], g.z + rp[2]];
+      q = qMul(g.quat, rec.quat);
+    }
+    const vis = rec.visible && (!rec.group || rec.group.visible);
+    const m = Math.max(rec.w, rec.h, rec.d) * 0.5;
+    if (vis) {
+      for (let k = 0; k < 3; k++) { bbMin[k] = Math.min(bbMin[k], p[k] - m); bbMax[k] = Math.max(bbMax[k], p[k] + m); }
+    }
+    writeInstance(staticBytes, off, rec, p, q, vis);
+    off++;
+  }
+  if (staticCount === 0) bounds = { min: [-20, 0, -20], max: [20, 20, 20], center: [0, 8, 0], radius: 30 };
+  else bounds = {
+    min: bbMin, max: bbMax,
+    center: [(bbMin[0] + bbMax[0]) / 2, (bbMin[1] + bbMax[1]) / 2, (bbMin[2] + bbMax[2]) / 2],
+    radius: Math.hypot(bbMax[0] - bbMin[0], bbMax[1] - bbMin[1], bbMax[2] - bbMin[2]) * 0.5 + 4,
+  };
+  stage.bounds = bounds;
+
+  /* ---- GL setup ---- */
+  createGLResources();
+  resize();
+  rendererReady = true;
+  if (rig.capture) {
+    renderAt(rig.time, null, true);
+  } else {
+    applyUpdate(rig.time, 0);
+    syncDynamic();
+    renderNow();
+  }
+  window.world = buildPublicAPI();
+  window.addEventListener('resize', () => {
+    resize();
+    if (rig.capture) renderNow();
+  });
+  const loadEl = document.getElementById('loading');
+  if (loadEl) { loadEl.classList.add('done'); setTimeout(() => loadEl.remove(), 650); }
+  const chip = document.getElementById('chipVox');
+  if (chip) chip.textContent = totalCount.toLocaleString('en-US');
+  if (!rig.capture) requestAnimationFrame(frameLoop);
+}
+
+function writeInstance(arr, idx, inst, worldPos, worldQuat, visible) {
+  const o = idx * 14;
+  arr[o] = worldPos[0]; arr[o + 1] = worldPos[1]; arr[o + 2] = worldPos[2];
+  if (!visible) { arr[o + 3] = arr[o + 4] = arr[o + 5] = 0; }
+  else { arr[o + 3] = inst.w; arr[o + 4] = inst.h; arr[o + 5] = inst.d; }
+  const c = inst.c || inst.color;
+  arr[o + 6] = c[0]; arr[o + 7] = c[1]; arr[o + 8] = c[2];
+  arr[o + 9] = inst.glow || 0;
+  arr[o + 10] = worldQuat[0]; arr[o + 11] = worldQuat[1]; arr[o + 12] = worldQuat[2]; arr[o + 13] = worldQuat[3];
+}
+
+function syncDynamic() {
+  if (!dynCount || !rendererReady) return;
+  const arr = dynBytes;
+  let idx = 0;
+  for (const slot of dynSlots) {
+    let inst, p, q, vis;
+    if (slot.kind === 'dyn') {
+      const h = slot.h;
+      inst = h;
+      p = [h.x, h.y, h.z]; q = h.quat;
+      vis = h.visible !== false;
+      if (h.group) {
+        const g = h.group;
+        const rp = qRot(g.quat, p);
+        p = [g.x + rp[0], g.y + rp[1], g.z + rp[2]];
+        q = qMul(g.quat, q);
+        vis = vis && g.visible !== false;
+      }
+    } else {
+      const rec = slot.rec;
+      const g = rec.group;
+      inst = rec;
+      p = [rec.x, rec.y, rec.z]; q = rec.quat;
+      vis = rec.visible !== false && (!g || g.visible !== false);
+      if (g) {
+        const rp = qRot(g.quat, p);
+        p = [g.x + rp[0], g.y + rp[1], g.z + rp[2]];
+        q = qMul(g.quat, q);
+      }
+    }
+    writeInstance(arr, idx, inst, p, q, vis);
+    idx++;
+  }
+  gl.bindBuffer(gl.ARRAY_BUFFER, instVbo);
+  gl.bufferSubData(gl.ARRAY_BUFFER, staticCount * 14 * 4, arr);
+}
+
+function applyUpdate(t, dt) {
+  if (typeof stage.cfg.update === 'function') stage.cfg.update(V, t, dt);
+}
+
+/* --- GL resource creation --- */
+const CUBE_CORNERS = [];
+(function buildCube() {
+  // 6 faces, each 4 corners, normals
+  const faces = [
+    { n: [1, 0, 0], c: [[0.5, -0.5, -0.5], [0.5, 0.5, -0.5], [0.5, 0.5, 0.5], [0.5, -0.5, 0.5]] },
+    { n: [-1, 0, 0], c: [[-0.5, -0.5, 0.5], [-0.5, 0.5, 0.5], [-0.5, 0.5, -0.5], [-0.5, -0.5, -0.5]] },
+    { n: [0, 1, 0], c: [[-0.5, 0.5, -0.5], [-0.5, 0.5, 0.5], [0.5, 0.5, 0.5], [0.5, 0.5, -0.5]] },
+    { n: [0, -1, 0], c: [[-0.5, -0.5, 0.5], [-0.5, -0.5, -0.5], [0.5, -0.5, -0.5], [0.5, -0.5, 0.5]] },
+    { n: [0, 0, 1], c: [[-0.5, -0.5, 0.5], [0.5, -0.5, 0.5], [0.5, 0.5, 0.5], [-0.5, 0.5, 0.5]] },
+    { n: [0, 0, -1], c: [[0.5, -0.5, -0.5], [-0.5, -0.5, -0.5], [-0.5, 0.5, -0.5], [0.5, 0.5, -0.5]] },
+  ];
+  for (const f of faces) for (const v of f.c) CUBE_CORNERS.push(...v, ...f.n);
+})();
+
+function makeTarget(w, h, withDepth, floatTex) {
+  const tex = gl.createTexture();
+  gl.bindTexture(gl.TEXTURE_2D, tex);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+  gl.texImage2D(gl.TEXTURE_2D, 0, floatTex ? gl.RGBA16F : gl.RGBA8, w, h, 0, gl.RGBA, floatTex ? gl.HALF_FLOAT : gl.UNSIGNED_BYTE, null);
+  const fbo = gl.createFramebuffer();
+  gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
+  gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
+  let depth = null;
+  if (withDepth) {
+    depth = gl.createRenderbuffer();
+    gl.bindRenderbuffer(gl.RENDERBUFFER, depth);
+    gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH_COMPONENT24, w, h);
+    gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, depth);
+  }
+  const status = gl.checkFramebufferStatus(gl.FRAMEBUFFER);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  if (status !== gl.FRAMEBUFFER_COMPLETE) throw new Error('Framebuffer incomplete: 0x' + status.toString(16));
+  return { fbo, tex, depth, w, h };
+}
+
+function createGLResources() {
+  const s = stage.settings;
+  progScene = createProgram(gl, VS_SCENE, FS_SCENE, 'scene');
+  progShadow = createProgram(gl, VS_SHADOW, FS_SHADOW, 'shadow');
+  progSky = createProgram(gl, VS_FULL, FS_SKY, 'sky');
+  progWater = createProgram(gl, VS_WATER, FS_WATER, 'water');
+  progBright = createProgram(gl, VS_FULL, FS_BRIGHT, 'bright');
+  progBlur = createProgram(gl, VS_FULL, FS_BLUR, 'blur');
+  progComposite = createProgram(gl, VS_FULL, FS_COMPOSITE, 'composite');
+  progFinal = createProgram(gl, VS_FULL, FS_FINAL, 'final');
+
+  /* cube geometry */
+  cubeVao = gl.createVertexArray();
+  gl.bindVertexArray(cubeVao);
+  cubeVbo = gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER, cubeVbo);
+  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(CUBE_CORNERS), gl.STATIC_DRAW);
+  gl.enableVertexAttribArray(5);
+  gl.vertexAttribPointer(5, 3, gl.FLOAT, false, 24, 0);
+  gl.enableVertexAttribArray(6);
+  gl.vertexAttribPointer(6, 3, gl.FLOAT, false, 24, 12);
+  const idx = [];
+  for (let f = 0; f < 6; f++) { const b = f * 4; idx.push(b, b + 1, b + 2, b, b + 2, b + 3); }
+  cubeIbo = gl.createBuffer();
+  gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, cubeIbo);
+  gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint16Array(idx), gl.STATIC_DRAW);
+
+  /* instance buffer: all instances contiguous */
+  instVbo = gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER, instVbo);
+  const all = new Float32Array(totalCount * 14);
+  all.set(staticBytes, 0);
+  gl.bufferData(gl.ARRAY_BUFFER, all, gl.DYNAMIC_DRAW);
+  const stride = 14 * 4;
+  const attrs = [[0, 3, 0], [1, 3, 12], [2, 3, 24], [3, 1, 36], [4, 4, 40]];
+  for (const [loc, size, off] of attrs) {
+    gl.enableVertexAttribArray(loc);
+    gl.vertexAttribPointer(loc, size, gl.FLOAT, false, stride, off);
+    gl.vertexAttribDivisor(loc, 1);
+  }
+  gl.bindVertexArray(null);
+
+  /* fullscreen quad VAO (no buffers) */
+  quadVao = gl.createVertexArray();
+
+  /* water plane */
+  waterVao = gl.createVertexArray();
+  gl.bindVertexArray(waterVao);
+  waterVbo = gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER, waterVbo);
+  const R = 900;
+  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-R, -R, R, -R, R, R, -R, -R, R, R, -R, R]), gl.STATIC_DRAW);
+  gl.enableVertexAttribArray(0);
+  gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+  gl.bindVertexArray(null);
+
+  /* shadow target */
+  shadowSize = s.shadow.resolution || 2048;
+  shadowTex = gl.createTexture();
+  gl.bindTexture(gl.TEXTURE_2D, shadowTex);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.DEPTH_COMPONENT24, shadowSize, shadowSize, 0, gl.DEPTH_COMPONENT, gl.UNSIGNED_INT, null);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_COMPARE_MODE, gl.COMPARE_REF_TO_TEXTURE);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_COMPARE_FUNC, gl.LEQUAL);
+  shadowFbo = gl.createFramebuffer();
+  gl.bindFramebuffer(gl.FRAMEBUFFER, shadowFbo);
+  gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.TEXTURE_2D, shadowTex, 0);
+  gl.drawBuffers([gl.NONE]);
+  gl.readBuffer(gl.NONE);
+  const st = gl.checkFramebufferStatus(gl.FRAMEBUFFER);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  if (st !== gl.FRAMEBUFFER_COMPLETE) throw new Error('Shadow framebuffer incomplete: 0x' + st.toString(16));
+}
+
+function resize() {
+  if (!gl) return;
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  const cw = Math.max(1, canvas.clientWidth || window.innerWidth || 1280);
+  const ch = Math.max(1, canvas.clientHeight || window.innerHeight || 720);
+  const nw = Math.max(1, Math.round(cw * dpr));
+  const nh = Math.max(1, Math.round(ch * dpr));
+  if (nw === W && nh === H && rendererReady) return;
+  W = canvas.width = nw;
+  H = canvas.height = nh;
+  reflW = Math.max(1, Math.round(W * 0.6));
+  reflH = Math.max(1, Math.round(H * 0.6));
+  bloomW = Math.max(1, Math.round(W * 0.5));
+  bloomH = Math.max(1, Math.round(H * 0.5));
+  // cleanup old targets
+  for (const t of [sceneFbo, reflFbo, bloomA, bloomB, ldrFbo]) {
+    if (t) { gl.deleteFramebuffer(t.fbo); gl.deleteTexture(t.tex); if (t.depth) gl.deleteRenderbuffer(t.depth); }
+  }
+  sceneFbo = makeTarget(W, H, true, hdr);
+  sceneTex = sceneFbo.tex;
+  const waterOn = !!stage.settings.water;
+  reflFbo = waterOn && stage.settings.water.reflect !== false ? makeTarget(reflW, reflH, true, hdr) : null;
+  reflTex = reflFbo ? reflFbo.tex : null;
+  bloomA = makeTarget(bloomW, bloomH, false, hdr);
+  bloomB = makeTarget(bloomW, bloomH, false, hdr);
+  ldrFbo = makeTarget(W, H, false, false);
+  ldrTex = ldrFbo.tex;
+  if (rendererReady) renderNow();
+}
+
+/* --- camera helpers --- */
+function camEye(cam) {
+  const yaw = cam[4] * RAD, pitch = cam[5] * RAD;
+  const cp = Math.cos(pitch), sp = Math.sin(pitch);
+  return [cam[0] + cam[3] * cp * Math.sin(yaw), cam[1] + cam[3] * sp, cam[2] + cam[3] * cp * Math.cos(yaw)];
+}
+function camBasis(eye, target, up = [0, 1, 0]) {
+  let fx = target[0] - eye[0], fy = target[1] - eye[1], fz = target[2] - eye[2];
+  let l = Math.hypot(fx, fy, fz) || 1; fx /= l; fy /= l; fz /= l;
+  let rx = fy * up[2] - fz * up[1], ry = fz * up[0] - fx * up[2], rz = fx * up[1] - fy * up[0];
+  l = Math.hypot(rx, ry, rz) || 1; rx /= l; ry /= l; rz /= l;
+  const ux = ry * fz - rz * fy, uy = rz * fx - rx * fz, uz = rx * fy - ry * fx;
+  return { f: [fx, fy, fz], r: [rx, ry, rz], u: [ux, uy, uz] };
+}
+function buildMatrices(cam) {
+  const eye = camEye(cam);
+  const target = [cam[0], cam[1], cam[2]];
+  const fov = (cam[6] || stage.settings.fov) * RAD;
+  const near = clamp(cam[3] * 0.004, 0.35, 8);
+  const far = Math.max(1400, cam[3] * 8 + 1200);
+  const view = m4LookAt(eye, target, [0, 1, 0]);
+  const proj = m4Perspective(fov, W / H, near, far);
+  return { eye, target, view, proj, vp: m4Mul(proj, view), fov, near, far };
+}
+
+function lightSetup() {
+  const s = stage.settings;
+  const az = s.sun.azimuth * RAD, el = s.sun.elevation * RAD;
+  const dir = [Math.sin(az) * Math.cos(el), Math.sin(el), Math.cos(az) * Math.cos(el)];
+  const l = Math.hypot(dir[0], dir[1], dir[2]) || 1;
+  const sunDir = [dir[0] / l, dir[1] / l, dir[2] / l];
+  const center = s.shadow.center || bounds.center;
+  const span = s.shadow.span || clamp(bounds.radius * 0.95, 14, 220);
+  const up = Math.abs(sunDir[1]) > 0.98 ? [0, 0, -1] : [0, 1, 0];
+  const eye = [center[0] + sunDir[0] * span * 3.2, center[1] + sunDir[1] * span * 3.2, center[2] + sunDir[2] * span * 3.2];
+  const view = m4LookAt(eye, center, up);
+  const proj = m4Ortho(-span, span, -span, span, 0.1, span * 7.5);
+  return { sunDir, lightVP: m4Mul(proj, view), center, span };
+}
+
+function drawInstances() {
+  gl.bindVertexArray(cubeVao);
+  gl.drawElementsInstanced(gl.TRIANGLES, 36, gl.UNSIGNED_SHORT, 0, totalCount);
+  gl.bindVertexArray(null);
+}
+
+function renderShadow(light) {
+  const s = stage.settings;
+  if (!s.shadow.enabled) return;
+  gl.bindFramebuffer(gl.FRAMEBUFFER, shadowFbo);
+  gl.viewport(0, 0, shadowSize, shadowSize);
+  gl.disable(gl.BLEND);
+  gl.enable(gl.DEPTH_TEST);
+  gl.depthFunc(gl.LEQUAL);
+  gl.depthMask(true);
+  gl.colorMask(false, false, false, false);
+  gl.clearDepth(1);
+  gl.clear(gl.DEPTH_BUFFER_BIT);
+  gl.useProgram(progShadow.p);
+  gl.uniformMatrix4fv(progShadow.u.uVP, false, light.lightVP);
+  drawInstances();
+  gl.colorMask(true, true, true, true);
+}
+
+function drawSky(mats, skyOpts) {
+  const s = stage.settings.sky;
+  gl.disable(gl.DEPTH_TEST);
+  gl.depthMask(false);
+  gl.disable(gl.BLEND);
+  gl.useProgram(progSky.p);
+  const u = progSky.u;
+  const b = camBasis(mats.eye, mats.target);
+  gl.uniform3fv(u.uCamPos, mats.eye);
+  gl.uniform3fv(u.uCamRight, b.r);
+  gl.uniform3fv(u.uCamUp, b.u);
+  gl.uniform3fv(u.uCamFwd, b.f);
+  gl.uniform3fv(u.uSunDir, skyOpts.sunDir);
+  gl.uniform3fv(u.uZenith, skyOpts.zenith);
+  gl.uniform3fv(u.uHorizon, skyOpts.horizon);
+  gl.uniform3fv(u.uGround, skyOpts.ground);
+  gl.uniform3fv(u.uSunColor, skyOpts.sunColor);
+  gl.uniform3fv(u.uCloudColor, skyOpts.cloudColor);
+  gl.uniform1f(u.uTanHalf, Math.tan(mats.fov * 0.5));
+  gl.uniform1f(u.uAspect, W / H);
+  gl.uniform1f(u.uSunSize, s.sunSize);
+  gl.uniform1f(u.uSunGlow, s.sunGlow);
+  gl.uniform1f(u.uStars, s.stars);
+  gl.uniform1f(u.uClouds, s.clouds);
+  gl.uniform1f(u.uTime, rig.time);
+  gl.uniform1f(u.uCloudSpeed, s.cloudSpeed);
+  gl.bindVertexArray(quadVao);
+  gl.drawArrays(gl.TRIANGLES, 0, 3);
+  gl.bindVertexArray(null);
+  gl.enable(gl.DEPTH_TEST);
+  gl.depthMask(true);
+}
+
+function uploadCommon() {
+  const s = stage.settings;
+  const light = lightSetup();
+  const sky = s.sky;
+  const sunColor = hexToLinear(s.sun.color).map((v) => v * s.sun.intensity);
+  const skyAmb = hexToLinear(s.ambient.sky).map((v) => v * s.ambient.intensity);
+  const groundAmb = hexToLinear(s.ambient.ground).map((v) => v * s.ambient.intensity);
+  const fogColor = hexToLinear(s.fog.color || sky.horizon);
+  const skyOpts = {
+    sunDir: light.sunDir,
+    zenith: hexToLinear(sky.zenith),
+    horizon: hexToLinear(sky.horizon),
+    ground: hexToLinear(sky.ground),
+    sunColor: hexToLinear(sky.sunColor),
+    cloudColor: hexToLinear(sky.cloudColor),
+  };
+  return { light, skyOpts, sunColor, skyAmb, groundAmb, fogColor };
+}
+
+function bindShadowTexture(unit) {
+  gl.activeTexture(gl.TEXTURE0 + unit);
+  gl.bindTexture(gl.TEXTURE_2D, shadowTex);
+}
+
+function drawScenePass(mats, common, clipY) {
+  const s = stage.settings;
+  const u = progScene.u;
+  gl.useProgram(progScene.p);
+  gl.uniformMatrix4fv(u.uVP, false, mats.vp);
+  gl.uniformMatrix4fv(u.uLightVP, false, common.light.lightVP);
+  gl.uniform3fv(u.uCamPos, mats.eye);
+  gl.uniform3fv(u.uSunDir, common.light.sunDir);
+  gl.uniform3fv(u.uSunColor, common.sunColor);
+  gl.uniform3fv(u.uSkyAmb, common.skyAmb);
+  gl.uniform3fv(u.uGroundAmb, common.groundAmb);
+  gl.uniform3fv(u.uFogColor, common.fogColor);
+  gl.uniform1f(u.uFogDensity, s.fog.density);
+  gl.uniform1f(u.uFogStart, s.fog.start);
+  gl.uniform1f(u.uFogMax, s.fog.max);
+  gl.uniform1f(u.uClipY, clipY);
+  gl.uniform1f(u.uShadowStrength, s.shadow.enabled ? s.shadow.strength : 0);
+  gl.uniform1f(u.uShadowBias, s.shadow.bias);
+  gl.uniform1f(u.uShadowNormalBias, s.shadow.normalBias);
+  gl.uniform1f(u.uShadowTexel, 1 / shadowSize);
+  gl.uniform1f(u.uShadowSoft, s.shadow.softness);
+  bindShadowTexture(0);
+  gl.uniform1i(u.uShadowMap, 0);
+  drawInstances();
+}
+
+function drawWaterPass(mats, common, light) {
+  const w = stage.settings.water;
+  if (!w) return;
+  const level = w.level || 0;
+  const u = progWater.u;
+  gl.useProgram(progWater.p);
+  gl.uniformMatrix4fv(u.uVP, false, mats.vp);
+  gl.uniform1f(u.uLevel, level);
+  gl.uniform1f(u.uTime, rig.time);
+  gl.uniform3fv(u.uCamPos, mats.eye);
+  gl.uniform3fv(u.uSunDir, common.light.sunDir);
+  gl.uniform3fv(u.uSunColor, common.sunColor);
+  gl.uniform3fv(u.uDeep, hexToLinear(w.deep || '#12536e'));
+  gl.uniform3fv(u.uShallow, hexToLinear(w.shallow || '#39b9c5'));
+  gl.uniform3fv(u.uHorizon, common.skyOpts.horizon);
+  gl.uniform3fv(u.uFogColor, common.fogColor);
+  gl.uniform1f(u.uRipple, w.ripple === undefined ? 0.55 : w.ripple);
+  gl.uniform1f(u.uSpec, w.spec === undefined ? 1.1 : w.spec);
+  gl.uniform1f(u.uAlpha, w.alpha === undefined ? 0.86 : w.alpha);
+  gl.uniform1f(u.uReflect, w.reflect === false ? 0.0 : (w.reflectMix === undefined ? 1.0 : w.reflectMix));
+  gl.uniform1f(u.uFogDensity, stage.settings.fog.density);
+  gl.uniform1f(u.uFogStart, stage.settings.fog.start);
+  gl.uniform1f(u.uFogMax, stage.settings.fog.max);
+  const hasRefl = !!(reflFbo && w.reflect !== false);
+  gl.uniform1f(u.uHasRefl, hasRefl ? 1 : 0);
+  if (hasRefl) {
+    gl.uniformMatrix4fv(u.uReflVP, false, stage._reflVP);
+    gl.activeTexture(gl.TEXTURE1);
+    gl.bindTexture(gl.TEXTURE_2D, reflTex);
+    gl.uniform1i(u.uReflTex, 1);
+  }
+  gl.enable(gl.BLEND);
+  gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+  gl.depthMask(false);
+  gl.bindVertexArray(waterVao);
+  gl.drawArrays(gl.TRIANGLES, 0, 6);
+  gl.bindVertexArray(null);
+  gl.depthMask(true);
+  gl.disable(gl.BLEND);
+}
+
+function renderNow() {
+  if (!rendererReady || !gl) return;
+  const s = stage.settings;
+  const common = uploadCommon();
+  renderShadow(common.light);
+
+  /* reflection pass */
+  const waterOn = !!s.water;
+  let reflMats = null;
+  if (waterOn && s.water.reflect !== false && reflFbo) {
+    const level = s.water.level || 0;
+    const cam = effectiveCam();
+    const eye = camEye(cam);
+    const target = [cam[0], cam[1], cam[2]];
+    const reflCam = [cam[0], 2 * level - cam[1], cam[2], cam[3], cam[4], -cam[5], cam[6] || s.fov];
+    // Build reflected view explicitly (mirror eye & target across plane, keep world up)
+    const eyeR = [eye[0], 2 * level - eye[1], eye[2]];
+    const targetR = [target[0], 2 * level - target[1], target[2]];
+    const fov = (cam[6] || s.fov) * RAD;
+    const near = clamp(cam[3] * 0.004, 0.35, 8);
+    const far = Math.max(1400, cam[3] * 8 + 1200);
+    const viewR = m4LookAt(eyeR, targetR, [0, 1, 0]);
+    const projR = m4Perspective(fov, reflW / reflH, near, far);
+    reflMats = { eye: eyeR, target: targetR, view: viewR, proj: projR, vp: m4Mul(projR, viewR), fov };
+    stage._reflVP = reflMats.vp;
+    gl.bindFramebuffer(gl.FRAMEBUFFER, reflFbo.fbo);
+    gl.viewport(0, 0, reflW, reflH);
+    gl.disable(gl.BLEND);
+    gl.enable(gl.DEPTH_TEST);
+    gl.depthMask(true);
+    gl.clear(gl.DEPTH_BUFFER_BIT);
+    drawSky(reflMats, common.skyOpts);
+    drawScenePass(reflMats, common, level - 0.03);
+  }
+
+  /* main scene pass */
+  gl.bindFramebuffer(gl.FRAMEBUFFER, sceneFbo.fbo);
+  gl.viewport(0, 0, W, H);
+  gl.disable(gl.BLEND);
+  gl.enable(gl.DEPTH_TEST);
+  gl.depthFunc(gl.LEQUAL);
+  gl.depthMask(true);
+  gl.clearDepth(1);
+  gl.clear(gl.DEPTH_BUFFER_BIT);
+  const mats = buildMatrices(effectiveCam());
+  stage._mats = mats;
+  drawSky(mats, common.skyOpts);
+  drawScenePass(mats, common, -1e9);
+  if (waterOn) drawWaterPass(mats, common, common.light);
+
+  /* bloom */
+  const bloom = s.bloom;
+  gl.disable(gl.DEPTH_TEST);
+  gl.disable(gl.BLEND);
+  gl.bindVertexArray(quadVao);
+  if (bloom.strength > 0.001) {
+    gl.bindFramebuffer(gl.FRAMEBUFFER, bloomA.fbo);
+    gl.viewport(0, 0, bloomW, bloomH);
+    gl.useProgram(progBright.p);
+    gl.activeTexture(gl.TEXTURE2);
+    gl.bindTexture(gl.TEXTURE_2D, sceneTex);
+    gl.uniform1i(progBright.u.uTex, 2);
+    gl.uniform1f(progBright.u.uThreshold, hdr ? bloom.threshold : bloom.threshold * 0.7);
+    gl.uniform1f(progBright.u.uKnee, bloom.knee);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+
+    gl.useProgram(progBlur.p);
+    const radius = bloom.radius || 1.2;
+    for (let pass = 0; pass < 2; pass++) {
+      gl.bindFramebuffer(gl.FRAMEBUFFER, bloomB.fbo);
+      gl.viewport(0, 0, bloomW, bloomH);
+      gl.activeTexture(gl.TEXTURE2);
+      gl.bindTexture(gl.TEXTURE_2D, bloomA.tex);
+      gl.uniform1i(progBlur.u.uTex, 2);
+      gl.uniform2f(progBlur.u.uDir, radius / bloomW, 0);
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, bloomA.fbo);
+      gl.viewport(0, 0, bloomW, bloomH);
+      gl.activeTexture(gl.TEXTURE2);
+      gl.bindTexture(gl.TEXTURE_2D, bloomB.tex);
+      gl.uniform1i(progBlur.u.uTex, 2);
+      gl.uniform2f(progBlur.u.uDir, 0, radius / bloomH);
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+    }
+  }
+
+  /* composite to LDR */
+  gl.bindFramebuffer(gl.FRAMEBUFFER, ldrFbo.fbo);
+  gl.viewport(0, 0, W, H);
+  gl.useProgram(progComposite.p);
+  gl.activeTexture(gl.TEXTURE2);
+  gl.bindTexture(gl.TEXTURE_2D, sceneTex);
+  gl.uniform1i(progComposite.u.uScene, 2);
+  gl.activeTexture(gl.TEXTURE3);
+  gl.bindTexture(gl.TEXTURE_2D, bloomA.tex);
+  gl.uniform1i(progComposite.u.uBloom, 3);
+  gl.uniform1f(progComposite.u.uBloomStrength, bloom.strength);
+  gl.uniform1f(progComposite.u.uExposure, s.exposure);
+  gl.uniform1f(progComposite.u.uContrast, s.grade.contrast);
+  gl.uniform1f(progComposite.u.uSaturation, s.grade.saturation);
+  gl.drawArrays(gl.TRIANGLES, 0, 3);
+
+  /* final FXAA + grade to canvas */
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  gl.viewport(0, 0, W, H);
+  gl.useProgram(progFinal.p);
+  gl.activeTexture(gl.TEXTURE4);
+  gl.bindTexture(gl.TEXTURE_2D, ldrTex);
+  gl.uniform1i(progFinal.u.uTex, 4);
+  gl.uniform2f(progFinal.u.uTexel, 1 / W, 1 / H);
+  gl.uniform1f(progFinal.u.uVignette, s.vignette);
+  gl.uniform1f(progFinal.u.uGrain, s.grain);
+  gl.uniform1f(progFinal.u.uTime, rig.time);
+  gl.uniform1f(progFinal.u.uFxaa, s.fxaa ? 1 : 0);
+  gl.uniform1f(progFinal.u.uAspect, W / H);
+  gl.drawArrays(gl.TRIANGLES, 0, 3);
+  gl.bindVertexArray(null);
+  rig.error = gl.getError();
+}
+
+function effectiveCam() {
+  const c = rig.current;
+  return [c[0], c[1], c[2], c[3], c[4] + rig.spin / RAD, c[5], c[6]];
+}
+
+function frameLoop(now) {
+  if (!rendererReady || rig.capture) return;
+  if (!frameLoop.last) frameLoop.last = now;
+  let dt = Math.min(0.1, Math.max(0, (now - frameLoop.last) / 1000));
+  frameLoop.last = now;
+  if (rig.playing) {
+    rig.time += dt * stage.settings.timeSpeed;
+    applyUpdate(rig.time, dt * stage.settings.timeSpeed);
+  }
+  if (rig.autoOrbit) rig.spin += stage.settings.camera.autoOrbit * RAD * dt;
+  const k = 1 - Math.exp(-dt * 11);
+  for (let i = 0; i < 6; i++) rig.current[i] += (rig.goal[i] - rig.current[i]) * k;
+  syncDynamic();
+  renderNow();
+  requestAnimationFrame(frameLoop);
+}
+
+function renderAt(t, cam, immediate) {
+  if (!rendererReady) return;
+  if (cam) {
+    const c = normCam(cam, stage.settings.fov);
+    rig.goal = c.slice();
+    rig.current = c.slice();
+    rig.spin = 0;
+  }
+  rig.time = t;
+  stage._captureT = t;
+  applyUpdate(t, 0);
+  syncDynamic();
+  renderNow();
+}
+
+/* -------------------------------------------------------------- PUBLIC API */
+function buildPublicAPI() {
+  const meta = stage.meta;
+  const api = {
+    ready: true,
+    count: totalCount,
+    hero: meta.hero,
+    shots: meta.shots,
+    meta,
+    settings: stage.settings,
+    bounds,
+    state() {
+      return {
+        live: rig.playing,
+        goal: rig.goal.slice(),
+        cam: effectiveCam(),
+        t: rig.time,
+        capture: rig.capture,
+        autoOrbit: rig.autoOrbit,
+        error: rig.error,
+      };
+    },
+    setTime(t) { rig.time = t; applyUpdate(t, 0); syncDynamic(); renderNow(); },
+    setCamera(cam) {
+      const c = normCam(cam, stage.settings.fov);
+      rig.goal = c.slice(); rig.current = c.slice(); rig.spin = 0;
+    },
+    goTo(cam, immediate) {
+      const c = normCam(cam, stage.settings.fov);
+      rig.goal = c.slice();
+      if (immediate) rig.current = c.slice();
+      rig.spin = 0;
+      if (rig.capture) renderAt(rig.time, null, true);
+    },
+    reset() {
+      rig.goal = stage.hero.slice();
+      rig.current = stage.hero.slice();
+      rig.spin = 0;
+      if (rig.capture) renderAt(rig.time, null, true);
+    },
+    setAutoOrbit(v) {
+      if (v === undefined) v = !rig.autoOrbit;
+      if (!v && rig.spin) {
+        rig.goal[4] += rig.spin / RAD;
+        rig.current[4] += rig.spin / RAD;
+        rig.spin = 0;
+      }
+      rig.autoOrbit = !!v;
+      return rig.autoOrbit;
+    },
+    setPlaying(v) {
+      if (v === undefined) v = !rig.playing;
+      rig.playing = !!v;
+      frameLoop.last = 0;
+      return rig.playing;
+    },
+    orbit(dx, dy) {
+      if (rig.spin) { rig.goal[4] += rig.spin / RAD; rig.spin = 0; }
+      const c = stage.settings.camera;
+      rig.goal[4] -= dx * 0.26;
+      rig.goal[5] = clamp(rig.goal[5] - dy * 0.22, c.minPitch, c.maxPitch);
+    },
+    zoom(factor) {
+      const c = stage.settings.camera;
+      rig.goal[3] = clamp(rig.goal[3] * factor, c.minDist, c.maxDist);
+    },
+    pan(dx, dy) {
+      if (rig.spin) { rig.goal[4] += rig.spin / RAD; rig.spin = 0; }
+      const yaw = (rig.goal[4] + rig.spin / RAD) * RAD;
+      const right = [Math.cos(yaw), 0, -Math.sin(yaw)];
+      const fwd = [-Math.sin(yaw), 0, -Math.cos(yaw)];
+      const s = rig.goal[3] * 0.0017;
+      rig.goal[0] += (-right[0] * dx + fwd[0] * dy) * s;
+      rig.goal[2] += (-right[2] * dx + fwd[2] * dy) * s;
+    },
+    renderAt(t, cam) { renderAt(t === undefined ? rig.time : t, cam || null, true); },
+    present(t, cam) {
+      if (!rendererReady) return;
+      renderAt(t === undefined ? rig.time : t, cam || null, true);
+    },
+    capture(t, cam, mime = 'image/png', quality) {
+      if (!rendererReady) throw new Error('Renderer not ready');
+      renderAt(t === undefined ? rig.time : t, cam || null, true);
+      return canvas.toDataURL(mime, quality);
+    },
+    webglError() { return gl ? gl.getError() : -1; },
+    canvas,
+  };
+  return api;
+}
+
+})();
+
+/* ============================================================================
+   DESERT CANYON OASIS — Dusk at the Lantern Caravanserai
+   Stratified sandstone canyon · emerald spring & waterfall · mudbrick
+   caravanserai · lantern-lit spice bazaar · resting camel caravan.
+   ========================================================================== */
+(() => {
+'use strict';
+
+const TAU = Math.PI * 2;
+const S = {
+  palms: [], boats: [], flames: [], smoke: [], embers: [], mist: [], strips: [],
+  splashes: [], birds: [], flies: [], skyLant: [], flags: [], swings: [],
+};
+
+/* pool / terrain layout constants */
+const POOL = { x: 4, z: -4, rx: 19, rz: 16 };
+const COVE = { x: 12.5, z: -23.5, rx: 5.6, rz: 5.4 };
+const WATER_Y = 0.55;
+const FLOOR_Y = 4.4;
+
+function sstep(a, b, v) { const t = Math.min(1, Math.max(0, (v - a) / (b - a))); return t * t * (3 - 2 * t); }
+function angDiff(a, b) { let d = a - b; while (d > Math.PI) d -= TAU; while (d < -Math.PI) d += TAU; return d; }
+
+function poolDepth(x, z) {
+  const dA = Math.hypot((x - POOL.x) / POOL.rx, (z - POOL.z) / POOL.rz);
+  let dep = 0;
+  if (dA < 1.02) {
+    const rim = 1 - sstep(0.90, 1.02, dA);
+    dep = rim * (0.95 + 3.7 * Math.min(1, Math.max(0, (0.95 - dA) / 0.75)));
+  }
+  const dB = Math.hypot((x - COVE.x) / COVE.rx, (z - COVE.z) / COVE.rz);
+  if (dB < 1.02) {
+    const rimB = 1 - sstep(0.86, 1.02, dB);
+    dep = Math.max(dep, rimB * (0.95 + 2.9 * Math.min(1, Math.max(0, (0.92 - dB) / 0.65))));
+  }
+  // stream channel joining cove to main pool
+  const chW = 1 - sstep(1.6, 3.4, Math.abs(x - 14));
+  const chZ = sstep(-12.5, -16.5, z);
+  dep = Math.max(dep, chW * chZ * 2.65);
+  return dep;
+}
+
+function terrainH(x, z) {
+  let t = 2.35 + 0.42 * Math.sin(x * 0.13 + 0.7) + 0.34 * Math.cos(z * 0.11 - 0.4) + 0.2 * Math.sin((x + z) * 0.33);
+  const rr = Math.hypot(x - 2, z + 4);
+  if (rr > 36) t += 0.55 * (rr - 36) / 16;
+  t -= poolDepth(x, z);
+  return t;
+}
+
+function innerR(x, z) {
+  const phi = Math.atan2(x, z + 2);
+  if (x > 4 && z > -8) return 34 / Math.max(Math.sin(phi), 0.22);
+  let r0 = 32 + 3.0 * Math.sin(phi * 4 + 0.5) + 2.2 * Math.sin(phi * 7.3 + 1.2) + 2.0 * Math.cos(phi * 2.2);
+  const dW = angDiff(phi, 2.72);
+  return r0 - 2.0 * Math.exp(-dW * dW / 0.035);
+}
+
+function inKeepout(x, z) { return x > -53 && x < -12 && z > -32 && z < 13; }
+
+function cliffHeightAt(x, z, phi, t) {
+  let maxH = 26 + 6 * Math.sin(phi * 2.2 + 0.4) + 3.5 * Math.sin(phi * 5.1 + 2.0) + 2.5 * Math.sin(phi * 9.7 + 1.1);
+  const dW = angDiff(phi, 2.72);
+  maxH *= 1 - 0.13 * Math.exp(-dW * dW / 0.035);
+  maxH = Math.max(15, maxH);
+  const edgeT = sstep(1.15, 1.72, Math.abs(phi));
+  maxH *= 0.22 + 0.78 * edgeT;
+  const tt = Math.min(1, Math.max(0, t));
+  let h = maxH * Math.min(1, Math.pow(tt * 5.0, 0.72));
+  h += 0.9 * Math.sin(x * 0.47 + z * 0.39);
+  return Math.max(3.2, h);
+}
+
+function cliffInfo(x, z) {
+  const phi = Math.atan2(x, z + 2);
+  if (Math.abs(phi) < 1.15) return null;
+  if (inKeepout(x, z)) return null;
+  const r = Math.hypot(x, z + 2);
+  const r0 = innerR(x, z);
+  const t = (r - r0) / 22;
+  if (t <= 0 || t > 1.32) return null;
+  return { t, phi, h: cliffHeightAt(x, z, phi, t), r, r0 };
+}
+
+V.setWorld({
+  title: "Desert Canyon Oasis",
+  subtitle: "A lantern-lit caravanserai beside an emerald spring under a violet dusk.",
+  accent: "#ffb45e",
+  features: [
+    "Lantern-lit mudbrick caravanserai",
+    "Arched gatehouse & watchtowers",
+    "Emerald spring & canyon waterfall",
+    "Spice bazaar & resting camel caravan",
+  ],
+  seed: 20261218,
+  hero: [-1, 8, 2, 75, -7, 14, 48],
+  shots: [
+    [-13, 15, -8, 46, 80, 9, 48],
+    [10, 8, -18, 47, -13, 15, 47],
+    [1, 8, 1, 86, 23, 32, 46],
+  ],
+  shotLabels: ["Hero", "Gatehouse", "Waterfall", "Bazaar Aerial"],
+  settings: {
+    fov: 46,
+    exposure: 1.03,
+    grade: { contrast: 1.08, saturation: 1.22 },
+    vignette: 0.42,
+    grain: 0.02,
+    sun: { azimuth: 98, elevation: 13, color: "#ffb066", intensity: 3.0 },
+    sky: {
+      zenith: "#0f1a52", horizon: "#ff8c5a", ground: "#3b2a48",
+      sunColor: "#ffd49a", sunSize: 0.036, sunGlow: 0.85,
+      stars: 0.72, clouds: 0.38, cloudColor: "#ffb48c", cloudSpeed: 0.0035,
+    },
+    ambient: { sky: "#6a7ccc", ground: "#96614c", intensity: 0.68 },
+    fog: { color: "#e8825f", density: 0.00165, start: 95, max: 0.58 },
+    bloom: { strength: 0.82, threshold: 0.95, knee: 0.5, radius: 1.35 },
+    shadow: {
+      enabled: true, center: [-2, 10, -6], span: 76, strength: 0.82,
+      resolution: 2048, bias: 0.0006, normalBias: 0.16, softness: 1.7,
+    },
+    water: {
+      level: WATER_Y, deep: "#0a4448", shallow: "#2aa892", reflect: true,
+      alpha: 0.84, ripple: 0.6, spec: 1.6, reflectMix: 1.0,
+    },
+    camera: { minDist: 12, maxDist: 300, minPitch: 4, maxPitch: 80, autoOrbit: 0.85 },
+    timeSpeed: 1.0,
+  },
+
+  build(V) {
+    const rand = V.rand;
+    const pick = V.pick;
+
+    /* ================================================================ TERRAIN */
+    const BANDS = [
+      { f: 0.00, c: "#7e3327 #8a3a2b #742e24" },
+      { f: 0.13, c: "#a84733 #b45038 #9c402e" },
+      { f: 0.28, c: "#c25c3c #cc6440 #b85235" },
+      { f: 0.44, c: "#d97748 #e07f4f #cf6c40" },
+      { f: 0.60, c: "#e8945c #eda068 #e08852" },
+      { f: 0.74, c: "#d98a58 #c97c4e #e29562" },
+      { f: 0.86, c: "#bd6a40 #c97648 #b26038" },
+      { f: 0.94, c: "#a85536 #b8613e #9c4c30" },
+    ];
+
+    for (let x = -74; x <= 74; x += 2) {
+      for (let z = -68; z <= 58; z += 2) {
+        const info = cliffInfo(x, z);
+        if (info) {
+          const base = 1.5, total = info.h - base;
+          if (total < 1) continue;
+          for (let i = 0; i < BANDS.length; i++) {
+            const f0 = BANDS[i].f;
+            const f1 = i < BANDS.length - 1 ? BANDS[i + 1].f : 1.0;
+            const y0 = base + total * f0, y1 = base + total * f1;
+            const hh = y1 - y0;
+            if (hh < 0.05) continue;
+            const jitter = (i > 0) ? ((Math.sin(x * 1.7 + z * 2.3 + i) > 0.4) ? 0.25 : 0) : 0;
+            V.box(x, (y0 + y1) / 2, z, 2.08, hh + 0.02 + jitter, 2.08, BANDS[i].c);
+          }
+          // cap boulders for a ragged silhouette
+          if (info.t > 0.2 && V.chance(0.24)) {
+            const s = 1.0 + rand() * 1.3;
+            V.box(x + (rand() - 0.5) * 1.2, info.h + s * 0.35, z + (rand() - 0.5) * 1.2,
+              s * 1.5, s * 0.9, s * 1.5, "#b85a3c #c96a44 #a34a32 #d47c52");
+          }
+          continue;
+        }
+        // behind the cliff face: fill the mesa plateau so the canyon reads as solid rock
+        const phi = Math.atan2(x, z + 2);
+        if (Math.abs(phi) >= 1.15 && !inKeepout(x, z)) {
+          const r = Math.hypot(x, z + 2);
+          const r0b = innerR(x, z);
+          if (r > r0b) {
+            const hh = cliffHeightAt(x, z, phi, 1);
+            V.box(x, hh - 1.2, z, 2.08, 2.4, 2.08, "#b25a3a #a85236 #bd6440 #9e4c32");
+            if (V.chance(0.15)) {
+              const s2 = 0.9 + rand() * 1.4;
+              V.box(x + (rand() - 0.5) * 1.2, hh + s2 * 0.35, z + (rand() - 0.5) * 1.2, s2 * 1.5, s2 * 0.9, s2 * 1.5, "#b85a3c #c96a44 #a34a32");
+            }
+            if (V.chance(0.03)) {
+              // dry plateau shrub
+              for (let k = 0; k < 3; k++) V.box(x + (rand() - 0.5) * 0.9, hh + 0.3, z + (rand() - 0.5) * 0.9, 0.7, 0.5, 0.7, "#8a8a4a #7a7a42 #9a9450");
+            }
+            continue;
+          }
+        }
+        const T = terrainH(x, z);
+        let col;
+        if (T < 0.42) {
+          col = "#3f6b58 #4b7a62 #35594b #557f68 #2e5347";
+        } else if (T < 1.12) {
+          col = "#b07a4e #a06c44 #bd8656 #9a6842";
+        } else {
+          const dA = Math.hypot((x - POOL.x) / POOL.rx, (z - POOL.z) / POOL.rz);
+          const dB = Math.hypot((x - COVE.x) / COVE.rx, (z - COVE.z) / COVE.rz);
+          const nearPool = Math.min(dA, dB);
+          const noiseV = Math.sin(x * 0.43 + 1.2) * Math.cos(z * 0.39 - 0.7);
+          let green = false;
+          if (nearPool < 1.24 && T < 5.0) green = noiseV > 0.1 ? V.chance(0.85) : V.chance(0.35);
+          if (!green && nearPool < 1.8 && V.chance(0.11)) green = true;
+          if (Math.abs(x - 14) < 5.5 && z > -22 && z < -12 && V.chance(0.5)) green = true;
+          const arrS = green
+            ? ["#3f7f45", "#4c8f4e", "#58a058", "#35703c", "#6aa85a"]
+            : ["#d6a15f", "#d29d5b", "#daa563", "#cf9a58", "#d7a260"];
+          const n1 = Math.sin(x * 0.19 + z * 0.11) + Math.sin(x * 0.07 - z * 0.17 + 1.1) + 0.5 * Math.sin(x * 0.41 + z * 0.33);
+          let idx2 = Math.floor((n1 * 0.21 + 0.5) * arrS.length);
+          idx2 = Math.max(0, Math.min(arrS.length - 1, idx2));
+          if (V.chance(0.16)) idx2 = Math.floor(rand() * arrS.length);
+          col = arrS[idx2];
+          if (!green && nearPool > 1.7 && V.chance(0.1)) col = "#c89254";
+        }
+        const topH = 1.5;
+        V.box(x, T - topH / 2, z, 2.06, topH, 2.06, col);
+        V.box(x, T - topH - 1.0, z, 2.04, 2.0, 2.04, T < 0.42 ? "#2c5044" : "#a9784a");
+        // wind-carved dune ripple on dry sand
+        if (T > 1.3 && T < 4.6 && V.chance(0.34)) {
+          const dA2 = Math.hypot((x - POOL.x) / POOL.rx, (z - POOL.z) / POOL.rz);
+          const dB2 = Math.hypot((x - COVE.x) / COVE.rx, (z - COVE.z) / COVE.rz);
+          if (Math.min(dA2, dB2) > 1.32) {
+            const rc2 = V.chance(0.5) ? "#e4b272 #dfae6e" : "#c99356 #c58f52";
+            V.box(x + (rand() - 0.5) * 0.4, T + 0.05, z + (rand() - 0.5) * 0.4, 1.35 + rand() * 0.3, 0.1, 0.42, rc2, { rot: [0, 26 + (rand() - 0.5) * 16, 0] });
+          }
+        }
+      }
+    }
+
+    // distant desert plain ring hiding the engine's infinite water plane beyond the mesa
+    {
+      const plainC = "#9c4e34 #a85638 #8f4630 #b25e3e";
+      const slabs = [
+        [0, -170, 320, 200], [0, 190, 320, 200],
+        [-165, 0, 200, 360], [165, 0, 200, 360],
+        [-175, -175, 220, 220], [175, -175, 220, 220],
+        [-175, 185, 220, 220], [175, 185, 220, 220],
+      ];
+      for (const [sx, sz, sw, sd] of slabs) {
+        V.box(sx, 12, sz, sw, 8, sd, plainC);
+        V.box(sx, 16.3, sz, sw - 14, 0.7, sd - 14, "#b25e3e #a85638 #9c4e34");
+      }
+      // distant mesas & buttes on the far plain for a layered horizon silhouette
+      const mesas = [
+        [-165, -115, 54, 22, 1.1], [-195, -10, 44, 16, 0.8], [-178, 96, 60, 19, 0.9],
+        [-95, -178, 58, 24, 1.2], [52, -198, 46, 18, 0.85], [158, -160, 64, 26, 1.15],
+        [204, -28, 42, 17, 0.8], [188, 112, 56, 21, 1.0], [-38, 196, 62, 20, 0.95],
+        [108, 206, 50, 18, 0.85], [-118, -200, 40, 15, 0.7], [230, 180, 68, 24, 1.2],
+      ];
+      for (const [mx, mz, mw, mh, ms] of mesas) {
+        const base = 16.6;
+        V.box(mx, base + mh * 0.25, mz, mw, mh * 0.5, mw * 0.82, "#9e4c32 #a85236 #8f4630", { rot: [0, ms * 22, 0] });
+        V.box(mx + 2, base + mh * 0.62, mz - 1, mw * 0.78, mh * 0.34, mw * 0.64, "#b85a3a #c26440 #a85236", { rot: [0, ms * 22, 0] });
+        V.box(mx + 4, base + mh * 0.86, mz - 2, mw * 0.52, mh * 0.2, mw * 0.42, "#c26a44 #b8603c", { rot: [0, ms * 22, 0] });
+      }
+    }
+
+    /* ============================================================ POOL DRESSING */
+    // scattered shoreline boulders
+    const shoreRocks = [
+      [-9, 4], [-11, -2], [-7, 9], [2, 11], [10, 10.5], [17, 5], [20, -2],
+      [18, -11], [8, -17], [0, -18], [-6, -15], [21, -15], [6, -28], [19, -27],
+      [-12, -10], [-14, 8], [29, -4],
+    ];
+    for (const [rx, rz] of shoreRocks) {
+      const y = terrainH(rx, rz);
+      if (y < 0.3) continue;
+      const n = 1 + Math.floor(rand() * 2);
+      for (let i = 0; i < n; i++) {
+        const s = 0.7 + rand() * 1.3;
+        const ox = (rand() - 0.5) * 2.6, oz = (rand() - 0.5) * 2.6;
+        const yy = terrainH(rx + ox, rz + oz);
+        V.box(rx + ox, Math.max(yy, 0.2) + s * 0.3, rz + oz, s * 1.5, s * 0.8, s * 1.3,
+          "#c98a5a #b97a4e #d99d6a #a86a44", { rot: [0, rand() * 60, 0] });
+      }
+    }
+
+    // reeds & cattails around shore
+    const reedSpots = [
+      [-10, 6], [-8, 10], [-2, 11.5], [8, 11], [15, 9], [20, 1], [21, -7],
+      [7, -17], [-3, -17], [-10, -8], [8, -27.5], [17.5, -27], [18, -21],
+      [-13, 2], [26, 14], [1, 16],
+    ];
+    for (const [rx, rz] of reedSpots) {
+      const baseY = Math.max(terrainH(rx, rz), 0.5);
+      const n = 4 + Math.floor(rand() * 5);
+      for (let i = 0; i < n; i++) {
+        const ox = (rand() - 0.5) * 2.0, oz = (rand() - 0.5) * 2.0;
+        const hh = 1.4 + rand() * 1.8;
+        V.box(rx + ox, baseY + hh / 2, rz + oz, 0.16, hh, 0.16, "#4a8a4a #5a9a52 #3f7a44", { rot: [0, 0, (rand() - 0.5) * 14] });
+        if (V.chance(0.55)) V.box(rx + ox, baseY + hh + 0.25, rz + oz, 0.26, 0.75, 0.26, "#7a4a2e #8a5a36");
+      }
+    }
+
+    // lily pads & lotus blooms
+    const pads = [[1, 2], [-2, 5], [6, 7], [10, 1], [12, -6], [-4, -8], [-7, -2], [2, -11], [16, -20]];
+    for (const [px, pz] of pads) {
+      const n = 3 + Math.floor(rand() * 3);
+      for (let i = 0; i < n; i++) {
+        const ox = (rand() - 0.5) * 2.4, oz = (rand() - 0.5) * 2.4;
+        const s = 0.65 + rand() * 0.55;
+        V.box(px + ox, WATER_Y + 0.06, pz + oz, s, 0.09, s, "#3f8f4a #4fa055 #2f7a42", { rot: [0, rand() * 90, 0] });
+        if (V.chance(0.35)) {
+          V.box(px + ox + 0.2, WATER_Y + 0.28, pz + oz, 0.34, 0.34, 0.34, "#ff8fb8 #ffb0cc #ff6fa0", { glow: 0.35 });
+          V.box(px + ox + 0.2, WATER_Y + 0.48, pz + oz, 0.18, 0.16, 0.18, "#ffe27a", { glow: 0.8 });
+        }
+      }
+    }
+
+    // stepping stones over the stream
+    for (let i = 0; i < 4; i++) {
+      const sx = 13.4 + (i % 2) * 0.7, sz = -15.6 - i * 1.25;
+      V.box(sx, WATER_Y + 0.22, sz, 1.5, 0.5, 1.3, "#b98a5e #c99a6a #a87a52", { rot: [0, 18 + i * 9, 0] });
+    }
+    // little wooden footbridge across the stream
+    {
+      const bx = 14, bz = -18.0;
+      for (let i = 0; i < 5; i++) {
+        V.box(bx, WATER_Y + 1.15, bz - 2.4 + i * 1.2, 4.2, 0.22, 1.0, "#7a5230 #6b4526 #8a5f38");
+      }
+      for (const sx of [-2.0, 2.0]) {
+        for (const sz of [-2.5, 2.5]) {
+          V.box(bx + sx, WATER_Y + 0.75, bz + sz, 0.26, 2.6, 0.26, "#5a391f #6b4526");
+          V.box(bx + sx, WATER_Y + 2.05, bz + sz, 0.34, 0.2, 0.34, "#8a5f38");
+        }
+        V.rope(bx + sx, WATER_Y + 1.9, bz - 2.5, bx + sx, WATER_Y + 1.9, bz + 2.5, 0.3, 0.14, "#5a391f", { segments: 6 });
+      }
+    }
+
+    /* ============================================================ WATERFALL */
+    const WF = { x: 12.2, z: -27.6, top: 19.6 };
+    // wet-rock buttress & cleft behind the cascade
+    for (let i = 0; i < 6; i++) {
+      const yy = WF.top - 1.5 - i * 3.25;
+      V.box(WF.x, yy, WF.z - 1.9, 11.8, 3.45, 3.0, "#6b3a34 #7a443c #5e332f #85493e");
+      if (i % 2 === 0) {
+        V.box(WF.x - 6.2, yy - 0.1, WF.z - 1.0, 2.2, 3.8, 3.2, "#8f4a3a #7e4034 #9c5442");
+        V.box(WF.x + 6.2, yy - 0.1, WF.z - 1.0, 2.2, 3.8, 3.2, "#8f4a3a #7e4034 #9c5442");
+      }
+    }
+    // cliff shelf above the notch so the fall pours out of a cleft
+    for (let i = 0; i < 5; i++) {
+      V.box(WF.x - 6.4 + i * 3.2, WF.top + 2.6 + (i % 2) * 0.8, WF.z - 2.2, 3.4, 4.2, 3.6, "#6b3a34 #7a443c #5e332f #85493e #8f4a3a");
+    }
+    // notch lip with top mill-race & flanking boulders
+    V.box(WF.x, WF.top + 0.6, WF.z - 1.2, 11.0, 1.4, 3.0, "#a04a34 #b0563c #8f4030");
+    V.box(WF.x, WF.top + 0.4, WF.z + 0.8, 5.6, 0.45, 1.8, "#9fdcd8 #bff0ec", { glow: 0.14 });
+    for (let i = 0; i < 8; i++) {
+      const sgn = i < 4 ? -1 : 1;
+      const k = i % 4;
+      V.box(WF.x + sgn * (3.7 + k * 0.85), WF.top + 0.65 + rand() * 0.4, WF.z + 0.2 + k * 0.2, 1.4, 1.35, 1.8, "#b6563c #c96a44 #9c4a34");
+    }
+    // fan cascade: four stepped tiers widening as they tumble toward the cove
+    const tiers = [
+      { y0: 19.6, y1: 15.2, z: -27.55, w: 6.2, n: 8 },
+      { y0: 15.2, y1: 9.8, z: -27.25, w: 7.9, n: 10 },
+      { y0: 9.8, y1: 4.8, z: -26.95, w: 9.3, n: 12 },
+      { y0: 4.8, y1: 1.1, z: -26.65, w: 10.6, n: 13 },
+    ];
+    const wfCols = ["#88cdc9", "#99d8d4", "#7cc2bf", "#a8e0dc", "#90d2ce", "#72b8b6"];
+    for (const tr of tiers) {
+      const cw = tr.w / tr.n;
+      for (let i = 0; i < tr.n; i++) {
+        const px = WF.x - tr.w / 2 + (i + 0.5) * cw;
+        const hh = (tr.y0 - tr.y1) + (rand() - 0.5) * 1.1;
+        const midY = (tr.y0 + tr.y1) / 2 + (rand() - 0.5) * 0.5;
+        const zz = tr.z + (rand() - 0.5) * 0.32;
+        V.box(px, midY, zz, cw + 0.14, hh, 0.5 + rand() * 0.25, pick(wfCols));
+      }
+      // tumbling foam lip at the foot of each tier
+      const lipY = tr.y1 + 0.12;
+      for (let i = 0; i < tr.n + 2; i++) {
+        const px = WF.x - tr.w / 2 - cw * 0.3 + (i + 0.5) * (tr.w / (tr.n + 1));
+        V.box(px, lipY + (rand() - 0.5) * 0.18, tr.z + 0.42 + (rand() - 0.5) * 0.2,
+          cw * 0.85 + rand() * 0.3, 0.34 + rand() * 0.22, 0.55 + rand() * 0.25,
+          pick(["#e6faf7", "#c9f1ed", "#f2fffd"]), { glow: 0.26 });
+      }
+    }
+    // flanking rock outcrops biting into the cascade edges
+    const edgeRocks = [
+      [-4.0, 17.6], [4.0, 17.4], [-4.9, 14.4], [4.9, 14.0], [-5.6, 10.8], [5.6, 10.4],
+      [-6.2, 7.2], [6.2, 6.8], [-6.8, 3.6], [6.8, 3.2], [-5.4, 19.4], [5.5, 19.3],
+    ];
+    for (const [ox, oy] of edgeRocks) {
+      V.box(WF.x + ox, oy, WF.z - 0.6, 2.0 + rand() * 0.8, 2.2 + rand() * 0.9, 2.4, "#b6563c #c96a44 #9c4a34 #a04a34");
+    }
+    // churning splash pile at the plunge cove
+    for (let i = 0; i < 32; i++) {
+      const ox = (rand() - 0.5) * 12.0, oz = (rand() - 0.5) * 3.8;
+      const yy = 1.1 + rand() * 1.9;
+      V.box(WF.x + ox, yy, WF.z + 2.6 + oz, 1.2 + rand() * 1.4, 0.45 + rand() * 0.5, 1.0 + rand() * 1.0,
+        pick(["#e6faf7", "#c9f1ed", "#ffffff", "#b8ece8"]), { glow: 0.24 });
+    }
+    // dynamic falling foam streaks (short, natural)
+    for (let i = 0; i < 22; i++) {
+      const sx = WF.x - 3.4 + (i % 11) * 0.66 + (rand() - 0.5) * 0.2;
+      const bh = 1.5 + rand() * 1.6;
+      const sz = WF.z + 0.55 + (i % 3) * 0.14;
+      const col = i % 3 === 0 ? "#f0fffd" : (i % 3 === 1 ? "#d4f6f2" : "#c2eeea");
+      const h = V.dyn(sx, 12, sz, 0.26 + rand() * 0.3, bh, 0.16, col, { glow: 0.34 });
+      S.strips.push({ h, phase: rand() * 22, speed: 9.0 + rand() * 4.5, x: sx, z: sz, baseH: bh });
+    }
+    // mist puffs (dynamic) rolling up from the plunge pool
+    for (let i = 0; i < 14; i++) {
+      const h = V.dyn(WF.x + (rand() - 0.5) * 7, 2.0, WF.z + 2.4 + (rand() - 0.5) * 2.6, 1.4, 1.1, 1.4, "#eaf8f6", { glow: 0.16 });
+      S.mist.push({ h, ax: WF.x + (rand() - 0.5) * 7.2, az: WF.z + 2.4 + (rand() - 0.5) * 3.0, phase: rand() * 6 });
+    }
+    for (let i = 0; i < 8; i++) {
+      const ax = WF.x + (rand() - 0.5) * 6.0, az = WF.z + 2.8 + (rand() - 0.5) * 2.2;
+      const ay = 1.3;
+      const h = V.dyn(ax, ay, az, 1.2, 0.5, 1.2, "#f2fffd", { glow: 0.4 });
+      S.splashes.push({ h, phase: rand() * 6, ax, az, ay });
+    }
+    // stepping stone path beside the fall
+    for (let i = 0; i < 4; i++) {
+      V.box(WF.x + 5.6 + (i % 2) * 0.6, 1.3 + i * 0.32, WF.z + 3.8 - i * 1.2, 1.5, 0.6, 1.3, "#b98a5e #c99a6e #a87a52", { rot: [0, i * 14, 0] });
+    }
+
+    /* ============================================================ CARAVANSERAI */
+    const xW = -46, xE = -16, zN = -26, zS = 8;
+
+    // terrace slab
+    V.box((xW + xE) / 2, 2.6, (zN + zS) / 2, xE - xW + 1.2, 3.4, zS - zN + 1.4, "#9b6a4c #8f6045 #a57353");
+    // paving tiles on top
+    for (let x = xW + 1; x <= xE - 1; x += 2) {
+      for (let z = zN + 1; z <= zS - 1; z += 2) {
+        V.box(x, FLOOR_Y - 0.08, z, 1.94, 0.2, 1.94, "#d9ad80 #cfa074 #e2b98c #c89468 #d4a276");
+      }
+    }
+    // terrace perimeter plinth blocks
+    for (let x = xW; x <= xE; x += 2.4) {
+      for (const z of [zN - 0.7, zS + 0.7]) {
+        V.box(x, 2.7, z, 2.3, 3.1, 0.9, "#8f5e44 #a06c4e #835540");
+      }
+    }
+    for (let z = zN; z <= zS; z += 2.4) {
+      for (const x of [xW - 0.7, xE + 0.7]) {
+        V.box(x, 2.7, z, 0.9, 3.1, 2.3, "#8f5e44 #a06c4e #835540");
+      }
+    }
+    // grand steps from the sand up to the gate (east side)
+    V.box(xE + 2.6, 2.75, -8, 2.4, 0.6, 7.0, "#c99a6e #d4a67a #bd8d62");
+    V.box(xE + 1.3, 3.55, -8, 2.4, 0.6, 7.4, "#d3a478 #dcae82 #c69568");
+    V.box(xE + 0.2, 4.15, -8, 1.4, 0.5, 7.8, "#d9ad80 #e2b98c");
+
+    // ---- outer walls
+    function mudWallX(x0, x1, z, yBase, h, thick, zFacing) {
+      const len = Math.abs(x1 - x0), n = Math.max(1, Math.round(len / 3.4));
+      const seg = len / n, dir = Math.sign(x1 - x0);
+      for (let i = 0; i < n; i++) {
+        const cx = x0 + dir * (i + 0.48) * seg;
+        const hh = h + (V.chance(0.3) ? 0.22 : 0);
+        V.box(cx, yBase + hh / 2, z, seg - 0.06, hh, thick, "#c98c5f #bf8256 #d3986a #b3784d");
+        V.box(cx, yBase + 0.6, z, seg + 0.02, 1.2, thick + 0.26, "#a8734e #9c6845 #b47e57");
+        V.box(cx, yBase + hh - 0.72, z, seg + 0.01, 0.42, thick + 0.18, "#d9a878 #cfa074 #e3b384");
+        // merlons
+        V.box(cx - seg * 0.24, yBase + hh + 0.58, z, seg * 0.34, 1.15, thick - 0.16, "#cc9062 #c08457 #d3986a");
+        V.box(cx + seg * 0.24, yBase + hh + 0.58, z, seg * 0.34, 1.15, thick - 0.16, "#cc9062 #c08457 #d3986a");
+        // arrow slit + candle glow
+        if (i % 2 === 1) {
+          const zf = z + (zFacing || 0) * (thick / 2 + 0.04);
+          V.box(cx, yBase + hh * 0.62, zf, 0.34, 1.5, 0.14, "#3a2218");
+          if (V.chance(0.65)) V.box(cx, yBase + hh * 0.62 - 0.1, zf + (zFacing || 0) * 0.05, 0.18, 0.84, 0.12, "#ffbe6a", { glow: 1.4 });
+        }
+      }
+    }
+    function mudWallZ(x, z0, z1, yBase, h, thick, xFacing) {
+      const len = Math.abs(z1 - z0), n = Math.max(1, Math.round(len / 3.4));
+      const seg = len / n, dir = Math.sign(z1 - z0);
+      for (let i = 0; i < n; i++) {
+        const cz = z0 + dir * (i + 0.48) * seg;
+        const hh = h + (V.chance(0.3) ? 0.22 : 0);
+        V.box(x, yBase + hh / 2, cz, thick, hh, seg - 0.06, "#c98c5f #bf8256 #d3986a #b3784d");
+        V.box(x, yBase + 0.6, cz, thick + 0.26, 1.2, seg + 0.02, "#a8734e #9c6845 #b47e57");
+        V.box(x, yBase + hh - 0.72, cz, thick + 0.18, 0.42, seg + 0.01, "#d9a878 #cfa074 #e3b384");
+        V.box(x, yBase + hh + 0.58, cz - seg * 0.24, thick - 0.16, 1.15, seg * 0.34, "#cc9062 #c08457 #d3986a");
+        V.box(x, yBase + hh + 0.58, cz + seg * 0.24, thick - 0.16, 1.15, seg * 0.34, "#cc9062 #c08457 #d3986a");
+        if (i % 2 === 1) {
+          const xf = x + (xFacing || 0) * (thick / 2 + 0.04);
+          V.box(xf, yBase + hh * 0.62, cz, 0.14, 1.5, 0.34, "#3a2218");
+          if (V.chance(0.65)) V.box(xf + (xFacing || 0) * 0.05, yBase + hh * 0.62 - 0.1, cz, 0.12, 0.84, 0.18, "#ffbe6a", { glow: 1.4 });
+        }
+      }
+    }
+
+    const wallH = 10.4;
+    // west, north, south walls
+    mudWallZ(xW + 0.9, zN + 1, zS - 1, FLOOR_Y, wallH, 1.8, -1);
+    mudWallX(xW + 2, xE - 2, zN + 0.9, FLOOR_Y, wallH, 1.8, -1);
+    mudWallX(xW + 2, xE - 2, zS - 0.9, FLOOR_Y, wallH, 1.8, 1);
+    // east wall sections flanking the gatehouse
+    mudWallZ(xE - 0.9, zN + 2, -14.2, FLOOR_Y, wallH, 1.8, 1);
+    mudWallZ(xE - 0.9, -2.0, zS - 2, FLOOR_Y, wallH, 1.8, 1);
+
+    // ---- corner towers & gate towers
+    function tower(cx, cz, y0, y1, w, opts = {}) {
+      const h = y1 - y0;
+      const nSec = Math.max(3, Math.round(h / 2.6));
+      for (let i = 0; i < nSec; i++) {
+        const u = i / nSec;
+        const yy = y0 + (i + 0.5) * (h / nSec);
+        const ww = w * (1 - 0.10 * u);
+        V.box(cx, yy, cz, ww, h / nSec + 0.02, ww, "#c98c5f #bf8256 #d3986a #b3784d");
+        if (i === 0) V.box(cx, y0 + 0.75, cz, w + 0.5, 1.5, w + 0.5, "#a26e4a #b47e57 #96623f");
+        if (i === 2 || i === nSec - 2) V.box(cx, yy + 1.0, cz, ww + 0.34, 0.42, ww + 0.34, "#d9a878 #e3b384");
+      }
+      // glowing arched windows on two faces
+      const wY1 = y0 + h * 0.42, wY2 = y0 + h * 0.72;
+      for (const wy of [wY1, wY2]) {
+        for (const face of opts.faces || ['+x']) {
+          const off = w / 2 + 0.06;
+          if (face === '+x') {
+            V.box(cx + off, wy, cz, 0.14, 2.0, 0.9, "#3a2218");
+            V.box(cx + off + 0.05, wy - 0.05, cz, 0.12, 1.5, 0.55, "#ffc670", { glow: 1.45 });
+          } else if (face === '-x') {
+            V.box(cx - off, wy, cz, 0.14, 2.0, 0.9, "#3a2218");
+            V.box(cx - off - 0.05, wy - 0.05, cz, 0.12, 1.5, 0.55, "#ffc670", { glow: 1.45 });
+          } else if (face === '+z') {
+            V.box(cx, wy, cz + off, 0.9, 2.0, 0.14, "#3a2218");
+            V.box(cx, wy - 0.05, cz + off + 0.05, 0.55, 1.5, 0.12, "#ffc670", { glow: 1.45 });
+          } else {
+            V.box(cx, wy, cz - off, 0.9, 2.0, 0.14, "#3a2218");
+            V.box(cx, wy - 0.05, cz - off - 0.05, 0.55, 1.5, 0.12, "#ffc670", { glow: 1.45 });
+          }
+        }
+      }
+      // corbel & parapet with merlons
+      V.box(cx, y1 + 0.3, cz, w + 0.7, 0.6, w + 0.7, "#d9a878 #cfa074");
+      V.box(cx, y1 + 0.95, cz, w - 0.2, 0.8, w - 0.2, "#c98c5f #bf8256");
+      const mw = w * 0.22;
+      for (const s of [-1, 1]) {
+        for (let k = -1; k <= 1; k++) {
+          V.box(cx + k * w * 0.31, y1 + 1.8, cz + s * (w / 2 - 0.2), mw, 1.0, 0.55, "#cc9062 #d3986a");
+          V.box(cx + s * (w / 2 - 0.2), y1 + 1.8, cz + k * w * 0.31, 0.55, 1.0, mw, "#cc9062 #d3986a");
+        }
+      }
+      // turquoise tile band + gold finial
+      V.box(cx, y1 - 1.15, cz, w + 0.12, 0.46, w + 0.12, "#2fa79f #3fc0b4 #1f8d88 #e8b34a");
+      if (opts.cap !== false) {
+        V.box(cx, y1 + 2.35, cz, 1.1, 0.5, 1.1, "#e8b34a #f2c777");
+        V.box(cx, y1 + 3.0, cz, 0.55, 1.2, 0.55, "#f2c777 #ffd88a");
+        V.box(cx, y1 + 3.85, cz, 0.34, 0.55, 0.34, "#ffe6a8", { glow: 1.3 });
+      }
+      // pole + fluttering pennant
+      if (opts.flag) {
+        const poleY = y1 + 4.4;
+        V.line(cx, y1 + 3.5, cz, cx, poleY + 3.4, cz, 0.16, "#5a391f");
+        const fg = V.group({ x: cx, y: poleY + 2.9, z: cz, dynamic: true });
+        const fc = opts.flag;
+        V.box(0.65, 0.2, 0, 1.25, 0.9, 0.12, fc, { group: fg });
+        V.box(1.55, 0.05, 0, 0.9, 0.55, 0.12, fc, { group: fg });
+        V.box(2.2, -0.1, 0, 0.55, 0.3, 0.12, fc, { group: fg });
+        V.box(0.65, 0.95, 0, 0.5, 0.3, 0.14, "#f2c777", { group: fg });
+        S.flags.push({ g: fg, phase: rand() * 6, baseY: poleY + 2.9 });
+      }
+    }
+
+    // corner towers
+    tower(xW + 2.6, zN + 2.6, 2.4, 18.4, 4.4, { faces: ['+x', '+z'], flag: false });
+    tower(xW + 2.6, zS - 2.6, 2.4, 18.0, 4.4, { faces: ['+x', '+z'], flag: false });
+    tower(xE - 2.6, zN + 2.6, 2.4, 18.8, 4.4, { faces: ['+x', '-x'], flag: false });
+    tower(xE - 2.2, zS - 2.4, 2.4, 18.2, 4.4, { faces: ['+x', '+z'], flag: false });
+
+    // gatehouse towers (taller, on the east face)
+    tower(-16.0, -12.7, 1.8, 22.6, 4.2, { faces: ['+x', '+z'], flag: "#c8402f" });
+    tower(-16.0, -3.3, 1.8, 22.2, 4.2, { faces: ['+x', '-z'], flag: "#c8402f" });
+
+    // ---- gatehouse mass with pointed arch
+    const GZ = -8, GWALL_X = -16.2, GTH = 3.6;
+    const gXout = GWALL_X + GTH / 2;            // outer face -14.4
+    // piers
+    for (const s of [-1, 1]) {
+      const pz = GZ + s * 3.25;
+      for (let i = 0; i < 6; i++) {
+        V.box(GWALL_X, 4.4 + 0.75 + i * 1.72, pz, GTH, 1.74, 1.5, "#c98c5f #bf8256 #d3986a #b3784d");
+      }
+      // turquoise tile inlay on the arch jamb
+      V.box(GWALL_X, 10.2, GZ + s * 2.35, GTH + 0.14, 0.5, 0.34, "#2fa79f #3fc0b4 #e8b34a");
+      // brass lantern bracket
+      V.box(gXout + 0.35, 11.4, GZ + s * 2.5, 0.7, 0.14, 0.14, "#5a391f");
+      const lh = V.dyn(gXout + 0.62, 10.75, GZ + s * 2.5, 0.5, 0.72, 0.5, "#ffbe6a", { glow: 1.9 });
+      V.box(gXout + 0.62, 11.18, GZ + s * 2.5, 0.16, 0.34, 0.16, "#5a391f");
+      S.swings.push({ h: lh, ax: gXout + 0.62, ay: 10.75, az: GZ + s * 2.5, phase: s * 1.2 });
+    }
+    // pointed arch rings
+    const archHalf = [2.05, 1.82, 1.52, 1.16, 0.76, 0.34];
+    for (let i = 0; i < 6; i++) {
+      const yy = 11.2 + i * 0.62 + 0.31;
+      const hw = archHalf[i];
+      const sideW = 2.5 - hw;
+      if (sideW > 0.05) {
+        V.box(GWALL_X, yy, GZ - hw - sideW / 2, GTH, 0.64, sideW, "#cb9062 #bf8256 #d3986a #b3784d");
+        V.box(GWALL_X, yy, GZ + hw + sideW / 2, GTH, 0.64, sideW, "#cb9062 #bf8256 #d3986a #b3784d");
+      }
+      // trim line of the arch
+      V.box(gXout + 0.04, yy, GZ - hw - 0.15, 0.12, 0.42, 0.3, "#e9c08c #f0cb98");
+      V.box(gXout + 0.04, yy, GZ + hw + 0.15, 0.12, 0.42, 0.3, "#e9c08c #f0cb98");
+    }
+    // wall above the arch up to parapet
+    for (let i = 0; i < 2; i++) {
+      V.box(GWALL_X, 15.36 + i * 1.55 + 0.775, GZ, GTH, 1.57, 8.0, "#c98c5f #bf8256 #d3986a #b3784d");
+    }
+    V.box(GWALL_X, 18.62, GZ, GTH + 0.3, 0.5, 8.4, "#d9a878 #e3b384");
+    // merlons on gate parapet
+    for (let k = -3; k <= 3; k++) {
+      V.box(GWALL_X, 19.45, GZ + k * 1.16, GTH - 0.2, 1.2, 0.68, "#cc9062 #c08457 #d3986a");
+    }
+    // side walls of gatehouse infill (between towers)
+    for (const s of [-1, 1]) {
+      V.box(GWALL_X, 12.5, GZ + s * 3.35, GTH - 0.1, 6.0, 0.9, "#c98c5f #bf8256 #d3986a");
+    }
+    // glowing muqarnas niches above the arch
+    for (let k = -1; k <= 1; k++) {
+      V.box(gXout + 0.02, 11.35, GZ + k * 0.72, 0.14, 0.9, 0.5, "#3a2218");
+      V.box(gXout + 0.08, 11.3, GZ + k * 0.72, 0.12, 0.62, 0.28, "#ffcf7a", { glow: 1.6 });
+    }
+    // sign backing + glowing text "OASIS"
+    V.box(gXout + 0.02, 17.2, GZ, 0.34, 1.95, 5.6, "#2a1a16 #33201a");
+    V.text("OASIS", gXout + 0.26, 16.85, GZ, {
+      plane: "zy", align: "center", dir: -1, size: 0.175, thickness: 0.13,
+      color: "#ffd47a", glow: 1.5, gap: 0,
+    });
+    // inner passage lamp glow & open wooden doors
+    for (const s of [-1, 1]) {
+      V.box(GWALL_X - 0.2, 9.0, GZ + s * 2.35, 0.7, 2.6, 0.24, "#5a391f #6b4526");
+      V.box(GWALL_X - 0.2, 9.0, GZ + s * 2.1, 0.18, 2.2, 0.7, "#4a2e19");
+    }
+    for (const s of [-1, 1]) {
+      V.box(GWALL_X - 1.4, 9.8, GZ + s * 1.7, 0.5, 0.7, 0.5, "#ffbe6a", { glow: 1.8 });
+    }
+    // hanging crimson banners on gate piers
+    for (const s of [-1, 1]) {
+      V.box(gXout + 0.12, 8.4, GZ + s * 3.15, 0.14, 4.0, 1.05, "#a82f3a #8f2433");
+      V.box(gXout + 0.18, 8.4, GZ + s * 3.15, 0.08, 2.8, 0.55, "#e8b34a #f2c777");
+      V.box(gXout + 0.2, 10.5, GZ + s * 3.15, 0.1, 0.36, 1.25, "#f2c777");
+    }
+
+    // ---- main hall with turquoise dome
+    const hall = { x0: -43, x1: -27, z0: -23, z1: -11 };
+    const hcx = (hall.x0 + hall.x1) / 2, hcz = (hall.z0 + hall.z1) / 2;
+    // walls
+    V.box(hcx, 8.7, hcz, hall.x1 - hall.x0, 8.6, hall.z1 - hall.z0, "#c98c5f #bf8256 #d3986a #b3784d");
+    // corner pilasters
+    for (const [px, pz] of [[hall.x0, hall.z0], [hall.x0, hall.z1], [hall.x1, hall.z0], [hall.x1, hall.z1]]) {
+      V.box(px, 8.7, pz, 1.5, 9.0, 1.5, "#d9a878 #cfa074 #e3b384");
+    }
+    // east facade: glowing pointed windows & portal
+    for (const wz of [-21.2, -17.0, -12.8]) {
+      V.box(hall.x1 + 0.06, 9.4, wz, 0.16, 3.0, 1.5, "#3a2218");
+      V.box(hall.x1 + 0.13, 9.2, wz, 0.12, 2.2, 0.95, "#ffc670", { glow: 1.4 });
+      V.box(hall.x1 + 0.13, 10.8, wz, 0.12, 0.5, 0.5, "#ffc670", { glow: 1.4 });
+      V.box(hall.x1 + 0.2, 7.15, wz, 0.28, 0.25, 1.9, "#e9c08c");
+    }
+    // south facade windows
+    for (const wx of [-41, -37, -33, -29.5]) {
+      V.box(wx, 9.3, hall.z1 + 0.06, 1.3, 2.8, 0.16, "#3a2218");
+      V.box(wx, 9.15, hall.z1 + 0.13, 0.8, 2.0, 0.12, "#ffc670", { glow: 1.35 });
+    }
+    // entrance portal on east face
+    V.box(hall.x1 + 0.5, 7.3, -17, 1.0, 5.8, 3.4, "#d9a878 #cfa074");
+    V.box(hall.x1 + 0.6, 7.2, -17, 0.9, 4.6, 2.0, "#3a2218");
+    V.box(hall.x1 + 0.72, 7.0, -17, 0.1, 3.8, 1.4, "#ffb45e", { glow: 1.15 });
+    // crenellated parapet
+    V.box(hcx, 13.35, hcz, hall.x1 - hall.x0 + 0.4, 0.5, hall.z1 - hall.z0 + 0.4, "#d9a878 #e3b384");
+    for (let k = 0; k <= 10; k++) {
+      const zz = hall.z0 + 0.6 + k * 1.05;
+      V.box(hall.x0 - 0.05, 14.0, zz, 0.6, 1.0, 0.65, "#cc9062 #d3986a");
+      V.box(hall.x1 + 0.05, 14.0, zz, 0.6, 1.0, 0.65, "#cc9062 #d3986a");
+    }
+
+    // drum & dome
+    V.box(hcx, 14.35, hcz, 11.8, 2.1, 11.8, "#e2bd94 #d8b086 #ecc9a0");
+    V.box(hcx, 15.65, hcz, 10.6, 0.55, 10.6, "#2fa79f #3fc0b4 #1f8d88 #e8b34a");
+    // drum windows
+    for (const s of [-1, 1]) {
+      for (let k = -1; k <= 1; k++) {
+        V.box(hcx + s * 5.92, 14.4, hcz + k * 2.9, 0.2, 1.25, 0.75, "#ffc670", { glow: 1.5 });
+        V.box(hcx + k * 2.9, 14.4, hcz + s * 5.92, 0.75, 1.25, 0.2, "#ffc670", { glow: 1.5 });
+        V.box(hcx + s * 5.88, 14.4, hcz + k * 2.9, 0.24, 1.7, 1.1, "#8f5f47");
+        V.box(hcx + k * 2.9, 14.4, hcz + s * 5.88, 1.1, 1.7, 0.24, "#8f5f47");
+      }
+    }
+    // dome shell (voxel rings) — larger, richer turquoise glaze
+    const domeY0 = 16.0, DR = 6.6;
+    const domeLayers = [];
+    for (let k = 0; k < 10; k++) {
+      const ph = (k + 0.35) / 10 * (Math.PI / 2);
+      domeLayers.push([Math.sin(ph) * DR + 0.18, Math.cos(ph) * DR]);
+    }
+    let bi = 0;
+    for (const [dy, rr] of domeLayers) {
+      const y = domeY0 + dy;
+      const n = Math.max(4, Math.round(TAU * rr / 1.1));
+      for (let i = 0; i < n; i++) {
+        const a = (i / n) * TAU;
+        const px = hcx + Math.cos(a) * rr, pz = hcz + Math.sin(a) * rr;
+        const col = (bi === 0 || (bi % 4 === 0 && i % 2 === 0)) ? "#e8b34a #f2c777" :
+                    (i % 3 === 0 ? "#1a8a86 #2aa69e" : "#3ec4b8 #2ea39b #57d4c8 #35b6ac");
+        V.box(px, y, pz, 1.32, 0.66, 0.78, col, { rot: [0, -a * 180 / Math.PI, 0] });
+      }
+      bi++;
+    }
+    // dome core & gold finial
+    V.box(hcx, 18.2, hcz, 7.6, 4.4, 7.6, "#1c7f7c #218f8a");
+    V.box(hcx, 20.4, hcz, 3.0, 1.6, 3.0, "#2fa79f");
+    V.line(hcx, 20.5, hcz, hcx, 24.0, hcz, 0.3, "#e8b34a");
+    V.box(hcx, 22.6, hcz, 1.05, 1.05, 1.05, "#f2c777", { rot: [0, 45, 0] });
+    V.box(hcx, 23.7, hcz, 1.4, 0.6, 0.6, "#ffd88a", { glow: 1.15 });
+    V.box(hcx, 24.25, hcz, 0.4, 0.55, 0.4, "#ffe6a8", { glow: 1.7 });
+    // corner acroteria lanterns on the hall roof
+    for (const [ax2, az2] of [[hall.x0, hall.z0], [hall.x0, hall.z1], [hall.x1, hall.z0], [hall.x1, hall.z1]]) {
+      V.box(ax2, 15.15, az2, 0.65, 0.9, 0.65, "#e2bd94");
+      V.box(ax2, 15.85, az2, 0.48, 0.6, 0.48, "#ffbe6a", { glow: 1.8 });
+    }
+
+    // ---- minaret inside the south-east corner
+    {
+      const mx = -19.6, mz = 4.4;
+      for (let i = 0; i < 9; i++) {
+        V.box(mx, 5.2 + i * 2.1, mz, 3.0 - i * 0.06, 2.12, 3.0 - i * 0.06,
+          i % 2 ? "#c98c5f #bf8256 #d3986a" : "#bf8256 #d3986a #b3784d");
+      }
+      V.box(mx, 8.5, mz, 3.3, 0.5, 3.3, "#d9a878");
+      V.box(mx, 12.6, mz, 3.2, 0.5, 3.2, "#2fa79f #3fc0b4");
+      // windows
+      for (const wy of [10.6, 15.1, 19.3]) {
+        V.box(mx, wy, mz + 1.56, 0.7, 1.8, 0.14, "#3a2218");
+        V.box(mx, wy - 0.05, mz + 1.62, 0.42, 1.35, 0.12, "#ffc670", { glow: 1.5 });
+      }
+      // balcony
+      V.box(mx, 23.2, mz, 4.6, 0.4, 4.6, "#d9a878 #e3b384");
+      for (const s of [-1, 1]) {
+        V.box(mx + s * 2.1, 23.9, mz, 0.3, 1.1, 4.4, "#c98c5f");
+        V.box(mx, 23.9, mz + s * 2.1, 4.4, 1.1, 0.3, "#c98c5f");
+      }
+      for (const [dx, dz] of [[-2.1, -2.1], [-2.1, 2.1], [2.1, -2.1], [2.1, 2.1]]) {
+        V.box(mx + dx, 24.6, mz + dz, 0.5, 1.5, 0.5, "#e8b34a #f2c777");
+        V.box(mx + dx, 25.5, mz + dz, 0.28, 0.5, 0.28, "#ffe6a8", { glow: 1.6 });
+      }
+      V.box(mx, 24.7, mz, 2.5, 2.6, 2.5, "#c98c5f #bf8256 #d3986a");
+      V.box(mx, 26.2, mz, 2.7, 0.4, 2.7, "#2fa79f #3fc0b4");
+      V.box(mx, 26.8, mz, 2.3, 0.8, 2.3, "#d9a878");
+      V.box(mx, 27.55, mz, 1.6, 0.8, 1.6, "#2fa79f #3fc0b4");
+      V.box(mx, 28.25, mz, 0.9, 0.7, 0.9, "#e8b34a");
+      V.box(mx, 29.0, mz, 0.34, 1.0, 0.34, "#f2c777");
+      V.box(mx, 29.65, mz, 0.5, 0.5, 0.5, "#ffe6a8", { glow: 1.7 });
+    }
+
+    // ---- courtyard arcade along the inside of the east wall (north of gate)
+    {
+      const ax = -20.4, z0 = -23.5, z1 = -14.5;
+      V.box(ax, 7.6, (z0 + z1) / 2, 3.2, 6.4, z1 - z0, "#c98c5f #bf8256 #d3986a");
+      V.box(ax, 11.05, (z0 + z1) / 2, 3.8, 0.5, z1 - z0 + 0.4, "#d9a878");
+      // arches on the courtyard-facing (-x) side
+      for (let k = 0; k < 4; k++) {
+        const zz = z0 + 1.25 + k * 2.3;
+        V.box(ax - 1.66, 6.4, zz, 0.16, 3.4, 1.5, "#3a2218");
+        V.box(ax - 1.74, 6.5, zz, 0.1, 2.4, 0.8, "#ffb45e", { glow: 1.25 });
+      }
+      // rooftop terrace cushions & lantern
+      V.box(ax, 11.35, -19, 2.6, 0.16, 4.8, "#a82f3a #c8402f #2fa79f");
+      V.box(ax - 0.5, 11.75, -20.2, 0.9, 0.6, 0.9, "#2fa79f #3fc0b4");
+      V.box(ax + 0.4, 11.75, -18.2, 0.9, 0.6, 0.9, "#e8b34a #f2c777");
+      V.box(ax, 12.25, -19, 0.4, 0.7, 0.4, "#ffbe6a", { glow: 1.7 });
+    }
+
+    // ---- courtyard dressing: fountain, rugs, crates, plants, lanterns
+    {
+      const fx = -30, fz = -4.5;
+      V.box(fx, FLOOR_Y + 0.38, fz, 4.4, 0.72, 4.4, "#d9a878 #cfa074");
+      V.box(fx, FLOOR_Y + 0.82, fz, 3.4, 0.22, 3.4, "#2fa79f #3fc0b4", { glow: 0.3 });
+      V.box(fx, FLOOR_Y + 1.15, fz, 1.1, 0.8, 1.1, "#e2bd94");
+      V.box(fx, FLOOR_Y + 1.75, fz, 1.6, 0.3, 1.6, "#2fa79f #55d0c4", { glow: 0.5 });
+      V.box(fx, FLOOR_Y + 2.1, fz, 0.5, 0.5, 0.5, "#ffe6a8", { glow: 1.4 });
+      // rugs & stalls in the courtyard
+      const rugs = [
+        [-24, -8, 4.5, 3.0, "#a82f3a #c8402f", "#e8b34a"],
+        [-25, -19, 5.0, 3.2, "#1f6f8f #2fa0b8", "#f2c777"],
+        [-36, 1.5, 5.0, 3.0, "#7a3a9a #9a4ab8", "#e8b34a"],
+        [-28, 3.5, 4.2, 2.8, "#b8652a #d9853a", "#f2c777"],
+      ];
+      for (const [rx, rz, rw, rd, c1, c2] of rugs) {
+        V.box(rx, FLOOR_Y + 0.05, rz, rw, 0.1, rd, c1);
+        V.box(rx, FLOOR_Y + 0.11, rz, rw * 0.72, 0.05, rd * 0.72, c2);
+        V.box(rx, FLOOR_Y + 0.15, rz, rw * 0.3, 0.05, rd * 0.3, c1);
+      }
+      // market clutter: crates, jars, sacks, hanging lantern poles
+      for (let i = 0; i < 16; i++) {
+        const cx = -42 + rand() * 21, cz = -21 + rand() * 26;
+        if (Math.abs(cx - fx) < 3.4 && Math.abs(cz - fz) < 3.4) continue;
+        if (cx > -23 && cx < -18.5 && cz > -24 && cz < -14) continue;
+        const kind = Math.floor(rand() * 4);
+        const by = FLOOR_Y + 0.1;
+        if (kind === 0) {
+          const s = 0.9 + rand() * 0.6;
+          V.box(cx, by + s / 2, cz, s, s, s, "#7a5230 #6b4526 #8a5f38");
+          V.box(cx, by + s + 0.06, cz, s + 0.12, 0.12, s + 0.12, "#5a391f");
+        } else if (kind === 1) {
+          for (let k = 0; k < 3; k++) {
+            const hh = 0.6 + k * 0.35, ww = 0.75 - k * 0.2;
+            V.box(cx, by + hh / 2 + k * 0.32, cz, ww, hh * 0.6, ww, "#b5653a #c97a48 #a55a32");
+          }
+          V.box(cx, by + 1.35, cz, 0.4, 0.4, 0.4, "#e8b34a");
+        } else if (kind === 2) {
+          V.box(cx, by + 0.35, cz, 1.1, 0.7, 0.9, "#d4b483 #c4a473 #e0c494");
+          V.box(cx + 0.2, by + 0.72, cz - 0.1, 0.7, 0.3, 0.6, "#b8956a");
+        } else {
+          const c = pick(["#ffb02e", "#e8452c", "#ffd23e", "#5a4bd6", "#4fd68a", "#e86fa0"]);
+          V.box(cx, by + 0.3, cz, 1.3, 0.6, 1.3, "#8a5a36 #7a4d2e");
+          V.box(cx, by + 0.72, cz, 1.05, 0.4, 1.05, c, { glow: 0.12 });
+        }
+      }
+      // tall date palm + potted shrubs in the courtyard
+      for (const [px, pz] of [[-38, 4], [-24, 4.5], [-38, -22]]) {
+        V.box(px, FLOOR_Y + 0.45, pz, 1.4, 0.9, 1.4, "#b5653a #a55a32");
+        V.box(px, FLOOR_Y + 1.35, pz, 1.0, 1.4, 1.0, "#3f8a4a #4a9a55 #347a41");
+        V.box(px, FLOOR_Y + 2.2, pz, 1.5, 0.5, 1.5, "#4a9a55 #58a85e");
+      }
+    }
+
+    // ---- east facade dressing: balconies, banners, wall lamps, buttresses
+    for (const bz of [-21.5, 3.2]) {
+      V.box(xE + 0.55, 11.6, bz, 1.5, 0.28, 3.4, "#5a391f #6b4526");
+      V.box(xE + 1.0, 13.4, bz, 0.86, 3.2, 3.0, "#6b4526 #5a391f #7a5230");
+      V.box(xE + 1.46, 12.6, bz, 0.12, 1.4, 1.9, "#ffc670", { glow: 1.5 });
+      // lattice bars
+      for (let k = -1; k <= 1; k++) V.box(xE + 1.5, 13.4, bz + k * 0.9, 0.1, 2.5, 0.14, "#3f2a18");
+      V.box(xE + 0.9, 10.4, bz, 0.9, 0.22, 0.22, "#5a391f", { rot: [0, 0, -35] });
+      V.box(xE + 0.9, 10.4, bz, 0.9, 0.22, 0.22, "#5a391f", { rot: [0, 0, 35] });
+    }
+    // hanging woven rugs on the outside wall
+    for (const [rz, c1, c2] of [[-17.5, "#a82f3a #c8402f", "#e8b34a"], [-2.0, "#1f6f8f #2fa0b8", "#f2c777"], [5.2, "#7a3a9a #9a4ab8", "#e8b34a"]]) {
+      V.box(xE + 1.02, 9.0, rz, 0.16, 4.6, 1.6, c1);
+      V.box(xE + 1.11, 9.0, rz, 0.06, 3.4, 0.95, c2);
+      V.box(xE + 1.13, 9.7, rz, 0.04, 0.7, 0.55, c1);
+      V.box(xE + 1.14, 8.6, rz, 0.04, 0.5, 0.55, c2);
+      V.box(xE + 1.05, 11.35, rz, 0.2, 0.2, 1.9, "#5a391f");
+    }
+    // buttresses & warm wall sconces on outer east wall
+    for (const bz of [-24, -19, -15, 0.4, 5.6]) {
+      V.box(xE + 0.85, 7.5, bz, 1.1, 6.2, 1.4, "#b47e57 #a8734e #c58c60");
+      V.box(xE + 1.45, 10.9, bz, 0.6, 0.5, 1.7, "#d9a878");
+    }
+    for (const bz of [-23, -18.5, 1.0, 5.5]) {
+      V.box(xE + 1.25, 9.9, bz, 0.34, 0.34, 0.34, "#ffbe6a", { glow: 1.8 });
+      V.box(xE + 1.25, 10.3, bz, 0.2, 0.6, 0.2, "#3a2218");
+    }
+
+    // ---- plaza outside the gate (paved, steps, braziers)
+    {
+      for (let x = -14; x <= -9; x += 1.75) {
+        for (let z = -14; z <= -2; z += 1.75) {
+          const T = terrainH(x, z);
+          V.box(x, T + 0.08, z, 1.68, 0.22, 1.68, "#d2a67a #c99a6e #dcb086 #bf9066");
+        }
+      }
+      // low stone benches & big braziers flanking the steps
+      for (const s of [-1, 1]) {
+        V.box(-11.6, 3.25, GZ + s * 3.4, 2.6, 0.5, 1.0, "#c99a6e #d4a67a");
+        V.box(-11.6, 2.85, GZ + s * 3.4, 2.2, 0.5, 0.8, "#a87a52");
+        // brazier tripod & bowl
+        const bx = -10.2, bz = GZ + s * 4.4;
+        const by = terrainH(bx, bz);
+        for (let k = 0; k < 3; k++) {
+          const a = k / 3 * TAU + 0.4;
+          V.line(bx + Math.cos(a) * 0.7, by, bz + Math.sin(a) * 0.7, bx, by + 1.8, bz, 0.16, "#3a2a22");
+        }
+        V.box(bx, by + 1.95, bz, 1.2, 0.5, 1.2, "#8f5a3a #a06a44");
+        V.box(bx, by + 2.35, bz, 0.85, 0.35, 0.85, "#ff9a3a", { glow: 2.1 });
+        V.box(bx, by + 2.65, bz, 0.45, 0.35, 0.45, "#ffe08a", { glow: 2.0 });
+      }
+    }
+
+    /* =============================================================== PALMS */
+    function makePalm(x, z, h, leanX, leanZ, phase, dynamic, scale = 1) {
+      const baseY = terrainH(x, z) - 0.5;
+      const segs = Math.round(h / 0.82);
+      for (let i = 0; i < segs; i++) {
+        const u = (i + 0.5) / segs;
+        const px = x + leanX * u * u, pz = z + leanZ * u * u;
+        const py = baseY + u * h;
+        const w = (1.18 - 0.46 * u) * scale;
+        V.box(px, py, pz, w, 0.90, w, "#8a5a38 #7b4d2e #97663f #6f4529");
+        if (i % 3 === 1) V.box(px, py + 0.26, pz, w + 0.16, 0.16, w + 0.16, "#6b442a #5e3c24");
+      }
+      const cx = x + leanX, cz = z + leanZ, cy = baseY + h + 0.15;
+      V.box(cx, cy - 0.32, cz, 1.45 * scale, 0.8, 1.45 * scale, "#6f6a3a #7a743e #5f5a30");
+      // hanging date clusters
+      for (let d = 0; d < 2; d++) {
+        const da = phase + d * 2.1;
+        V.box(cx + Math.cos(da) * 0.9 * scale, cy - 0.95, cz + Math.sin(da) * 0.9 * scale, 0.75 * scale, 1.05, 0.75 * scale, "#e08a2a #d97622 #f0a03a");
+      }
+      const crown = V.group({ x: cx, y: cy, z: cz, dynamic: dynamic });
+      const nF = 8;
+      for (let f = 0; f < nF; f++) {
+        const a = (f / nF) * TAU + (f % 2) * 0.22 + phase;
+        const ca = Math.cos(a), sa = Math.sin(a);
+        const L = (4.4 + (f % 3) * 0.75) * scale;
+        const p1 = [ca * L * 0.34, 0.92, sa * L * 0.34];
+        const p2 = [ca * L * 0.68, 0.92, sa * L * 0.68];
+        const p3 = [ca * L * 0.94, 0.22, sa * L * 0.94];
+        const p4 = [ca * L * 1.05, -0.9, sa * L * 1.05];
+        const rc = "#7f9a4a #8aa855 #748f42";
+        V.line(0, 0, 0, p1[0], p1[1], p1[2], 0.27, rc, { group: crown });
+        V.line(p1[0], p1[1], p1[2], p2[0], p2[1], p2[2], 0.24, rc, { group: crown });
+        V.line(p2[0], p2[1], p2[2], p3[0], p3[1], p3[2], 0.22, rc, { group: crown });
+        V.line(p3[0], p3[1], p3[2], p4[0], p4[1], p4[2], 0.2, rc, { group: crown });
+        const lc = "#3f8a48 #4a9a55 #347a41 #58a85e";
+        const perp = [-sa, 0, ca];
+        for (let k = 0; k < 3; k++) {
+          const uu = 0.40 + k * 0.26;
+          const bx = ca * L * uu, bz = sa * L * uu, by = 0.92 - k * 0.30;
+          const ll = L * 0.42;
+          for (const sgn of [-1, 1]) {
+            V.line(bx, by, bz,
+              bx + perp[0] * sgn * ll * 0.85 + ca * ll * 0.32, by - 0.72 - k * 0.15,
+              bz + perp[2] * sgn * ll * 0.85 + sa * ll * 0.32, 0.21, lc, { group: crown });
+          }
+        }
+      }
+      if (dynamic) S.palms.push({ crown, phase: phase * 1.7 });
+    }
+
+    const palmSpots = [
+      // x, z, height, leanX, leanZ, dynamic
+      [-13.5, 11.5, 9.5, -1.8, 1.0, true],
+      [-12.5, 15.8, 10.0, -1.6, 1.4, true],
+      [20.0, 13.5, 9.8, 1.6, 1.4, true],
+      [21.0, 7.5, 9.0, 1.4, 1.0, false],
+      [22.5, 0.5, 11.5, 1.8, -0.4, true],
+      [21, -9, 9.8, 1.6, -1.2, false],
+      [18, -17, 8.6, 1.2, -1.4, false],
+      [-12.5, -3, 9.2, -1.4, 0.6, false],
+      [-13, 4.5, 8.2, -1.2, 0.8, false],
+      [28, 10, 10.5, 1.2, 1.2, true],
+      [22, 21, 8.8, 1.2, 1.2, false],
+      [-16, 16, 9.6, -1.0, 1.4, false],
+      [30, 4.5, 9.2, 1.0, -1.0, false],
+    ];
+    for (const [px, pz, ph, lx, lz, dyn] of palmSpots) {
+      makePalm(px, pz, ph, lx, lz, rand() * 6, dyn, 0.92 + rand() * 0.16);
+    }
+
+    /* ============================================================ BAZAAR TENTS */
+    function makeTent(x, z, rotY, c1, c2, opts = {}) {
+      const T = terrainH(x, z);
+      const g = V.group({ x, y: Math.max(T, 0.9), z, rot: [0, rotY, 0] });
+      const W = opts.w || 6.6, D = opts.d || 5.4, H = opts.h || 4.3;
+      const opt = { group: g };
+      // poles
+      for (const sx of [-1, 1]) {
+        for (const sz of [-1, 1]) {
+          V.box(sx * (W / 2 - 0.2), 1.9, sz * (D / 2 - 0.2), 0.2, 3.8, 0.2, "#5a391f #6b4526", opt);
+        }
+        V.box(sx * (W / 2 - 0.2), H - 0.1, 0, 0.22, 4.1, 0.22, "#5a391f #6b4526", opt);
+      }
+      // striped stepped canopy (ridge along X)
+      const rows = 9;
+      for (let r = 0; r < rows; r++) {
+        const u = (r + 0.5) / rows;
+        const zz = (u - 0.5) * D;
+        const yy = H - 0.35 - Math.abs(u - 0.5) * 1.9;
+        const cc = r % 2 ? c1 : c2;
+        V.box(0, yy, zz, W + 0.4, 0.2, D / rows + 0.06, cc, opt);
+      }
+      // scalloped front valance (front is +X side? ridge along X → open ends at ±X)
+      for (let k = 0; k < 7; k++) {
+        const zz = (k / 6 - 0.5) * D * 0.92;
+        const cc = k % 2 ? c2 : c1;
+        V.box(W / 2 + 0.24, H - 1.15 - 0.16 * (k % 2), zz, 0.14, 0.9, D * 0.13, cc, opt);
+        V.box(-W / 2 - 0.24, H - 1.15 - 0.16 * (k % 2), zz, 0.14, 0.9, D * 0.13, cc, opt);
+      }
+      // back cloth wall: striped panels with a scalloped trim
+      const nStripe = 6;
+      const backC = opts.back || c1;
+      for (let k = 0; k < nStripe; k++) {
+        const zz = (k / (nStripe - 1) - 0.5) * D * 0.84;
+        const cc = k % 2 ? c2 : backC;
+        V.box(-W / 2 + 0.25, 2.05, zz, 0.14, 3.0, D * 0.84 / nStripe + 0.05, cc, opt);
+      }
+      V.box(-W / 2 + 0.34, 3.35, 0, 0.08, 0.5, D * 0.86, c2, opt);
+      V.box(-W / 2 + 0.34, 0.95, 0, 0.08, 0.35, D * 0.86, backC, opt);
+      V.box(-W / 2 + 0.38, 2.3, 0, 0.06, 0.45, D * 0.4, c2, opt);
+      // rug
+      V.box(0.2, 0.07, 0, W * 0.78, 0.12, D * 0.72, opts.rug || "#a82f3a #c8402f", opt);
+      V.box(0.2, 0.13, 0, W * 0.55, 0.06, D * 0.48, "#e8b34a #f2c777", opt);
+      V.box(0.2, 0.17, 0, W * 0.22, 0.06, D * 0.22, opts.rug || "#a82f3a", opt);
+      // cushions & goods
+      V.box(0.9, 0.5, -1.0, 1.0, 0.6, 1.0, opts.cush || "#2fa79f #3fc0b4", opt);
+      V.box(0.9, 0.5, 0.9, 1.0, 0.6, 1.0, "#e8b34a #f2c777", opt);
+      V.box(-1.4, 0.55, -1.2, 1.1, 0.8, 1.1, "#7a5230 #6b4526", opt);
+      V.box(-1.4, 1.2, -1.2, 1.0, 0.6, 1.0, "#c97a48 #b5653a", opt);
+      // spice bowls at the open front
+      const spices = ["#ffb02e", "#e8452c", "#ffd23e", "#5a4bd6", "#4fd68a", "#e86fa0", "#b5653a"];
+      for (let k = 0; k < 4; k++) {
+        const bz = -1.5 + k * 1.0;
+        V.box(W / 2 - 0.9, 0.34, bz, 0.85, 0.5, 0.85, "#7a5230 #8a5f38", opt);
+        V.box(W / 2 - 0.9, 0.68, bz, 0.68, 0.34, 0.68, spices[(k + opts.idx) % spices.length], { group: g, glow: 0.16 });
+      }
+      // pottery jars & rolled carpets
+      for (let k = 0; k < 3; k++) {
+        const jx = -2.2 + k * 0.8, jz = 1.5;
+        V.box(jx, 0.4, jz, 0.55, 0.7, 0.55, "#b5653a #c97a48 #a55a32", opt);
+        V.box(jx, 0.85, jz, 0.34, 0.4, 0.34, "#b5653a #c97a48", opt);
+        V.box(jx, 1.1, jz, 0.42, 0.12, 0.42, "#e8b34a", opt);
+      }
+      V.box(1.0, 0.35, 1.9, 2.2, 0.5, 0.6, "#2fa79f #e8b34a #a82f3a", opt);
+      // hanging lanterns at the front corners
+      for (const sz of [-1, 1]) {
+        V.line(W / 2 - 0.2, H - 0.2, sz * (D / 2 - 0.3), W / 2 - 0.2, H - 1.1, sz * (D / 2 - 0.3), 0.08, "#3a2218", opt);
+        V.box(W / 2 - 0.2, H - 1.5, sz * (D / 2 - 0.3), 0.44, 0.66, 0.44, "#ffbe6a", { group: g, glow: 1.9 });
+      }
+      return g;
+    }
+
+    makeTent(20.5, 3.5, 200, "#c8402f", "#f2e2c4", { idx: 0, rug: "#a82f3a #c8402f" });
+    makeTent(25.8, 8.0, 225, "#2fa0a8", "#f2e2c4", { idx: 1, rug: "#1f6f8f #2fa0b8", cush: "#c8402f" });
+    makeTent(21.5, 13.5, 175, "#8a4ab0", "#f2d9a0", { idx: 2, rug: "#7a3a9a #9a4ab8", cush: "#3fc0b4" });
+    makeTent(27.5, 16.0, 240, "#e08a2a", "#f5e6c8", { idx: 3, rug: "#b8652a #d9853a", cush: "#2fa79f" });
+    makeTent(23.6, 21.8, 195, "#b8303f", "#f2e2c4", { idx: 4, w: 7.2, d: 5.6, h: 4.6, rug: "#8f2433 #c8402f", cush: "#e8b34a" });
+
+    // market stalls & crates between the tents
+    for (let i = 0; i < 14; i++) {
+      const sx = 18 + rand() * 11, sz = 1 + rand() * 19;
+      const T = terrainH(sx, sz);
+      if (T < 1.1) continue;
+      if (Math.hypot(sx - 21, sz - 13.5) < 2 || Math.hypot(sx - 25.8, sz - 8) < 2 || Math.hypot(sx - 20.5, sz - 3.5) < 2) continue;
+      const kind = Math.floor(rand() * 3);
+      if (kind === 0) {
+        V.box(sx, T + 0.35, sz, 1.0, 0.8, 1.0, "#7a5230 #6b4526 #8a5f38");
+        V.box(sx, T + 0.82, sz, 1.08, 0.14, 1.08, "#5a391f");
+        V.box(sx + 0.2, T + 1.15, sz - 0.1, 0.5, 0.5, 0.5, pick(["#ffb02e", "#e8452c", "#2fa79f", "#8a4ab0"]), { glow: 0.15 });
+      } else if (kind === 1) {
+        V.box(sx, T + 0.5, sz, 0.8, 1.0, 0.8, "#b5653a #c97a48 #a55a32");
+        V.box(sx, T + 1.08, sz, 0.5, 0.25, 0.5, "#e8b34a");
+      } else {
+        V.box(sx, T + 0.35, sz, 1.4, 0.8, 1.0, "#c4a473");
+        V.box(sx, T + 0.8, sz, 1.1, 0.2, 0.75, pick(["#ffb02e", "#ffd23e", "#4fd68a", "#e8452c"]), { glow: 0.14 });
+      }
+    }
+
+    // string lights strung across the bazaar
+    function lanternString(x1, y1, z1, x2, y2, z2, n, cols) {
+      V.rope(x1, y1, z1, x2, y2, z2, 0.9, 0.07, "#3a2218", { segments: 10 });
+      for (let i = 1; i <= n; i++) {
+        const u = i / (n + 1);
+        const sag = 0.9 * 4 * u * (1 - u);
+        const lx = x1 + (x2 - x1) * u, ly = y1 + (y2 - y1) * u - sag - 0.3, lz = z1 + (z2 - z1) * u;
+        V.box(lx, ly, lz, 0.34, 0.48, 0.34, cols[i % cols.length], { glow: 1.8 });
+      }
+    }
+    lanternString(17.5, 8.6, 1.5, 23.5, 8.2, 10, 6, ["#ffbe6a", "#ff8a9a", "#7ae0d8"]);
+    lanternString(19.5, 8.4, 10.5, 26.5, 8.0, 17.5, 6, ["#ffbe6a", "#ffd47a", "#ff9a6a"]);
+    lanternString(17.5, 8.6, 1.5, 21, 8.0, 14, 5, ["#ffd47a", "#7ae0d8", "#ffbe6a"]);
+
+    /* ============================================================ CAMEL CARAVAN */
+    function camel(x, z, rotY, standing, palette, rug, phase) {
+      const T = Math.max(terrainH(x, z), 0.8);
+      const g = V.group({ x, y: T, z, rot: [0, rotY, 0] });
+      const opt = { group: g };
+      const bodyC = palette;
+      const legH = standing ? 1.85 : 0.55;
+      const bodyY = legH + 1.0;
+      // body
+      V.box(0, bodyY, 0, 4.3, 1.55, 1.55, bodyC, opt);
+      V.box(-0.2, bodyY + 0.12, 0, 4.0, 0.5, 1.7, bodyC, opt);
+      // hump
+      V.box(-0.45, bodyY + 1.15, 0, 2.0, 0.7, 1.25, bodyC, opt);
+      V.box(-0.45, bodyY + 1.65, 0, 1.25, 0.55, 0.95, bodyC, opt);
+      V.box(-0.45, bodyY + 2.0, 0, 0.65, 0.3, 0.65, bodyC, opt);
+      // chest & neck
+      V.box(2.05, bodyY + 0.25, 0, 1.0, 1.25, 1.25, bodyC, opt);
+      const neckBaseY = bodyY + 0.5;
+      const nk = [[2.55, neckBaseY + 0.45, 34], [2.95, neckBaseY + 1.15, 22], [3.28, neckBaseY + 1.95, 8]];
+      for (const [nx, ny, tilt] of nk) {
+        V.box(nx, ny, 0, 0.95, 1.5, 0.85, bodyC, { group: g, rot: [0, 0, -tilt] });
+      }
+      // head
+      const hx = 3.55, hy = neckBaseY + 2.55;
+      V.box(hx, hy, 0, 1.35, 0.78, 0.78, bodyC, opt);
+      V.box(hx + 0.95, hy - 0.1, 0, 0.75, 0.5, 0.6, palette, opt);
+      V.box(hx + 1.3, hy - 0.14, 0, 0.2, 0.34, 0.5, "#4a3020", opt);
+      // ears & eyes
+      V.box(hx - 0.45, hy + 0.52, 0.3, 0.3, 0.4, 0.2, palette, opt);
+      V.box(hx - 0.45, hy + 0.52, -0.3, 0.3, 0.4, 0.2, palette, opt);
+      V.box(hx + 0.35, hy + 0.15, 0.41, 0.16, 0.16, 0.08, "#2a1a12", opt);
+      V.box(hx + 0.35, hy + 0.15, -0.41, 0.16, 0.16, 0.08, "#2a1a12", opt);
+      // legs
+      const legX = [-1.45, 1.45], legZ = [-0.55, 0.55];
+      if (standing) {
+        for (const lx of legX) {
+          for (const lz of legZ) {
+            V.box(lx, 1.25, lz, 0.42, 1.5, 0.42, bodyC, opt);
+            V.box(lx, 0.4, lz, 0.34, 0.8, 0.34, palette, opt);
+            V.box(lx + 0.1, 0.08, lz, 0.62, 0.18, 0.5, "#5e4028", opt);
+          }
+        }
+      } else {
+        for (const lx of legX) {
+          for (const lz of legZ) {
+            V.box(lx + 0.1, 0.3, lz * 1.1, 1.25, 0.42, 0.42, bodyC, opt);
+            V.box(lx - 0.55, 0.2, lz * 1.1, 0.5, 0.32, 0.4, palette, opt);
+          }
+        }
+      }
+      // tail
+      V.box(-2.35, bodyY + 0.2, 0, 0.26, 1.0, 0.26, bodyC, opt);
+      V.box(-2.42, bodyY - 0.45, 0, 0.34, 0.5, 0.34, "#5e4028", opt);
+      // saddle blanket & bags
+      V.box(-0.2, bodyY + 0.88, 0, 2.5, 0.18, 1.72, rug, opt);
+      V.box(-0.2, bodyY + 0.8, 0, 2.7, 0.1, 1.78, "#e8b34a", opt);
+      V.box(-0.7, bodyY + 0.98, 0, 0.5, 0.2, 1.76, "#f2c777", opt);
+      V.box(0.5, bodyY + 0.98, 0, 0.5, 0.2, 1.76, "#f2c777", opt);
+      // side tassels
+      for (const s of [-1, 1]) {
+        V.box(-0.9, bodyY - 0.1, s * 0.86, 0.3, 0.75, 0.16, "#e8b34a #ffd47a", opt);
+        V.box(0.4, bodyY - 0.1, s * 0.86, 0.3, 0.75, 0.16, rug, opt);
+      }
+      // cargo packs (not on the lead camel)
+      if (phase !== 0) {
+        for (const s of [-1, 1]) {
+          V.box(-1.25, bodyY + 0.55, s * 1.05, 1.2, 1.0, 0.55, "#7a5230 #8a5f38 #6b4526", opt);
+          V.box(-1.25, bodyY + 1.08, s * 1.05, 1.25, 0.16, 0.6, "#e8b34a", opt);
+        }
+        V.box(-1.25, bodyY + 1.5, 0, 1.1, 0.6, 1.2, "#c8402f #a82f3a #2fa79f", opt);
+        V.box(0.9, bodyY + 1.15, 0.35, 0.6, 0.6, 0.6, "#b5653a", opt);
+      }
+      // hanging lead rope on the standing camel
+      if (phase === 0) {
+        V.rope(4.0, hy - 0.15, 0, 5.6, 1.0, 0.8, 0.5, 0.1, "#6b4526", { group: g, segments: 6 });
+      }
+    }
+
+    // resting camels around the camp + one standing lead camel
+    camel(6.0, 24.0, 165, false, "#c99a5e #b8854a #d9ab6c", "#1f6f8f #2fa0b8", 1);
+    camel(13.2, 27.0, 172, false, "#c08f58 #b07f48 #d0a068", "#a82f3a #c8402f", 2);
+    camel(19.5, 23.6, 158, false, "#d2a268 #c08f54 #dcae74", "#7a3a9a #9a4ab8", 3);
+    camel(26.0, 27.5, 180, false, "#ba8a52 #a87a44 #c89860", "#b8652a #d9853a", 4);
+    camel(1.5, 25.8, 132, true, "#cf9f62 #bd8d50 #dcae72", "#2fa0a8 #f2c777", 0);
+    camel(-3.4, 21.6, 152, false, "#c99a5e #b8854a #d9ab6c", "#b8652a #e8b34a", 5);
+
+    // robed handlers / travellers near camp
+    function figure(x, z, robe, scarf, rotY) {
+      const T = Math.max(terrainH(x, z), 0.9);
+      const g = V.group({ x, y: T, z, rot: [0, rotY, 0] });
+      const opt = { group: g };
+      V.box(0, 0.75, 0, 0.7, 1.5, 0.5, robe, opt);
+      V.box(0, 1.35, 0, 0.55, 0.55, 0.42, robe, opt);
+      V.box(0, 1.85, 0, 0.46, 0.46, 0.42, "#b07a52", opt);
+      V.box(0, 2.1, 0, 0.56, 0.2, 0.5, scarf, opt);
+      V.box(0, 1.95, 0.24, 0.5, 0.16, 0.14, scarf, opt);
+      V.box(0.42, 1.15, 0, 0.2, 0.7, 0.24, robe, opt);
+      V.box(-0.42, 1.15, 0, 0.2, 0.7, 0.24, robe, opt);
+    }
+    figure(8.6, 22.2, "#7a3a9a", "#f2c777", 40);
+    figure(16.0, 24.0, "#2fa0a8", "#e8b34a", -20);
+    figure(24.0, 21.6, "#c8402f", "#f2e2c4", 110);
+    figure(0.8, 25.4, "#e0a84a", "#8f2433", 60);
+
+    // campfire + rug + coffee set
+    const FIRE = { x: 11.0, z: 20.6 };
+    const fireY = terrainH(FIRE.x, FIRE.z);
+    {
+      for (let i = 0; i < 9; i++) {
+        const a = i / 9 * TAU;
+        V.box(FIRE.x + Math.cos(a) * 1.15, fireY + 0.2, FIRE.z + Math.sin(a) * 1.15, 0.6, 0.45, 0.6, "#8a7a6a #76685a #9a8a78", { rot: [0, a * 57, 0] });
+      }
+      for (let i = 0; i < 3; i++) {
+        const a = i / 3 * Math.PI;
+        V.line(FIRE.x - Math.cos(a) * 0.9, fireY + 0.3, FIRE.z - Math.sin(a) * 0.9, FIRE.x + Math.cos(a) * 0.9, fireY + 0.5, FIRE.z + Math.sin(a) * 0.9, 0.3, "#4a2e19 #5a391f");
+      }
+      // tripod + coffee pot
+      for (let k = 0; k < 3; k++) {
+        const a = k / 3 * TAU + 0.5;
+        V.line(FIRE.x + Math.cos(a) * 1.4, fireY, FIRE.z + Math.sin(a) * 1.4, FIRE.x, fireY + 2.6, FIRE.z, 0.1, "#2f2018");
+      }
+      V.box(FIRE.x, fireY + 1.6, FIRE.z, 0.55, 0.7, 0.55, "#b8862e #d4a03a", { glow: 0.25 });
+      V.box(FIRE.x, fireY + 1.2, FIRE.z, 0.4, 0.2, 0.4, "#8a6422");
+      V.box(FIRE.x + 0.36, fireY + 1.7, FIRE.z, 0.3, 0.14, 0.14, "#c8962e");
+      // rug & cushions
+      V.box(FIRE.x - 2.6, fireY + 0.08, FIRE.z + 2.4, 4.4, 0.12, 3.0, "#a82f3a #8f2433", { rot: [0, 22, 0] });
+      V.box(FIRE.x - 2.6, fireY + 0.15, FIRE.z + 2.4, 3.0, 0.06, 1.9, "#e8b34a", { rot: [0, 22, 0] });
+      V.box(FIRE.x - 2.2, fireY + 0.5, FIRE.z + 2.0, 1.0, 0.6, 1.0, "#2fa79f #3fc0b4", { rot: [0, 22, 0] });
+      V.box(FIRE.x - 3.2, fireY + 0.5, FIRE.z + 2.9, 1.0, 0.6, 1.0, "#e8b34a #f2c777", { rot: [0, 22, 0] });
+      // small cups
+      for (let k = 0; k < 4; k++) {
+        V.box(FIRE.x - 1.4 + k * 0.5, fireY + 0.2, FIRE.z + 1.9 + k * 0.16, 0.18, 0.22, 0.18, "#e8d6b8");
+      }
+    }
+    // dynamic flames
+    for (let i = 0; i < 5; i++) {
+      const col = i < 2 ? "#ff8a2a" : (i < 4 ? "#ffd05a" : "#fff0b0");
+      const h = V.dyn(FIRE.x + (i - 2) * 0.26, fireY + 0.8, FIRE.z, 0.55 - i * 0.06, 1.0 - i * 0.1, 0.55 - i * 0.06, col, { glow: 2.1 });
+      S.flames.push({ h, ax: FIRE.x + (i - 2) * 0.26, az: FIRE.z, phase: i * 1.3, baseY: fireY });
+    }
+    // campfire smoke
+    for (let i = 0; i < 9; i++) {
+      const h = V.dyn(FIRE.x, fireY + 3, FIRE.z, 0.8, 0.8, 0.8, "#8f8a92 #a39aa0 #7c7884", { glow: 0 });
+      S.smoke.push({ h, ax: FIRE.x, ay: fireY + 2.8, az: FIRE.z, phase: i * 1.9, idx: i });
+    }
+    // embers
+    for (let i = 0; i < 6; i++) {
+      const h = V.dyn(FIRE.x, fireY + 1.4, FIRE.z, 0.14, 0.14, 0.14, "#ffb43a", { glow: 2.2 });
+      S.embers.push({ h, phase: i * 1.1, idx: i, baseY: fireY });
+    }
+
+    /* ====================================================== EXTRA STRUCTURAL DETAIL */
+    // glowing turquoise frieze tiles under the east & south wall parapets
+    for (let z = -24.5; z <= 6.5; z += 1.35) {
+      if (z > -15.2 && z < -0.8) continue;
+      V.box(xE + 1.02, 13.55, z, 0.14, 0.42, 0.85, (Math.round(z * 2) % 3 === 0) ? "#e8b34a #f2c777" : "#2fa79f #3fc0b4");
+    }
+    for (let x = -44; x <= -17; x += 1.35) {
+      V.box(x, 13.55, zS + 0.98, 0.85, 0.42, 0.14, (Math.round(x * 2) % 3 === 0) ? "#e8b34a #f2c777" : "#2fa79f #3fc0b4");
+    }
+    // timber beam ends along the east facade
+    for (let z = -23.5; z <= 6; z += 2.6) {
+      if (z > -15 && z < -1) continue;
+      V.box(xE + 1.18, 12.75, z, 0.5, 0.34, 0.34, "#5a391f #6b4526");
+      V.box(xE + 1.18, 8.4, z, 0.42, 0.3, 0.3, "#5a391f #6b4526");
+    }
+    // clay jars, sacks & firewood stacked at the base of the east wall
+    for (let z = -23.5; z <= 6.5; z += 2.1) {
+      if (z > -14.5 && z < -1.5) continue;
+      const bx = xE + 1.7 + rand() * 0.4, bz = z + (rand() - 0.5) * 0.8;
+      const by = Math.max(terrainH(bx, bz), 0.8);
+      if (V.chance(0.55)) {
+        for (let k = 0; k < 3; k++) {
+          const hh = 0.55 + k * 0.32, ww = 0.72 - k * 0.18;
+          V.box(bx, by + hh / 2 + k * 0.3, bz, ww, hh * 0.62, ww, "#b5653a #c97a48 #a55a32");
+        }
+        V.box(bx, by + 1.42, bz, 0.36, 0.34, 0.36, "#e8b34a");
+      } else {
+        V.box(bx, by + 0.35, bz, 1.1, 0.7, 0.85, "#d4b483 #c4a473 #e0c494");
+        V.box(bx + 0.1, by + 0.72, bz, 0.75, 0.3, 0.6, "#b8956a");
+        if (V.chance(0.5)) V.box(bx - 0.1, by + 0.95, bz, 0.4, 0.25, 0.4, "#e08a2a");
+      }
+    }
+    // roof terrace on the main hall: rugs, cushions, lanterns
+    V.box(hcx - 1.5, 13.75, hcz + 1.2, 4.4, 0.14, 3.0, "#a82f3a #c8402f");
+    V.box(hcx - 1.5, 13.83, hcz + 1.2, 2.8, 0.08, 1.8, "#e8b34a");
+    V.box(hcx - 2.4, 14.2, hcz + 1.6, 0.9, 0.55, 0.9, "#2fa79f #3fc0b4");
+    V.box(hcx - 0.6, 14.2, hcz + 0.8, 0.9, 0.55, 0.9, "#7a3a9a #9a4ab8");
+    V.box(hcx + 1.0, 14.6, hcz + 1.5, 0.45, 0.8, 0.45, "#ffbe6a", { glow: 1.9 });
+    // stone cairn & banner pole at the front-left trail
+    {
+      const cx = -18.5, cz = 26.5, T = terrainH(cx, cz);
+      for (let i = 0; i < 5; i++) {
+        const s = 1.15 - i * 0.16;
+        V.box(cx + (i % 2) * 0.15, T + 0.28 + i * 0.42, cz + (i % 3 - 1) * 0.12, s * 1.2, 0.5, s, "#b98a5e #a87a52 #c99a6a", { rot: [0, i * 23, 0] });
+      }
+      V.line(cx + 1.3, T, cz - 0.4, cx + 1.3, T + 4.4, cz - 0.4, 0.16, "#5a391f");
+      V.box(cx + 1.9, T + 3.9, cz - 0.4, 1.1, 0.8, 0.12, "#c8402f");
+      V.box(cx + 1.3, T + 4.45, cz - 0.4, 0.3, 0.34, 0.3, "#ffbe6a", { glow: 1.9 });
+    }
+    // extra reeds, flowers & lilies along the emerald shore
+    for (let i = 0; i < 42; i++) {
+      const a = rand() * TAU, rr2 = 0.93 + rand() * 0.07;
+      const x = POOL.x + Math.cos(a) * POOL.rx * rr2, z = POOL.z + Math.sin(a) * POOL.rz * rr2;
+      const T = terrainH(x, z);
+      if (T < 0.75 || T > 2.6) continue;
+      if (x > 18 && z > 0) continue;
+      if (V.chance(0.5)) {
+        const col = pick(["#ff8fb8", "#ffe27a", "#ffffff", "#ffa0c8", "#c8a0ff"]);
+        V.box(x, T + 0.2, z, 0.14, 0.3, 0.14, "#4a8a4a #5a9a52");
+        V.box(x, T + 0.48, z, 0.34, 0.24, 0.34, col, { glow: 0.25 });
+      } else {
+        for (let k = 0; k < 3; k++) {
+          const hh = 0.55 + rand() * 0.7;
+          V.box(x + (rand() - 0.5) * 0.4, T + hh / 2, z + (rand() - 0.5) * 0.4, 0.12, hh, 0.12, "#4a8a4a #5a9a52 #3f7a44", { rot: [0, 0, (rand() - 0.5) * 16] });
+        }
+      }
+    }
+    // cliff-base talus boulders along the accessible canyon walls
+    for (let i = 0; i < 46; i++) {
+      const a = (rand() * 2 - 1) * (Math.PI - 1.18);
+      if (Math.abs(a) < 1.3) continue;
+      const rr = 26 + rand() * 6;
+      const x = rr * Math.sin(a), z = -2 + rr * Math.cos(a);
+      if (inKeepout(x, z)) continue;
+      const T = terrainH(x, z);
+      if (T < 1.1) continue;
+      const s = 1.2 + rand() * 1.8;
+      V.box(x, T + s * 0.35, z, s * 1.5, s * 1.0, s * 1.4, "#b56c46 #a65f3e #c47a52 #96543a", { rot: [0, rand() * 70, (rand() - 0.5) * 10] });
+      if (V.chance(0.5)) V.box(x + s * 0.4, T + s * 0.15, z, s * 0.9, s * 0.6, s * 0.8, "#c47a52 #b56c46", { rot: [0, rand() * 70, 0] });
+    }
+
+    /* ============================================ CLIFF-CUT TOMB ON THE RIGHT WALL */
+    {
+      const tx = 31.9, tz = -4.5, ty = 3.0;
+      // plinth & steps from the bazaar side
+      V.box(tx - 1.0, ty + 0.5, tz, 2.6, 1.0, 11.6, "#c08158 #b47550 #cc8d62");
+      V.box(tx - 2.2, ty + 0.15, tz, 1.2, 0.7, 4.4, "#b57650 #a86a48");
+      // dark recessed facade slab
+      V.box(tx - 0.35, ty + 6.4, tz, 0.7, 12.4, 8.2, "#c98a60 #bd7e56 #d4966a");
+      // corner pilasters & columns
+      for (const sgn of [-1, 1]) {
+        for (let i = 0; i < 5; i++) {
+          V.box(tx - 0.9, ty + 1.7 + i * 1.85, tz + sgn * 3.25, 1.0, 1.87, 1.05, "#d9a878 #cfa074 #e2b98c");
+        }
+        V.box(tx - 0.95, ty + 0.75, tz + sgn * 3.25, 1.5, 0.6, 1.5, "#e2bd94");
+        V.box(tx - 0.95, ty + 10.2, tz + sgn * 3.25, 1.5, 0.6, 1.5, "#e2bd94");
+        V.box(tx - 0.95, ty + 10.9, tz + sgn * 3.25, 1.25, 0.6, 1.25, "#e8b34a #f2c777");
+        // glowing sconce beside each column
+        V.box(tx - 1.3, ty + 5.6, tz + sgn * 2.45, 0.36, 0.5, 0.36, "#ffbe6a", { glow: 1.9 });
+      }
+      // central doorway with warm glow inside
+      V.box(tx - 0.85, ty + 3.9, tz, 0.4, 6.4, 2.6, "#2f1a14");
+      V.box(tx - 0.75, ty + 3.7, tz, 0.4, 5.4, 1.9, "#ff9a4a", { glow: 1.0 });
+      V.box(tx - 0.65, ty + 2.4, tz, 0.4, 3.0, 1.2, "#ffd27a", { glow: 1.3 });
+      // jambs & lintel
+      for (const sgn of [-1, 1]) V.box(tx - 0.9, ty + 4.0, tz + sgn * 1.7, 0.75, 6.6, 0.6, "#e2bd94 #d8b086");
+      V.box(tx - 0.9, ty + 7.5, tz, 0.8, 0.65, 4.0, "#e8b34a #f2c777");
+      // entablature + stepped pediment + glowing solar disc
+      V.box(tx - 0.7, ty + 11.7, tz, 1.5, 1.0, 9.6, "#d9a878 #e3b384 #cfa074");
+      V.box(tx - 0.6, ty + 12.55, tz, 1.2, 0.85, 8.2, "#c98a60 #bd7e56");
+      V.box(tx - 0.5, ty + 13.3, tz, 1.0, 0.75, 6.2, "#c08158 #b47550");
+      V.box(tx - 0.4, ty + 13.95, tz, 0.85, 0.65, 4.0, "#b57650 #a86a48");
+      V.box(tx - 0.32, ty + 14.5, tz, 0.8, 0.6, 1.8, "#e8b34a #f2c777");
+      V.box(tx - 1.2, ty + 12.35, tz, 0.5, 1.0, 1.0, "#ffe27a", { glow: 1.7 });
+      // flanking rock-cut obelisks
+      for (const sgn of [-1, 1]) {
+        for (let i = 0; i < 7; i++) {
+          V.box(tx - 0.9, ty + 1.0 + i * 1.95, tz + sgn * 4.9, 1.9 - i * 0.08, 1.97, 1.9 - i * 0.08, "#c08158 #b47550 #cc8d62 #a86a48");
+        }
+        V.box(tx - 0.9, ty + 15.0, tz + sgn * 4.9, 1.5, 0.8, 1.5, "#e8b34a #f2c777");
+        V.box(tx - 0.9, ty + 15.7, tz + sgn * 4.9, 0.7, 0.7, 0.7, "#ffe6a8", { glow: 1.4 });
+      }
+      // hanging pennants at the doorway
+      V.box(tx - 1.35, ty + 9.2, tz - 2.2, 0.12, 2.2, 0.8, "#a82f3a #c8402f");
+      V.box(tx - 1.35, ty + 9.2, tz + 2.2, 0.12, 2.2, 0.8, "#1f6f8f #2fa0b8");
+    }
+    // rock spires / hoodoos perched around the canyon rim
+    {
+      const spires = [[-38, 24], [-28, 33], [31, 28], [40, -19], [-22, -40], [5, -42], [25, -36]];
+      for (const [sx, sz] of spires) {
+        const T = terrainH(sx, sz);
+        let baseY = Math.max(T, 1.2);
+        let hgt = 5 + rand() * 5;
+        const cc = "#a04e36 #b0563c #c26644 #8f4030";
+        for (let i = 0; i < Math.round(hgt / 1.1); i++) {
+          const s = (2.0 - i * 0.13) + (rand() - 0.5) * 0.4;
+          V.box(sx + (rand() - 0.5) * 0.4, baseY + 0.55 + i * 1.05, sz + (rand() - 0.5) * 0.4, s, 1.1, s, cc, { rot: [0, rand() * 40, 0] });
+        }
+      }
+    }
+    // small outer pilgrims' camp on the west flat
+    makeTent(-27.5, 15.5, 55, "#7a3a9a", "#f2e2c4", { idx: 6, w: 5.6, d: 4.6, h: 3.8, rug: "#7a3a9a #9a4ab8", cush: "#e8b34a", back: "#8f2433" });
+    makeTent(-33.5, 17.5, 110, "#b8652a", "#f2e2c4", { idx: 7, w: 5.0, d: 4.2, h: 3.4, rug: "#b8652a #d9853a", cush: "#3fc0b4", back: "#c8402f" });
+    camel(-22.5, 20.5, 200, false, "#c99a5e #b8854a #d9ab6c", "#b8652a #e8b34a", 6);
+    camel(-29.5, 12.0, 120, true, "#cf9f62 #bd8d50 #dcae72", "#1f6f8f #f0e2c4", 7);
+    // additional date palms around the outer flats
+    makePalm(-19.5, 12.5, 9.4, -1.4, 1.2, 2.1, false, 1.0);
+    makePalm(-21.5, 24.5, 8.6, -1.2, 1.4, 3.4, false, 0.95);
+    makePalm(30.5, 23.5, 10.2, 1.2, 1.4, 0.9, false, 1.0);
+    makePalm(-30.0, 23.0, 9.0, -1.0, 1.6, 4.2, false, 0.95);
+    // extra bazaar goods: stacked carpets, crates & spice sacks
+    for (let i = 0; i < 22; i++) {
+      const sx = 17 + rand() * 11, sz = 0 + rand() * 24;
+      const T = terrainH(sx, sz);
+      if (T < 1.1) continue;
+      if (sx > 31) continue;
+      const kind = Math.floor(rand() * 3);
+      if (kind === 0) {
+        for (let k = 0; k < 4; k++) {
+          V.box(sx, T + 0.16 + k * 0.26, sz, 1.7, 0.26, 1.2, pick(["#a82f3a", "#2fa79f", "#e8b34a", "#7a3a9a", "#c8402f", "#1f6f8f"]), { rot: [0, rand() * 30, 0] });
+        }
+      } else if (kind === 1) {
+        const w = 0.8 + rand() * 0.5;
+        V.box(sx, T + 0.5, sz, w, 1.0, w, "#c4a473 #d4b483");
+        V.box(sx, T + 1.06, sz, w * 0.7, 0.24, w * 0.7, "#b8956a");
+      } else {
+        V.box(sx, T + 0.35, sz, 1.3, 0.7, 1.3, "#7a5230 #6b4526");
+        V.box(sx, T + 0.78, sz, 1.0, 0.3, 1.0, pick(["#ffb02e", "#e8452c", "#ffd23e", "#4fd68a", "#e86fa0"]), { glow: 0.14 });
+      }
+    }
+
+    /* ============================================ OASIS GROVE, GARDENS & LIVENESS */
+    // more static date palms filling the back grove & canyon mouth
+    makePalm(-16.5, 20.5, 9.0, -1.2, 1.4, 5.1, false, 0.92);
+    makePalm(25.5, 26.5, 9.6, 1.2, 1.2, 1.7, false, 0.96);
+    makePalm(-6.0, 30.5, 8.4, -0.8, 1.5, 0.3, false, 0.9);
+    // irrigated garden beds along the south-west shore (small green rows + channel)
+    {
+      for (let b = 0; b < 3; b++) {
+        const bx = -7.5 + b * 2.2, bz = 16.5 + b * 1.4;
+        for (let r = 0; r < 7; r++) {
+          const px = bx + (r % 2) * 0.35, pz = bz - r * 1.15;
+          const T = terrainH(px, pz);
+          if (T < 1.1) continue;
+          V.box(px, T + 0.12, pz, 1.35, 0.22, 0.8, "#7a5a3a #6b4e32");
+          for (let k = 0; k < 3; k++) {
+            V.box(px - 0.45 + k * 0.45, T + 0.42, pz + (rand() - 0.5) * 0.2, 0.34, 0.5, 0.34, pick(["#4a9a55", "#58a85e", "#3f8a48", "#6ab060"]));
+            if (V.chance(0.3)) V.box(px - 0.45 + k * 0.45, T + 0.72, pz, 0.22, 0.2, 0.22, pick(["#e8452c", "#ffb02e", "#ffd23e"]), { glow: 0.2 });
+          }
+        }
+      }
+      // little stone irrigation rill beside the beds
+      for (let k = 0; k < 9; k++) {
+        V.box(-9.6 + k * 1.1, 2.2, 13.6 + k * 0.84, 1.0, 0.3, 0.6, "#5aa9a4 #6cbab4", { glow: 0.1 });
+      }
+    }
+    // roof stairs & extra terrace clutter on the caravanserai south wing
+    {
+      for (let i = 0; i < 9; i++) {
+        V.box(-30.5, FLOOR_Y + 0.45 + i * 0.42, 5.4 - i * 0.34, 2.4, 0.5, 1.02, "#cda074 #d9ad80 #c4956a");
+      }
+      for (let i = 0; i < 7; i++) {
+        const px = -43 + rand() * 11, pz = 2.5 + rand() * 4.2;
+        if (px > -32 && px < -27 && pz > 2) continue;
+        if (V.chance(0.5)) {
+          for (let k = 0; k < 3; k++) {
+            const hh = 0.5 + k * 0.3, ww = 0.68 - k * 0.16;
+            V.box(px, FLOOR_Y + hh / 2 + k * 0.28, pz, ww, hh * 0.62, ww, "#b5653a #c97a48 #a55a32");
+          }
+          V.box(px, FLOOR_Y + 1.32, pz, 0.34, 0.32, 0.34, "#e8b34a");
+        } else {
+          V.box(px, FLOOR_Y + 0.5, pz, 1.0, 0.8, 0.9, "#c4a473 #d4b483");
+          V.box(px, FLOOR_Y + 0.95, pz, 0.7, 0.24, 0.6, "#b8956a");
+        }
+      }
+      // rooftop shading screens (wooden lattice) on the south wing
+      for (const sx of [-40.5, -35.5]) {
+        for (let k = 0; k < 5; k++) V.box(sx, 12.4 + k * 0.55, 4.5, 3.2, 0.18, 0.5, "#6b4526 #7a5230");
+        for (const dz of [-1.6, 1.6]) V.box(sx, 10.95, 4.5 + dz, 0.28, 3.4, 0.28, "#5a391f");
+      }
+    }
+    // extra pots, crates & shade awnings against the outer east wall
+    for (let i = 0; i < 9; i++) {
+      const az = -24 + i * 3.6;
+      if (az > -15 && az < -1) continue;
+      const T = Math.max(terrainH(xE + 2.6, az), 2.2);
+      // small canvas awning over wares
+      if (i % 3 === 0) {
+        const cc = pick(["#a82f3a", "#2fa0a8", "#8a4ab0", "#e08a2a"]);
+        V.box(xE + 2.9, T + 2.9, az, 2.2, 0.16, 3.0, cc);
+        V.box(xE + 2.9, T + 2.7, az + 1.3, 2.3, 0.4, 0.16, "#f2e2c4");
+        for (const dz of [-1.3, 1.3]) V.box(xE + 3.85, T + 1.45, az + dz, 0.16, 2.9, 0.16, "#5a391f");
+        V.box(xE + 3.0, T + 0.5, az, 1.4, 1.0, 1.8, "#7a5230 #6b4526");
+        V.box(xE + 3.0, T + 1.1, az - 0.4, 0.9, 0.35, 0.9, pick(["#ffb02e", "#e8452c", "#4fd68a"]), { glow: 0.14 });
+        V.box(xE + 3.0, T + 1.1, az + 0.45, 0.9, 0.35, 0.9, pick(["#ffd23e", "#5a4bd6", "#e86fa0"]), { glow: 0.14 });
+      }
+    }
+    // hanging cloth bunting across the bazaar fronts
+    for (let k = 0; k < 3; k++) {
+      const x1 = 19 + k * 2.5, z1 = 1.5 + k * 1.2, x2 = 24 + k * 2.2, z2 = 9 + k * 1.6;
+      V.rope(x1, 5.6, z1, x2, 5.4, z2, 0.7, 0.06, "#3a2218", { segments: 8 });
+      for (let j = 1; j <= 7; j++) {
+        const u = j / 8, sag = 0.7 * 4 * u * (1 - u);
+        V.box(x1 + (x2 - x1) * u, 5.55 - sag - 0.28, z1 + (z2 - z1) * u, 0.42, 0.5, 0.08,
+          pick(["#c8402f", "#e8b34a", "#2fa79f", "#f2e2c4", "#8a4ab0", "#e0862a"]));
+      }
+    }
+    // extra low boulders on the plateau rim & canyon mouth for silhouette variety
+    for (let i = 0; i < 90; i++) {
+      const x = -70 + rand() * 140, z = -64 + rand() * 118;
+      const phi = Math.atan2(x, z + 2);
+      if (Math.abs(phi) < 1.2) continue;
+      if (inKeepout(x, z)) continue;
+      const r = Math.hypot(x, z + 2);
+      const r0 = innerR(x, z);
+      if (r < r0 + 4) continue;
+      const hh = cliffHeightAt(x, z, phi, 1);
+      const s = 1.6 + rand() * 2.6;
+      V.box(x, hh + s * 0.3, z, s * 1.9, s * 0.95, s * 1.7, "#b85a3c #c96a44 #a34a32 #d47c52", { rot: [0, rand() * 80, 0] });
+    }
+
+    /* ============================================================ DESERT FLOOR DRESSING */
+    // winding sandstone path from gate steps to the shore & caravan camp
+    {
+      const path = [
+        [-11.5, -8], [-9.6, -7.2], [-8.2, -5.4], [-7.4, -3.2], [-7.0, -0.8],
+        [-6.4, 1.6], [-5.4, 4.0], [-4.0, 6.4], [-2.4, 8.4], [-0.8, 10.4],
+        [0.4, 12.8], [1.4, 15.2], [2.4, 17.6], [4.0, 19.6], [6.4, 21.0],
+        [8.8, 21.4], [11.2, 21.6],
+      ];
+      for (let i = 0; i < path.length - 1; i++) {
+        const [x0, z0] = path[i], [x1, z1] = path[i + 1];
+        const dx = x1 - x0, dz = z1 - z0, len = Math.hypot(dx, dz);
+        const steps = Math.max(1, Math.round(len / 1.05));
+        const ang = Math.atan2(dx, dz) * 180 / Math.PI;
+        for (let k = 0; k < steps; k++) {
+          const u = (k + 0.5) / steps;
+          const px = x0 + dx * u + (rand() - 0.5) * 0.4, pz = z0 + dz * u + (rand() - 0.5) * 0.4;
+          const T = terrainH(px, pz);
+          if (T < 0.9) continue;
+          V.box(px, T + 0.05, pz, 0.95 + rand() * 0.25, 0.14, 0.8 + rand() * 0.2,
+            "#d2a67a #c99a6e #dcb086 #bf9066", { rot: [0, ang + (rand() - 0.5) * 16, 0] });
+        }
+      }
+      // second track from bazaar to the camp
+      for (let i = 0; i < 22; i++) {
+        const u = i / 21;
+        const px = 17.5 - u * 8.5 + Math.sin(u * 5) * 0.9, pz = 12.5 + u * 8.2;
+        const T = terrainH(px, pz);
+        V.box(px, T + 0.05, pz, 0.9 + rand() * 0.3, 0.14, 0.8, "#d0a478 #c6986c #d8ac80", { rot: [0, rand() * 70, 0] });
+      }
+    }
+    // low caravan tent & camp rug in the left foreground
+    makeTent(-9.5, 25.5, 20, "#1f6f8f", "#f2e2c4", { idx: 5, w: 6.0, d: 4.8, h: 3.9, rug: "#1f6f8f #2fa0b8", cush: "#c8402f", back: "#c8402f" });
+    {
+      const T = terrainH(-2.0, 22.6);
+      V.box(-2.0, T + 0.08, 22.6, 4.6, 0.12, 3.0, "#8a4ab0 #9a5ac0", { rot: [0, 24, 0] });
+      V.box(-2.0, T + 0.15, 22.6, 3.2, 0.06, 1.9, "#e8b34a", { rot: [0, 24, 0] });
+      V.box(-2.9, T + 0.5, 23.1, 0.9, 0.55, 0.9, "#2fa79f", { rot: [0, 24, 0] });
+      V.box(-1.2, T + 0.5, 22.1, 0.9, 0.55, 0.9, "#e8b34a", { rot: [0, 24, 0] });
+      for (let k = 0; k < 3; k++) {
+        V.box(-0.4 + k * 0.7, T + 0.4, 22.2 + k * 0.25, 0.5, 0.7, 0.5, "#b5653a #c97a48", { rot: [0, 24, 0] });
+        V.box(-0.4 + k * 0.7, T + 0.82, 22.2 + k * 0.25, 0.34, 0.16, 0.34, "#e8b34a", { rot: [0, 24, 0] });
+      }
+    }
+    // desert shrubs & grass tufts scattered over the oasis floor
+    for (let i = 0; i < 130; i++) {
+      const x = -32 + rand() * 66, z = -18 + rand() * 52;
+      if (inKeepout(x, z)) continue;
+      if (cliffInfo(x, z)) continue;
+      if (x > 14 && x < 31 && z > -1 && z < 22) continue;
+      if (x > -14 && x < 12 && z > 2 && z < 12) continue;
+      const T = terrainH(x, z);
+      if (T < 1.05) continue;
+      const dA = Math.hypot((x - POOL.x) / POOL.rx, (z - POOL.z) / POOL.rz);
+      const lush = dA < 1.5 || (x > -10 && x < 16 && z > 8 && z < 30);
+      if (rand() < 0.38) {
+        // leafy desert bush: small clustered rosette
+        const n = 4 + Math.floor(rand() * 4);
+        for (let k = 0; k < n; k++) {
+          const s = 0.4 + rand() * 0.5;
+          const a = rand() * TAU, rr2 = rand() * 0.6;
+          V.box(x + Math.cos(a) * rr2, T + s * 0.5 + 0.1, z + Math.sin(a) * rr2, s * 1.1, s * 0.9, s * 1.1,
+            lush ? "#3f7f45 #4c8f4e #35703c #5a9a52" : "#8a8a4a #7a7a42 #9a9450 #6f8a48", { rot: [0, rand() * 80, 0] });
+        }
+        V.box(x, T + 0.55, z, 0.16, 0.6, 0.16, "#5a4a2e");
+      } else {
+        // dry grass tuft
+        const n = 4 + Math.floor(rand() * 5);
+        for (let k = 0; k < n; k++) {
+          const hh = 0.5 + rand() * 0.9;
+          V.box(x + (rand() - 0.5) * 0.9, T + hh / 2, z + (rand() - 0.5) * 0.9, 0.14, hh, 0.14,
+            lush ? "#5a9a52 #4a8a4a #6aa85a" : "#b8a05a #a8904e #c4ac64", { rot: [(rand() - 0.5) * 18, rand() * 90, (rand() - 0.5) * 18] });
+        }
+      }
+    }
+    // pebble & small rock scatter on foreground dunes
+    for (let i = 0; i < 80; i++) {
+      const x = -30 + rand() * 62, z = 12 + rand() * 28;
+      if (inKeepout(x, z)) continue;
+      const T = terrainH(x, z);
+      if (T < 1.0) continue;
+      const s = 0.3 + rand() * 0.65;
+      V.box(x, T + s * 0.28, z, s * 1.6, s * 0.7, s * 1.3, "#b98a5e #a97a52 #c99a6a #9c6e48", { rot: [0, rand() * 90, 0] });
+    }
+
+    /* ============================================================ POOL BOATS */
+    function makeBoat(x, z, rotY, sail, phase) {
+      const g = V.group({ x, y: WATER_Y, z, rot: [0, rotY, 0], dynamic: true });
+      const opt = { group: g };
+      // hull layers
+      V.box(0, 0.18, 0, 4.8, 0.42, 1.35, "#6b4526 #5a391f", opt);
+      V.box(0.1, 0.55, 0, 5.8, 0.42, 1.95, "#7a5230 #6b4526 #8a5f38", opt);
+      V.box(0.1, 0.92, 0, 6.1, 0.36, 2.25, "#8a5f38 #7a5230", opt);
+      // raised bow & stern
+      V.box(3.3, 0.95, 0, 1.0, 0.75, 1.3, "#7a5230", opt);
+      V.box(3.75, 1.15, 0, 0.55, 0.9, 0.8, "#8a5f38", opt);
+      V.box(-3.25, 0.95, 0, 0.95, 0.8, 1.4, "#6b4526", opt);
+      // deck planks & thwarts
+      for (let k = -2; k <= 2; k++) {
+        V.box(k * 0.85, 1.1, 0, 0.72, 0.12, 1.75, "#a57848 #946a3e");
+      }
+      // mast
+      V.line(0.4, 1.0, 0, 0.4, 6.6, 0, 0.26, "#5a391f");
+      // lateen yard
+      V.line(-2.4, 3.0, 0, 3.6, 5.5, 0, 0.16, "#4a2e19");
+      // sail (triangular stepped panels)
+      for (let r = 0; r < 8; r++) {
+        const u = r / 7;
+        const yy = 5.35 - u * 3.35;
+        const x0 = -2.2 + u * 0.55;
+        const x1 = 3.2 - u * 2.55;
+        const c = r % 2 ? sail : "#f0e2c4";
+        V.box((x0 + x1) / 2, yy, 0.05, Math.max(0.35, x1 - x0), 0.5, 0.1, c, opt);
+      }
+      // stern lantern & cargo
+      V.line(-2.6, 1.2, 0, -2.6, 2.6, 0, 0.1, "#3a2218", opt);
+      V.box(-2.6, 2.75, 0, 0.42, 0.62, 0.42, "#ffbe6a", { group: g, glow: 2.0 });
+      V.box(1.6, 1.35, 0.35, 0.8, 0.55, 0.7, "#b5653a #c97a48", opt);
+      V.box(-1.2, 1.35, -0.3, 0.7, 0.6, 0.7, "#c4a473", opt);
+      V.box(-1.2, 1.72, -0.3, 0.5, 0.2, 0.5, "#ffd23e", opt);
+      S.boats.push({ g, rotY, baseY: WATER_Y, phase });
+    }
+    makeBoat(-1.5, 1.5, 35, "#2fa79f", 0.4);
+    makeBoat(7.5, -9.5, -50, "#c8402f", 2.8);
+
+    /* ============================================== CLIFF-TOP RUINS & BOULDERS */
+    // cliff base & cliff top boulders
+    for (let i = 0; i < 110; i++) {
+      const a = (rand() * 2 - 1) * (Math.PI - 1.18);
+      if (Math.abs(a) < 1.35) continue;
+      const rr = 30 + rand() * 9;
+      const x = rr * Math.sin(a), z = -2 + rr * Math.cos(a);
+      if (inKeepout(x, z)) continue;
+      const info = cliffInfo(x, z);
+      if (info) continue;
+      const T = terrainH(x, z);
+      if (T < 1.2) continue;
+      const s = 0.9 + rand() * 1.5;
+      V.box(x, T + s * 0.3, z, s * 1.4, s * 0.85, s * 1.3, "#c07a50 #b06a44 #d08a5e #a05c3c", { rot: [0, rand() * 80, 0] });
+    }
+    // ruined watchtower on the cliff top (back right)
+    function cliffTop(phi, t) {
+      // solve r from innerR along the ray
+      let lo = 20, hi = 70;
+      for (let k = 0; k < 18; k++) {
+        const mid = (lo + hi) / 2;
+        const x = mid * Math.sin(phi), z = -2 + mid * Math.cos(phi);
+        if (mid < innerR(x, z)) lo = mid; else hi = mid;
+      }
+      const r = lo + 22 * t;
+      const x = r * Math.sin(phi), z = -2 + r * Math.cos(phi);
+      const info = cliffInfo(x, z);
+      return { x, z, y: info ? info.h : 20 };
+    }
+    for (const [phi, t, kind] of [[2.18, 0.42, 'ruin'], [-2.42, 0.48, 'beacon'], [1.42, 0.5, 'ruin']]) {
+      const p = cliffTop(phi, t);
+      if (kind === 'ruin') {
+        for (let i = 0; i < 4; i++) {
+          const w = 4.2 - i * 0.35;
+          V.box(p.x, p.y + 0.9 + i * 1.85, p.z, w, 1.9, w, "#b0623e #c07248 #9c5436");
+        }
+        // broken crenels
+        for (const [dx, dz] of [[-1.6, 0], [1.6, 0.2], [0.2, 1.6]]) {
+          V.box(p.x + dx, p.y + 8.3, p.z + dz, 0.9, 1.1, 0.9, "#b0623e #c07248");
+        }
+        V.box(p.x, p.y + 8.05, p.z, 0.6, 0.7, 0.6, "#ffb45e", { glow: 1.7 });
+      } else {
+        for (let i = 0; i < 3; i++) {
+          V.box(p.x, p.y + 0.7 + i * 1.7, p.z, 2.2 - i * 0.3, 1.75, 2.2 - i * 0.3, "#a85a3a #b86a44");
+        }
+        V.box(p.x, p.y + 5.9, p.z, 1.3, 0.5, 1.3, "#4a3a32");
+        V.box(p.x, p.y + 6.5, p.z, 0.9, 0.8, 0.9, "#ff9a3a", { glow: 2.0 });
+        V.line(p.x, p.y + 6.9, p.z, p.x, p.y + 8.6, p.z, 0.14, "#4a3a32");
+      }
+    }
+    // cliff-edge rock arches / pillars by the waterfall notch
+    for (let i = 0; i < 8; i++) {
+      const px = WF.x - 7 + i * 2.0, pz = WF.z + 2.6 + (i % 2) * 0.7;
+      const s = 1.4 + rand() * 1.4;
+      V.box(px, 1.4 + rand() * 0.6, pz, s * 1.6, 2.2 + rand(), s * 1.4, "#a04a34 #b0563c #8f4030");
+    }
+
+    /* ============================================ DYNAMIC LIFE: BIRDS, FLIES, LANTERNS */
+    // birds circling above the canyon
+    const birdCol = "#2a2238";
+    for (let i = 0; i < 10; i++) {
+      const body = V.dyn(0, 34, -6, 0.75, 0.2, 0.26, birdCol);
+      const wl = V.dyn(0, 34, -6, 1.15, 0.12, 0.34, birdCol);
+      const wr = V.dyn(0, 34, -6, 1.15, 0.12, 0.34, birdCol);
+      S.birds.push({ body, wl, wr, phase: i * 0.78, radius: 24 + (i % 4) * 6, height: 30 + (i % 3) * 4.5, speed: 0.15 + (i % 3) * 0.025, dir: i % 2 ? 1 : -1 });
+    }
+    // fireflies over the shore / grass
+    const flyAnchors = [
+      [-9, 9], [-2, 12], [6, 11], [14, 9], [20, 3], [19, -8], [6, -17], [-6, -14],
+      [-10, -4], [10, 18], [17, 18], [-5, 16], [25, 8], [12, -20], [-12, 6], [3, 14],
+      [23, 15], [-2, -19], [16, 6], [8, 4],
+    ];
+    for (const [fx, fz] of flyAnchors) {
+      const ay = Math.max(terrainH(fx, fz), 0.9) + 1.0 + rand() * 1.6;
+      const h = V.dyn(fx, ay, fz, 0.16, 0.16, 0.16, "#e8ff8a #c8ff6a", { glow: 1.7 });
+      S.flies.push({ h, ax: fx, ay, az: fz, phase: rand() * 6 });
+    }
+    // drifting sky lanterns
+    for (let i = 0; i < 12; i++) {
+      const a = rand() * TAU, rr = 5 + rand() * 15;
+      const ax = Math.cos(a) * rr, az = -6 + Math.sin(a) * rr * 0.8;
+      const col = i % 3 === 0 ? "#ffc45a" : (i % 3 === 1 ? "#ff9e42" : "#ff8338");
+      const h = V.dyn(ax, 14, az, 0.42, 0.56, 0.42, col, { glow: 1.45 });
+      S.skyLant.push({ h, ax, az, phase: rand() * 26, speed: 0.75 + rand() * 0.35 });
+    }
+    // swaying lanterns at tent fronts & gate
+    for (const [sx, sy, sz, ph] of [[17.4, 3.4, 4.5, 0.5], [22.2, 3.4, 10.5, 1.8], [24.0, 3.6, 15.0, 3.1], [19.0, 3.6, 20.5, 4.4]]) {
+      const h = V.dyn(sx, sy, sz, 0.4, 0.56, 0.4, "#ffbe6a", { glow: 1.9 });
+      S.swings.push({ h, ax: sx, ay: sy, az: sz, phase: ph });
+    }
+    for (let i = 0; i < 5; i++) {
+      const px = -10.4 + i * 1.05, pz = -13.4;
+      V.line(px, 5.2, pz, px, 4.2, pz, 0.08, "#3a2218");
+      const h = V.dyn(px, 3.95, pz, 0.34, 0.46, 0.34, "#ffd47a", { glow: 1.8 });
+      S.swings.push({ h, ax: px, ay: 3.95, az: pz, phase: i * 0.9 });
+    }
+  },
+
+  update(V, t) {
+    // palm crowns swaying in the warm breeze
+    for (const p of S.palms) {
+      const rz = Math.sin(t * 0.82 + p.phase) * 2.6 + Math.sin(t * 1.75 + p.phase * 2.1) * 0.9;
+      const rx = Math.sin(t * 0.68 + p.phase * 1.4) * 2.1;
+      p.crown.set({ rot: [rx, 0, rz] });
+    }
+    // boats bobbing on the spring
+    for (const b of S.boats) {
+      const yy = b.baseY + Math.sin(t * 1.05 + b.phase) * 0.1;
+      const rx = Math.sin(t * 0.85 + b.phase) * 2.6;
+      const rz = Math.sin(t * 0.62 + b.phase * 1.4) * 3.2;
+      b.g.set({ y: yy, rot: [rx, b.rotY + Math.sin(t * 0.35 + b.phase) * 3, rz] });
+    }
+    // campfire flames
+    for (const f of S.flames) {
+      const fl = 0.55 + 0.45 * Math.abs(Math.sin(t * 6.5 + f.phase));
+      const sway = Math.sin(t * 4.2 + f.phase * 1.3) * 0.12;
+      f.h.set({
+        x: f.ax + Math.sin(t * 3.1 + f.phase) * 0.08, z: f.az,
+        y: f.baseY + 0.75 + fl * 0.85,
+        w: 0.38 + fl * 0.22, h: 0.7 + fl * 1.1, d: 0.38 + fl * 0.22,
+        rot: [0, 0, sway * 22],
+      });
+    }
+    // campfire smoke puffs
+    for (const s of S.smoke) {
+      const life = (t * 0.55 + s.idx * 0.24) % 1;
+      const yy = s.ay + life * 11;
+      const spread = 0.4 + life * 2.2;
+      s.h.set({
+        x: s.ax + Math.sin(t * 0.7 + s.phase) * 0.7 + life * 1.4,
+        y: yy, z: s.az + Math.cos(t * 0.55 + s.phase) * 0.6,
+        w: spread, h: spread, d: spread,
+        visible: life < 0.94,
+      });
+    }
+    // embers
+    for (const e of S.embers) {
+      const life = (t * 0.9 + e.idx * 0.37) % 1;
+      e.h.set({
+        x: 11.0 + Math.sin(t * 2.3 + e.phase) * (0.4 + life * 1.2),
+        y: e.baseY + 0.9 + life * 5.5,
+        z: 20.6 + Math.cos(t * 1.9 + e.phase) * (0.4 + life * 1.0),
+        visible: life < 0.9,
+      });
+    }
+    // waterfall streaks
+    for (const s of S.strips) {
+      const span = 19.2;
+      const u = ((t * s.speed + s.phase) % span);
+      const yy = 19.7 - u;
+      s.h.set({ x: s.x + Math.sin(t * 5 + s.phase) * 0.05, y: yy, z: s.z, h: s.baseH, visible: yy > 1.0 });
+    }
+    // waterfall mist puffs at the plunge pool
+    for (const m of S.mist) {
+      const life = (t * 0.42 + m.phase * 0.17) % 1;
+      m.h.set({
+        x: m.ax + Math.sin(t * 0.5 + m.phase) * 0.8,
+        y: 1.6 + life * 3.6,
+        z: m.az + Math.cos(t * 0.4 + m.phase) * 0.7,
+        w: 1.5 + life * 2.0, h: 1.1 + life * 1.4, d: 1.4 + life * 1.7,
+        visible: life < 0.92,
+      });
+    }
+    // splash shimmer at waterfall base
+    for (const s of S.splashes) {
+      const k = 0.5 + 0.5 * Math.sin(t * 5.2 + s.phase);
+      s.h.set({
+        x: s.ax + Math.sin(t * 1.7 + s.phase) * 0.3, z: s.az,
+        y: s.ay + k * 0.55,
+        w: 1.0 + k * 0.8, h: 0.35 + k * 0.5, d: 1.0 + k * 0.8,
+      });
+    }
+    // birds gliding in lazy circles
+    for (const b of S.birds) {
+      const a = t * b.speed * b.dir + b.phase;
+      const px = 3 + Math.cos(a) * b.radius;
+      const pz = -6 + Math.sin(a) * b.radius * 0.78;
+      const py = b.height + Math.sin(t * 0.6 + b.phase) * 1.8;
+      const yaw = a + (b.dir > 0 ? Math.PI / 2 : -Math.PI / 2);
+      const flap = Math.sin(t * 5.5 + b.phase * 3) * 28;
+      const dx = Math.cos(yaw), dz = -Math.sin(yaw);
+      const cy = Math.cos(yaw * 180 / Math.PI), sy = Math.sin(yaw * 180 / Math.PI);
+      b.body.set({ x: px, y: py, z: pz, rot: [0, yaw * 180 / Math.PI, 0] });
+      b.wl.set({ x: px + dx * 0.62, y: py + Math.sin(t * 5.5 + b.phase * 3) * 0.28, z: pz + dz * 0.62, rot: [0, yaw * 180 / Math.PI, -flap] });
+      b.wr.set({ x: px - dx * 0.62, y: py - Math.sin(t * 5.5 + b.phase * 3) * 0.28, z: pz - dz * 0.62, rot: [0, yaw * 180 / Math.PI, flap] });
+    }
+    // fireflies drifting and pulsing
+    for (const f of S.flies) {
+      const pulse = 0.5 + 0.5 * Math.sin(t * 2.1 + f.phase * 2.3);
+      f.h.set({
+        x: f.ax + Math.sin(t * 0.7 + f.phase) * 1.5,
+        y: f.ay + Math.sin(t * 1.3 + f.phase * 1.7) * 0.65,
+        z: f.az + Math.cos(t * 0.62 + f.phase * 0.8) * 1.5,
+        glow: 1.0 + pulse * 1.0,
+      });
+    }
+    // floating sky lanterns rising slowly
+    for (const l of S.skyLant) {
+      const cycle = 30;
+      const u = ((t * l.speed + l.phase) % cycle) / cycle;
+      l.h.set({
+        x: l.ax + Math.sin(t * 0.32 + l.phase) * 2.4 + u * 2.4,
+        y: 11 + u * 30,
+        z: l.az + Math.cos(t * 0.27 + l.phase * 1.4) * 2.0,
+        rot: [Math.sin(t * 0.8 + l.phase) * 6, t * 18 + l.phase * 40, Math.cos(t * 0.7 + l.phase) * 6],
+        visible: u < 0.93,
+      });
+    }
+    // pennants fluttering
+    for (const f of S.flags) {
+      const ang = Math.sin(t * 3.1 + f.phase) * 16;
+      f.g.set({ rot: [0, ang + 12, Math.sin(t * 2.3 + f.phase * 1.7) * 6] });
+    }
+    // hanging lanterns swinging on chains
+    for (const s of S.swings) {
+      s.h.set({
+        x: s.ax + Math.sin(t * 1.5 + s.phase) * 0.3,
+        y: s.ay + Math.cos(t * 1.5 + s.phase) * 0.06,
+        z: s.az + Math.cos(t * 1.2 + s.phase * 1.4) * 0.14,
+        rot: [0, 0, Math.sin(t * 1.5 + s.phase) * 10],
+      });
+    }
+  },
+});
+})();
+
+/* Orbit / pan / zoom controls, viewpoint buttons and HUD for the voxel worlds. */
+(() => {
+'use strict';
+const world = window.world;
+if (!world) return;
+const canvas = document.getElementById('stage');
+const body = document.body;
+const capture = world.state().capture || location.search.includes('capture');
+
+/* Subtitle + per-scene viewpoint buttons */
+const sub = document.getElementById('hudSub');
+if (sub) sub.textContent = world.meta.subtitle || '';
+const actions = document.getElementById('actions');
+const autoBtn = document.getElementById('btnAuto');
+const hideBtn = document.getElementById('btnHide');
+const viewButtons = [];
+if (actions && autoBtn) {
+  const cams = [world.hero, ...world.shots];
+  const labels = ['Hero', ...(world.meta.shotLabels || []).slice(1)];
+  if (labels.length < cams.length) labels.push(...['Vista', 'Detail', 'Aerial'].slice(0, cams.length - labels.length));
+  cams.forEach((cam, i) => {
+    if (i > 0 && !world.shots[i - 1]) return;
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'pill';
+    b.innerHTML = `<span class="k">${i + 1}</span>${labels[i] || 'View ' + (i + 1)}`;
+    b.title = `Jump to camera ${i + 1} (${labels[i] || ''})`;
+    b.addEventListener('click', () => {
+      world.goTo(cam);
+      setActiveView(i);
+      b.blur();
+    });
+    actions.insertBefore(b, autoBtn);
+    viewButtons.push(b);
+  });
+}
+function setActiveView(i) {
+  viewButtons.forEach((b, j) => b.classList.toggle('on', j === i));
+}
+function refreshButtons() {
+  const st = world.state();
+  if (autoBtn) autoBtn.classList.toggle('on', !!st.autoOrbit);
+}
+refreshButtons();
+setActiveView(0);
+
+const desktopHint = document.querySelector('.hint .desktop');
+const mobileHint = document.querySelector('.hint .mobile');
+if (desktopHint && mobileHint && (matchMedia('(pointer: coarse)').matches || innerWidth < 760)) {
+  desktopHint.style.display = 'none';
+  mobileHint.style.display = 'inline';
+}
+
+if (autoBtn) {
+  autoBtn.addEventListener('click', () => {
+    world.setAutoOrbit(!world.state().autoOrbit);
+    refreshButtons();
+    autoBtn.blur();
+  });
+}
+function toggleHud() {
+  body.classList.toggle('hide-hud');
+}
+if (hideBtn) {
+  hideBtn.addEventListener('click', () => { toggleHud(); hideBtn.blur(); });
+}
+
+/* ---------------- pointer controls ---------------- */
+const pointers = new Map();
+let drag = null;
+let pinch = null;
+let viewTouched = false;
+
+function localPoint(e) {
+  const r = canvas.getBoundingClientRect();
+  return { x: e.clientX - r.left, y: e.clientY - r.top };
+}
+function touchGesture() {
+  const pts = [...pointers.values()];
+  if (pts.length < 2) return null;
+  const a = pts[0], b = pts[1];
+  return {
+    dist: Math.hypot(a.x - b.x, a.y - b.y),
+    mx: (a.x + b.x) / 2,
+    my: (a.y + b.y) / 2,
+  };
+}
+function stopAuto() {
+  if (world.state().autoOrbit) {
+    world.setAutoOrbit(false);
+    refreshButtons();
+  }
+}
+
+canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+canvas.addEventListener('pointerdown', (e) => {
+  const p = localPoint(e);
+  pointers.set(e.pointerId, p);
+  try { canvas.setPointerCapture(e.pointerId); } catch (_) {}
+  canvas.focus({ preventScroll: true });
+  stopAuto();
+  if (!viewTouched) { setActiveView(-1); viewTouched = true; }
+  if (pointers.size === 1) {
+    const panMode = e.button === 2 || e.button === 1 || e.shiftKey;
+    drag = { mode: panMode ? 'pan' : 'orbit', x: p.x, y: p.y };
+    pinch = null;
+  } else if (pointers.size === 2) {
+    drag = null;
+    pinch = touchGesture();
+  }
+});
+canvas.addEventListener('pointermove', (e) => {
+  if (!pointers.has(e.pointerId)) return;
+  const p = localPoint(e);
+  const prev = pointers.get(e.pointerId);
+  pointers.set(e.pointerId, p);
+  if (pointers.size === 1 && drag) {
+    const dx = p.x - drag.x, dy = p.y - drag.y;
+    drag.x = p.x; drag.y = p.y;
+    if (drag.mode === 'pan') world.pan(dx, dy);
+    else world.orbit(dx, dy);
+  } else if (pointers.size === 2) {
+    const g = touchGesture();
+    if (g && pinch) {
+      if (g.dist > 1 && pinch.dist > 1) world.zoom(pinch.dist / g.dist);
+      world.pan(g.mx - pinch.mx, g.my - pinch.my);
+    }
+    pinch = g;
+  }
+});
+function endPointer(e) {
+  pointers.delete(e.pointerId);
+  try { canvas.releasePointerCapture(e.pointerId); } catch (_) {}
+  if (pointers.size === 1) {
+    const only = [...pointers.values()][0];
+    drag = { mode: 'orbit', x: only.x, y: only.y };
+    pinch = null;
+  } else if (pointers.size === 0) {
+    drag = null; pinch = null;
+  }
+}
+canvas.addEventListener('pointerup', endPointer);
+canvas.addEventListener('pointercancel', endPointer);
+canvas.addEventListener('wheel', (e) => {
+  e.preventDefault();
+  stopAuto();
+  if (!viewTouched) { setActiveView(-1); viewTouched = true; }
+  world.zoom(Math.exp(e.deltaY * 0.0013));
+}, { passive: false });
+canvas.addEventListener('dblclick', () => {
+  world.reset();
+  setActiveView(0);
+  viewTouched = false;
+});
+
+/* ---------------- keyboard ---------------- */
+window.addEventListener('keydown', (e) => {
+  if (e.metaKey || e.ctrlKey || e.altKey) return;
+  const k = e.code;
+  if (k === 'Space') {
+    e.preventDefault();
+    world.setPlaying(!world.state().live);
+  } else if (k === 'KeyH') {
+    e.preventDefault();
+    toggleHud();
+  } else if (k === 'KeyO') {
+    e.preventDefault();
+    world.setAutoOrbit(!world.state().autoOrbit);
+    refreshButtons();
+  } else if (k === 'KeyR' || k === 'Home') {
+    e.preventDefault();
+    world.reset();
+    setActiveView(0);
+    viewTouched = false;
+  } else if (k === 'ArrowLeft' || k === 'ArrowRight') {
+    e.preventDefault();
+    stopAuto();
+    setActiveView(-1); viewTouched = true;
+    world.orbit(k === 'ArrowLeft' ? -44 : 44, 0);
+  } else if (k === 'ArrowUp' || k === 'ArrowDown') {
+    e.preventDefault();
+    stopAuto();
+    setActiveView(-1); viewTouched = true;
+    world.zoom(k === 'ArrowUp' ? 0.88 : 1.14);
+  } else if (k === 'Digit1' || k === 'Digit2' || k === 'Digit3' || k === 'Digit4') {
+    const i = Number(k.slice(-1)) - 1;
+    const cams = [world.hero, ...world.shots];
+    if (cams[i]) {
+      world.goTo(cams[i]);
+      setActiveView(i);
+      viewTouched = false;
+    }
+  }
+});
+
+/* keep HUD button states in sync if the engine changes anything */
+setInterval(refreshButtons, 500);
+})();
+
+</script>
+</body>
+</html>

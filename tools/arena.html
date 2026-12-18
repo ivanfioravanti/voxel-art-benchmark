@@ -295,6 +295,17 @@
       background: rgba(245, 205, 126, 0.1);
       border-color: rgba(245, 205, 126, 0.28);
     }
+    .mode-hint-tag.worlds-tag {
+      color: #c4b5fd;
+      background: rgba(167, 139, 250, 0.12);
+      border-color: rgba(167, 139, 250, 0.34);
+    }
+    .hint-actions {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      margin-left: auto;
+    }
     .hint-toggle-btn {
       appearance: none;
       border: 1px solid var(--border);
@@ -305,7 +316,15 @@
       padding: 1px 7px;
       border-radius: 5px;
       cursor: pointer;
-      margin-left: auto;
+    }
+    .hint-toggle-btn.hidden { display: none; }
+    .hint-toggle-btn.accent {
+      color: #fde68a;
+      border-color: rgba(245, 205, 126, 0.34);
+      background: rgba(245, 205, 126, 0.08);
+    }
+    .hint-toggle-btn.accent:hover {
+      background: rgba(245, 205, 126, 0.18);
     }
     .hint-toggle-btn:hover {
       color: var(--text);
@@ -350,8 +369,8 @@
       #modeGuideBar.open { grid-template-columns: 1fr; }
     }
 
-    /* Pi & Agy provider bars (shown when Agent === pi or agy) */
-    #piBar, #agyBar {
+    /* Pi provider bar (shown when Agent === pi) */
+    #piBar {
       display: none;
       align-items: center;
       justify-content: space-between;
@@ -361,7 +380,7 @@
       border-bottom: 1px solid rgba(56, 189, 248, 0.22);
       flex-wrap: wrap;
     }
-    #piBar.open, #agyBar.open { display: flex; }
+    #piBar.open { display: flex; }
     .pi-meta {
       font-family: var(--mono);
       font-size: 11px;
@@ -490,7 +509,6 @@
       flex-wrap: wrap;
     }
     #advancedBar.open { display: flex; }
-    #customCmdInput { width: 320px; font-family: var(--mono); font-size: 11px; }
 
     /* ---------------- Adaptive 1..24 Pane Mosaic ---------------- */
     main {
@@ -512,6 +530,8 @@
     #grid.compact { gap: 6px; }
     #grid.compact .pane-head { padding: 4px 7px; gap: 4px; }
     #grid.compact .pane-title { font-size: 10.5px; }
+    #grid.compact .pane-world-select { font-size: 10px; padding: 1px 16px 1px 5px; }
+    #grid.compact .pane-seed-input { width: 46px; font-size: 9.5px; }
     #grid.compact .pane-metrics { font-size: 9.5px; gap: 5px; }
     #grid.compact .pane-stream { padding: 5px 7px; font-size: 9.5px; }
     #grid.compact .pane-foot { padding: 3px 7px; font-size: 9.5px; }
@@ -575,6 +595,97 @@
       white-space: nowrap;
       overflow: hidden;
       text-overflow: ellipsis;
+    }
+    .pane-world-select {
+      appearance: none;
+      -webkit-appearance: none;
+      background: rgba(255, 255, 255, 0.05) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'%3E%3Cpath fill='%2394a3b8' d='M1 1l4 4 4-4'/%3E%3C/svg%3E") no-repeat right 6px center;
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      border-radius: 5px;
+      color: var(--text);
+      font-family: var(--sans);
+      font-size: 11.5px;
+      font-weight: 650;
+      padding: 2px 20px 2px 7px;
+      min-width: 0;
+      max-width: 100%;
+      flex: 0 1 auto;
+      text-overflow: ellipsis;
+      cursor: pointer;
+      outline: none;
+      transition: border-color 0.15s, background-color 0.15s;
+    }
+    .pane-world-select:hover, .pane-world-select:focus {
+      border-color: rgba(56, 189, 248, 0.55);
+      background-color: rgba(56, 189, 248, 0.08);
+    }
+    .pane-world-select option {
+      background: #0d1320;
+      color: var(--text);
+    }
+    .pane-variant-pill {
+      font-family: var(--mono);
+      font-size: 9.5px;
+      font-weight: 700;
+      color: #c4b5fd;
+      background: rgba(167, 139, 250, 0.15);
+      border: 1px solid rgba(167, 139, 250, 0.35);
+      padding: 1px 5px;
+      border-radius: 4px;
+      flex-shrink: 0;
+    }
+    .pane-seed-wrap {
+      display: inline-flex;
+      align-items: center;
+      gap: 3px;
+      font-family: var(--mono);
+      font-size: 9.5px;
+      color: var(--muted);
+      background: rgba(245, 205, 126, 0.08);
+      border: 1px solid rgba(245, 205, 126, 0.28);
+      border-radius: 5px;
+      padding: 1px 4px 1px 5px;
+      flex-shrink: 0;
+    }
+    .pane-seed-input {
+      width: 54px;
+      background: transparent;
+      border: none;
+      color: #fde68a;
+      font-family: var(--mono);
+      font-size: 10px;
+      font-weight: 700;
+      font-variant-numeric: tabular-nums;
+      outline: none;
+      padding: 0;
+      -moz-appearance: textfield;
+    }
+    .pane-seed-input::-webkit-inner-spin-button,
+    .pane-seed-input::-webkit-outer-spin-button {
+      -webkit-appearance: none;
+      margin: 0;
+    }
+    .pane-seed-reroll {
+      appearance: none;
+      background: none;
+      border: none;
+      color: #fde68a;
+      cursor: pointer;
+      font-size: 11px;
+      line-height: 1;
+      padding: 0 2px;
+      opacity: 0.78;
+    }
+    .pane-seed-reroll:hover { opacity: 1; }
+    .pane-seed-pill {
+      font-family: var(--mono);
+      font-size: 9.5px;
+      color: #fde68a;
+      background: rgba(245, 205, 126, 0.09);
+      border: 1px solid rgba(245, 205, 126, 0.26);
+      padding: 1px 5px;
+      border-radius: 4px;
+      flex-shrink: 0;
     }
     .pane-metrics {
       display: flex;
@@ -791,13 +902,9 @@
         </div>
         <div class="field">
           <label for="backendSelect">Agent</label>
-          <select id="backendSelect">
+          <select id="backendSelect" title="Agent engine (more engines coming soon)">
+            <option value="pi" selected>pi (Pi CLI)</option>
             <option value="demo">demo (live simulator)</option>
-            <option value="agy">agy (Antigravity CLI)</option>
-            <option value="codex">codex (Codex CLI)</option>
-            <option value="pi">pi (Pi CLI)</option>
-            <option value="claude">claude (Claude Code)</option>
-            <option value="custom">custom command</option>
           </select>
         </div>
         <div class="field">
@@ -810,9 +917,9 @@
         </div>
         <div class="field">
           <label for="promptStyleSelect">Prompts</label>
-          <select id="promptStyleSelect" title="Standard detailed prompts vs. open-ended Creative theme prompts">
+          <select id="promptStyleSelect" title="Open-ended Creative theme prompts (default) vs. Standard detailed prompts">
+            <option value="creative" selected>creative</option>
             <option value="standard">standard</option>
-            <option value="creative">creative</option>
           </select>
         </div>
         <div class="field">
@@ -831,10 +938,19 @@
           <span id="modeHintText">Locked reference renderer; all agents start at t=0 authoring scene JS only.</span>
         </span>
         <span class="mode-hint-item">
-          <span id="promptHintBadge" class="mode-hint-tag prompt-tag">standard prompts</span>
-          <span id="promptHintText">Detailed benchmark prompts with specific props &amp; mood to test faithful execution.</span>
+          <span id="promptHintBadge" class="mode-hint-tag prompt-tag">creative prompts</span>
+          <span id="promptHintText">Theme + open artistic invitation (no prop checklists or fixed lighting) to test originality &amp; world-building.</span>
         </span>
-        <button id="modeGuideBtn" class="hint-toggle-btn" type="button" title="Compare all engine modes and prompt styles">? Guide</button>
+        <span id="worldsHintWrap" class="mode-hint-item">
+          <span id="worldsHintBadge" class="mode-hint-tag worlds-tag">worlds</span>
+          <span id="worldsHintText">Click any pane header to pick or duplicate worlds (auto-seeded).</span>
+        </span>
+        <div class="hint-actions">
+          <button id="editWorldsBtn" class="hint-toggle-btn accent hidden" type="button" title="Switch back to draft mode to pick worlds for the next run">✎ Pick Worlds</button>
+          <button id="rerollSeedsBtn" class="hint-toggle-btn accent hidden" type="button" title="Generate fresh unique seeds for duplicated worlds">↻ Reroll Seeds</button>
+          <button id="resetWorldsBtn" class="hint-toggle-btn hidden" type="button" title="Restore default worlds 01..N">↺ Reset Worlds</button>
+          <button id="modeGuideBtn" class="hint-toggle-btn" type="button" title="Compare all engine modes and prompt styles">? Guide</button>
+        </div>
       </div>
     </div>
   </header>
@@ -851,26 +967,9 @@
     <div class="guide-col prompts-col">
       <h4>Prompt Styles (orthogonal to Engine Mode)</h4>
       <ul class="guide-list">
+        <li><strong>creative (default)</strong> — Same 24 themes with prop checklists &amp; fixed lighting removed, plus an open artistic invitation. Tests originality, composition, mood &amp; world-building.</li>
         <li><strong>standard</strong> — Canonical 3-sentence prompts naming specific architectural elements, props, and mood. Tests faithful checklist execution &amp; craft.</li>
-        <li><strong>creative</strong> — Same 24 themes with prop checklists &amp; fixed lighting removed, plus an open artistic invitation. Tests originality, composition, mood &amp; world-building.</li>
       </ul>
-    </div>
-  </div>
-
-  <div id="agyBar">
-    <div id="agySourceMeta" class="pi-meta"><strong>Antigravity CLI (agy)</strong> — loading available models…</div>
-    <div class="pi-fields">
-      <div class="field">
-        <label for="agyModelSelect">Agy Model</label>
-        <select id="agyModelSelect"></select>
-      </div>
-      <div class="field">
-        <label for="agyEffortSelect">Reasoning</label>
-        <select id="agyEffortSelect">
-          <option value="">default</option>
-        </select>
-      </div>
-      <button id="agyReloadBtn" class="btn ghost" type="button">↻ Reload agy models</button>
     </div>
   </div>
 
@@ -923,7 +1022,7 @@
   <div id="advancedBar">
     <div class="field">
       <label for="worldsInput">Worlds</label>
-      <input id="worldsInput" type="text" placeholder="e.g. 7 or 1,7 (optional)" />
+      <input id="worldsInput" type="text" placeholder="e.g. 7 or 1,1,7 (duplicates ok)" />
     </div>
     <div class="field">
       <label for="hardwareInput">Hardware</label>
@@ -936,10 +1035,6 @@
     <div class="field">
       <label for="maxPassesInput">Max Passes</label>
       <input id="maxPassesInput" type="number" min="1" max="20" placeholder="—" />
-    </div>
-    <div class="field">
-      <label for="customCmdInput">Custom Cmd</label>
-      <input id="customCmdInput" type="text" placeholder="my-agent --model {model} -p {prompt}" />
     </div>
     <div class="field">
       <input id="autoFinalizeInput" type="checkbox" checked />
@@ -1005,17 +1100,16 @@
     const modeGuideBar = document.getElementById("modeGuideBar");
     const modelInput = document.getElementById("modelInput");
     const worldsInput = document.getElementById("worldsInput");
+    const worldsHintBadge = document.getElementById("worldsHintBadge");
+    const worldsHintText = document.getElementById("worldsHintText");
+    const editWorldsBtn = document.getElementById("editWorldsBtn");
+    const rerollSeedsBtn = document.getElementById("rerollSeedsBtn");
+    const resetWorldsBtn = document.getElementById("resetWorldsBtn");
     const hardwareInput = document.getElementById("hardwareInput");
     const runNameInput = document.getElementById("runNameInput");
     const maxPassesInput = document.getElementById("maxPassesInput");
-    const customCmdInput = document.getElementById("customCmdInput");
     const advToggleBtn = document.getElementById("advToggleBtn");
     const advancedBar = document.getElementById("advancedBar");
-    const agyBar = document.getElementById("agyBar");
-    const agySourceMeta = document.getElementById("agySourceMeta");
-    const agyModelSelect = document.getElementById("agyModelSelect");
-    const agyEffortSelect = document.getElementById("agyEffortSelect");
-    const agyReloadBtn = document.getElementById("agyReloadBtn");
     const piBar = document.getElementById("piBar");
     const piSourceMeta = document.getElementById("piSourceMeta");
     const piProviderSelect = document.getElementById("piProviderSelect");
@@ -1049,12 +1143,12 @@
     const modalCloseBtn = document.getElementById("modalCloseBtn");
 
     let catalogWorlds = [];
+    let draftSlots = [];  // [{ worldId, seed }]
     let maxAgents = 24;
     let modelDefaultsRegistry = [];
     let fallbackModelDefault = { id: "default", label: "Default", temperature: 0.7, top_p: 0.95, top_k: null, thinking: "", note: "General voxel-benchmark default (temp=0.7, top_p=0.95)" };
     let piSamplingManual = false;
     let piModelsData = { found: false, path: null, providers: [] };
-    let agyModelsData = { installed: false, source: "builtin", models: [], efforts: [] };
     let paneNodes = {};
     let logStore = {};
     let lastState = null;
@@ -1120,8 +1214,192 @@
       sparkArea.setAttribute("d", `${d} L ${w} ${h} L 0 ${h} Z`);
     }
 
+    function freshRandomSeed(usedSet) {
+      for (let i = 0; i < 500; i++) {
+        const s = 10000 + Math.floor(Math.random() * 90000);
+        if (!usedSet.has(s)) {
+          usedSet.add(s);
+          return s;
+        }
+      }
+      let s = 10000;
+      while (usedSet.has(s)) s += 1;
+      usedSet.add(s);
+      return s;
+    }
+
+    function ensureDraftSlots(n) {
+      if (!catalogWorlds.length) return;
+      const usedSeeds = new Set(draftSlots.map(s => s.seed).filter(v => Number.isInteger(v)));
+      if (draftSlots.length > n) {
+        draftSlots = draftSlots.slice(0, n);
+        return;
+      }
+      const usedWorlds = new Set(draftSlots.map(s => s.worldId));
+      while (draftSlots.length < n) {
+        const nextUnused = catalogWorlds.find(w => !usedWorlds.has(w.id));
+        const picked = nextUnused || catalogWorlds[draftSlots.length % catalogWorlds.length];
+        usedWorlds.add(picked.id);
+        draftSlots.push({ worldId: picked.id, seed: freshRandomSeed(usedSeeds) });
+      }
+    }
+
+    function resetDraftToDefaults(n) {
+      const usedSeeds = new Set();
+      draftSlots = [];
+      for (let i = 0; i < n; i++) {
+        const w = catalogWorlds[i % Math.max(1, catalogWorlds.length)];
+        if (!w) break;
+        draftSlots.push({ worldId: w.id, seed: freshRandomSeed(usedSeeds) });
+      }
+    }
+
+    function isDefaultDraftSelection() {
+      if (!catalogWorlds.length) return true;
+      for (let i = 0; i < draftSlots.length; i++) {
+        const expected = catalogWorlds[i];
+        if (!expected || draftSlots[i].worldId !== expected.id) return false;
+      }
+      return true;
+    }
+
+    function resolveDraftPreview() {
+      const n = Math.max(1, Math.min(maxAgents, Number(agentCountInput.value) || 16));
+      ensureDraftSlots(n);
+      const byId = new Map(catalogWorlds.map(w => [w.id, w]));
+      const counts = {};
+      draftSlots.forEach(s => { counts[s.worldId] = (counts[s.worldId] || 0) + 1; });
+
+      // Ensure strictly unique seeds across all slots
+      const seenSeeds = new Set();
+      draftSlots.forEach(s => {
+        if (!Number.isInteger(s.seed) || s.seed <= 0 || seenSeeds.has(s.seed)) {
+          s.seed = freshRandomSeed(seenSeeds);
+        } else {
+          seenSeeds.add(s.seed);
+        }
+      });
+
+      const occ = {};
+      return draftSlots.map((slot, i) => {
+        const base = byId.get(slot.worldId) || catalogWorlds[i % catalogWorlds.length];
+        const dupCount = counts[base.id] || 1;
+        occ[base.id] = (occ[base.id] || 0) + 1;
+        const variant = dupCount > 1 ? occ[base.id] : null;
+        const instId = variant ? `${base.id}-${variant}` : base.id;
+        const title = variant ? `${base.title} #${variant}` : base.title;
+        const logs = variant
+          ? [
+              `// Ready to launch ${title} (${instId})`,
+              `// Variant #${variant} of ${base.id} · seed ${slot.seed} (unique per agent)`,
+              `// Prompt, VOXEL_SEED & {seed} will receive seed ${slot.seed}`,
+            ]
+          : [`// Ready to launch ${base.title} (${base.id})`];
+        return {
+          slotIndex: i,
+          id: instId,
+          base_id: base.id,
+          index: String(i + 1).padStart(2, "0"),
+          title,
+          variant,
+          duplicateCount: dupCount,
+          seed: slot.seed,
+          status: "queued",
+          tok_s: 0,
+          output_tokens: 0,
+          logs,
+        };
+      });
+    }
+
+    function syncWorldsInputFromDraft() {
+      if (isDefaultDraftSelection()) {
+        worldsInput.value = "";
+      } else {
+        worldsInput.value = draftSlots.map(s => s.worldId).join(",");
+      }
+    }
+
+    function syncWorldsSelectionUI() {
+      const running = Boolean(lastState && lastState.running);
+      const showingPastRun = Boolean(!running && !previewingDraft && lastState && Array.isArray(lastState.agents) && lastState.agents.length);
+      const resolved = resolveDraftPreview();
+      const dupSlots = resolved.filter(d => d.duplicateCount > 1).length;
+      const isCustom = !isDefaultDraftSelection();
+
+      editWorldsBtn.classList.toggle("hidden", !showingPastRun);
+      rerollSeedsBtn.classList.toggle("hidden", running || showingPastRun || dupSlots === 0);
+      resetWorldsBtn.classList.toggle("hidden", running || showingPastRun || !isCustom);
+
+      if (running) {
+        const activeDups = (lastState.agents || []).filter(a => a.variant != null).length;
+        worldsHintBadge.textContent = activeDups ? `${activeDups} seeded variants` : "worlds locked";
+        worldsHintText.textContent = activeDups
+          ? "Running duplicated worlds with distinct per-agent seeds."
+          : "Run in progress.";
+      } else if (showingPastRun) {
+        worldsHintBadge.textContent = "run complete";
+        worldsHintText.textContent = "Click any pane for logs/3D preview, or click Pick Worlds for the next run.";
+      } else if (dupSlots > 0) {
+        worldsHintBadge.textContent = `${dupSlots} duplicates · seeded`;
+        worldsHintText.textContent = "Distinct seeds auto-assigned per copy (editable on each pane).";
+      } else if (isCustom) {
+        worldsHintBadge.textContent = "custom worlds";
+        worldsHintText.textContent = "Custom world selection active. Swap any pane or pick duplicates.";
+      } else {
+        worldsHintBadge.textContent = "worlds";
+        worldsHintText.textContent = "Click any pane title to swap or duplicate worlds (auto-seeded).";
+      }
+    }
+
+    function applyWorldsInputToDraft() {
+      const raw = worldsInput.value.trim();
+      if (!catalogWorlds.length) return;
+      if (!raw) {
+        const n = Math.max(1, Math.min(maxAgents, Number(agentCountInput.value) || 16));
+        resetDraftToDefaults(n);
+        if (!lastState || !lastState.running) {
+          previewingDraft = true;
+          buildPanes([]);
+        }
+        return;
+      }
+      const byId = new Map(catalogWorlds.map(w => [w.id, w]));
+      const byNum = new Map(catalogWorlds.map(w => [Number(w.index), w]));
+      const tokens = raw.split(",").map(s => s.trim()).filter(Boolean);
+      const parsed = [];
+      const usedSeeds = new Set();
+      for (const tok of tokens) {
+        let w = null;
+        if (/^\d+$/.test(tok) && byNum.has(Number(tok))) {
+          w = byNum.get(Number(tok));
+        } else if (byId.has(tok)) {
+          w = byId.get(tok);
+        }
+        if (w && parsed.length < maxAgents) {
+          parsed.push({ worldId: w.id, seed: freshRandomSeed(usedSeeds) });
+        }
+      }
+      if (!parsed.length) return;
+      draftSlots = parsed;
+      const n = parsed.length;
+      agentCountInput.value = String(n);
+      launchBtn.textContent = `Launch ${n} Agent${n === 1 ? "" : "s"}`;
+      document.querySelectorAll(".preset-btn").forEach(b => {
+        b.classList.toggle("active", Number(b.dataset.n) === n);
+      });
+      if (!lastState || !lastState.running) {
+        previewingDraft = true;
+        buildPanes([]);
+        kpiAgents.textContent = `0 / ${n}`;
+        kpiWall.textContent = `0s · 0/${n}`;
+      }
+    }
+
     function buildPanes(agents) {
-      const n = agents.length || Number(agentCountInput.value) || 16;
+      const isDraft = !agents.length;
+      const list = isDraft ? resolveDraftPreview() : agents;
+      const n = list.length || Number(agentCountInput.value) || 16;
       const [cols, rows] = gridDims(n);
       grid.classList.toggle("compact", cols >= 5);
       grid.style.gridTemplateColumns = `repeat(${cols}, minmax(0, 1fr))`;
@@ -1129,36 +1407,99 @@
       grid.innerHTML = "";
       paneNodes = {};
 
-      const list = agents.length ? agents : catalogWorlds.slice(0, n).map((w, i) => ({
-        id: w.id,
-        index: String(i + 1).padStart(2, "0"),
-        title: w.title,
-        status: "queued",
-        tok_s: 0,
-        output_tokens: 0,
-        logs: [`// Ready to launch ${w.title} (${w.id})`]
-      }));
-
-      list.forEach(a => {
+      list.forEach((a, slotIdx) => {
         logStore[a.id] = Array.isArray(a.logs) ? a.logs.slice() : [];
         const pane = document.createElement("section");
         pane.className = `pane ${a.status || "queued"}`;
         pane.dataset.id = a.id;
-        pane.innerHTML = `
-          <div class="pane-head">
-            <div class="pane-title-wrap">
-              <span class="pane-idx">${a.index}</span>
-              <span class="pane-title">${a.title}</span>
+
+        if (isDraft) {
+          const dup = a.duplicateCount > 1;
+          const variantHtml = dup ? `<span class="pane-variant-pill">#${a.variant}</span>` : "";
+          const seedHtml = dup
+            ? `<span class="pane-seed-wrap" title="Unique seed passed to this agent (prompt, VOXEL_SEED, {seed})"><span>seed</span><input class="pane-seed-input" type="number" min="1" max="999999999" value="${a.seed}" /><button class="pane-seed-reroll" type="button" title="Roll new unique seed">↻</button></span>`
+            : "";
+          pane.innerHTML = `
+            <div class="pane-head">
+              <div class="pane-title-wrap">
+                <span class="pane-idx">${a.index}</span>
+                <select class="pane-world-select" aria-label="World for agent ${a.index}" title="Choose any of the 24 worlds (duplicates auto-seeded)"></select>
+                ${variantHtml}
+              </div>
+              <div class="pane-metrics">
+                ${seedHtml}
+                <span class="badge queued">queued</span>
+              </div>
             </div>
-            <div class="pane-metrics">
-              <span class="pane-rate">${(a.tok_s || 0).toFixed(1)} t/s</span>
-              <span class="pane-toks">${fmtTok(a.output_tokens || 0)}</span>
-              <span class="badge ${a.status || "queued"}">${a.status || "queued"}</span>
+            <div class="pane-stream"></div>
+            <div class="pane-bar"><div class="pane-bar-fill"></div></div>
+          `;
+          const sel = pane.querySelector(".pane-world-select");
+          catalogWorlds.forEach(w => {
+            sel.add(new Option(`${w.index} · ${w.title}`, w.id));
+          });
+          sel.value = a.base_id;
+          ["click", "mousedown"].forEach(evName => {
+            sel.addEventListener(evName, ev => ev.stopPropagation());
+          });
+          sel.addEventListener("change", ev => {
+            ev.stopPropagation();
+            draftSlots[slotIdx].worldId = sel.value;
+            const otherSeeds = new Set(draftSlots.filter((_, idx) => idx !== slotIdx).map(s => s.seed));
+            if (otherSeeds.has(draftSlots[slotIdx].seed)) {
+              draftSlots[slotIdx].seed = freshRandomSeed(otherSeeds);
+            }
+            syncWorldsInputFromDraft();
+            buildPanes([]);
+          });
+
+          const seedWrap = pane.querySelector(".pane-seed-wrap");
+          if (seedWrap) {
+            ["click", "mousedown"].forEach(evName => {
+              seedWrap.addEventListener(evName, ev => ev.stopPropagation());
+            });
+            const seedInput = seedWrap.querySelector(".pane-seed-input");
+            const rerollBtn = seedWrap.querySelector(".pane-seed-reroll");
+            seedInput.addEventListener("change", ev => {
+              ev.stopPropagation();
+              const parsed = parseInt(seedInput.value, 10);
+              const otherSeeds = new Set(draftSlots.filter((_, idx) => idx !== slotIdx).map(s => s.seed));
+              if (!Number.isInteger(parsed) || parsed <= 0 || otherSeeds.has(parsed)) {
+                draftSlots[slotIdx].seed = freshRandomSeed(otherSeeds);
+              } else {
+                draftSlots[slotIdx].seed = parsed;
+              }
+              buildPanes([]);
+            });
+            rerollBtn.addEventListener("click", ev => {
+              ev.stopPropagation();
+              const used = new Set(draftSlots.map(s => s.seed));
+              draftSlots[slotIdx].seed = freshRandomSeed(used);
+              buildPanes([]);
+            });
+          }
+        } else {
+          const seedPill = a.seed != null
+            ? `<span class="pane-seed-pill" title="Seed assigned to this agent">s:${a.seed}</span>`
+            : "";
+          pane.innerHTML = `
+            <div class="pane-head">
+              <div class="pane-title-wrap">
+                <span class="pane-idx">${a.index}</span>
+                <span class="pane-title">${a.title}</span>
+              </div>
+              <div class="pane-metrics">
+                ${seedPill}
+                <span class="pane-rate">${(a.tok_s || 0).toFixed(1)} t/s</span>
+                <span class="pane-toks">${fmtTok(a.output_tokens || 0)}</span>
+                <span class="badge ${a.status || "queued"}">${a.status || "queued"}</span>
+              </div>
             </div>
-          </div>
-          <div class="pane-stream"></div>
-          <div class="pane-bar"><div class="pane-bar-fill"></div></div>
-        `;
+            <div class="pane-stream"></div>
+            <div class="pane-bar"><div class="pane-bar-fill"></div></div>
+          `;
+        }
+
         const streamEl = pane.querySelector(".pane-stream");
         logStore[a.id].forEach(ln => streamEl.appendChild(makeLogEl(ln)));
         streamEl.scrollTop = streamEl.scrollHeight;
@@ -1173,14 +1514,15 @@
           fill: pane.querySelector(".pane-bar-fill"),
         };
       });
+      syncWorldsSelectionUI();
     }
 
     function updateAgentCard(a) {
       const node = paneNodes[a.id];
       if (!node) return;
       node.pane.className = `pane ${a.status || "queued"}`;
-      node.rate.textContent = `${(a.tok_s || 0).toFixed(1)} t/s`;
-      node.toks.textContent = fmtTok(a.output_tokens || 0);
+      if (node.rate) node.rate.textContent = `${(a.tok_s || 0).toFixed(1)} t/s`;
+      if (node.toks) node.toks.textContent = fmtTok(a.output_tokens || 0);
       node.badge.className = `badge ${a.status || "queued"}`;
       node.badge.textContent = a.status || "queued";
       if (a.status === "coding") {
@@ -1192,7 +1534,8 @@
         node.fill.style.width = "0%";
       }
       if (activeModalId === a.id) {
-        modalMeta.textContent = `${a.status.toUpperCase()} · ${(a.tok_s || 0).toFixed(1)} tok/s · ${(a.output_tokens || 0).toLocaleString()} tokens · ${fmtWall(a.elapsed_s)}`;
+        const seedPart = a.seed != null ? ` · seed ${a.seed}` : "";
+        modalMeta.textContent = `${a.status.toUpperCase()}${seedPart} · ${(a.tok_s || 0).toFixed(1)} tok/s · ${(a.output_tokens || 0).toLocaleString()} tokens · ${fmtWall(a.elapsed_s)}`;
       }
     }
 
@@ -1242,6 +1585,7 @@
           state.agents.forEach(updateAgentCard);
         }
       }
+      syncWorldsSelectionUI();
     }
 
     function appendChunk(id, lines) {
@@ -1266,11 +1610,18 @@
     function openModal(id) {
       activeModalId = id;
       const agent = lastState && lastState.agents ? lastState.agents.find(a => a.id === id) : null;
-      const world = catalogWorlds.find(w => w.id === id);
-      modalTitle.textContent = `${agent ? agent.index : ""} · ${agent ? agent.title : (world ? world.title : id)}`;
-      modalMeta.textContent = agent
-        ? `${agent.status.toUpperCase()} · ${(agent.tok_s || 0).toFixed(1)} tok/s · ${(agent.output_tokens || 0).toLocaleString()} tokens`
-        : "READY";
+      const draftMatch = resolveDraftPreview().find(d => d.id === id);
+      const world = catalogWorlds.find(w => w.id === id || (draftMatch && w.id === draftMatch.base_id));
+      const item = agent || draftMatch;
+      modalTitle.textContent = `${item ? item.index : ""} · ${item ? item.title : (world ? world.title : id)}`;
+      if (agent) {
+        const seedPart = agent.seed != null ? ` · seed ${agent.seed}` : "";
+        modalMeta.textContent = `${agent.status.toUpperCase()}${seedPart} · ${(agent.tok_s || 0).toFixed(1)} tok/s · ${(agent.output_tokens || 0).toLocaleString()} tokens`;
+      } else if (draftMatch && draftMatch.duplicateCount > 1) {
+        modalMeta.textContent = `READY · VARIANT #${draftMatch.variant} · SEED ${draftMatch.seed}`;
+      } else {
+        modalMeta.textContent = "READY";
+      }
       modalStream.innerHTML = "";
       (logStore[id] || []).forEach(ln => modalStream.appendChild(makeLogEl(ln)));
       modalStream.scrollTop = modalStream.scrollHeight;
@@ -1294,6 +1645,8 @@
       document.querySelectorAll(".preset-btn").forEach(b => {
         b.classList.toggle("active", Number(b.dataset.n) === n);
       });
+      ensureDraftSlots(n);
+      syncWorldsInputFromDraft();
       if (!lastState || !lastState.running) {
         previewingDraft = true;
         buildPanes([]);
@@ -1412,67 +1765,6 @@
       renderPiModelsForProvider(piProviderSelect.value);
     }
 
-    function resolveAgySelectedSlug() {
-      const models = agyModelsData.models || [];
-      const chosen = models.find(m => m.id === agyModelSelect.value);
-      if (!chosen) return agyModelSelect.value || "";
-      const eff = agyEffortSelect.value;
-      if (eff && chosen.effort_slugs && chosen.effort_slugs[eff]) {
-        return chosen.effort_slugs[eff];
-      }
-      return chosen.default_slug || chosen.id;
-    }
-
-    function renderAgyEffortsForModel(modelId) {
-      const prevEff = agyEffortSelect.value;
-      agyEffortSelect.innerHTML = "";
-      const models = agyModelsData.models || [];
-      const chosen = models.find(m => m.id === modelId);
-      const efforts = chosen && chosen.efforts && chosen.efforts.length
-        ? chosen.efforts
-        : (chosen ? [] : (agyModelsData.efforts || ["low", "medium", "high", "xhigh"]));
-
-      if (!efforts.length) {
-        agyEffortSelect.add(new Option("default", ""));
-      } else {
-        efforts.forEach(e => {
-          agyEffortSelect.add(new Option(e, e));
-        });
-      }
-
-      if (prevEff && efforts.includes(prevEff)) {
-        agyEffortSelect.value = prevEff;
-      } else if (efforts.includes("high")) {
-        agyEffortSelect.value = "high";
-      } else if (efforts.length) {
-        agyEffortSelect.value = efforts[0];
-      } else {
-        agyEffortSelect.value = "";
-      }
-      if (backendSelect.value === "agy") {
-        modelInput.value = resolveAgySelectedSlug();
-      }
-    }
-
-    function applyAgyModelsConfig(data) {
-      agyModelsData = data || { installed: false, source: "builtin", models: [], efforts: [] };
-      const prevModel = agyModelSelect.value;
-      agyModelSelect.innerHTML = "";
-      const models = agyModelsData.models || [];
-      models.forEach(m => {
-        const effTxt = m.efforts && m.efforts.length ? ` (${m.efforts.join("/")})` : "";
-        agyModelSelect.add(new Option(`${m.name}${effTxt}`, m.id));
-      });
-      agySourceMeta.innerHTML = `<strong>Antigravity CLI (agy)</strong> · ${models.length} models · source: <span>${agyModelsData.source || "builtin"}</span>`;
-
-      if (prevModel && models.some(m => m.id === prevModel)) {
-        agyModelSelect.value = prevModel;
-      } else if (models.length) {
-        agyModelSelect.value = models[0].id;
-      }
-      renderAgyEffortsForModel(agyModelSelect.value);
-    }
-
     const MODE_DESCRIPTIONS = {
       "fixed-engine": "Locked reference renderer (src/engine.js); all agents start at t=0 authoring scene JS only.",
       "scratch": "No shared engine; each agent builds a self-contained single-file HTML renderer + scene from zero at t=0.",
@@ -1485,7 +1777,7 @@
 
     function syncModeAndPromptHints() {
       const m = modeSelect.value || "fixed-engine";
-      const p = promptStyleSelect.value || "standard";
+      const p = promptStyleSelect.value || "creative";
       modeHintBadge.textContent = m;
       modeHintText.textContent = MODE_DESCRIPTIONS[m] || "";
       promptHintBadge.textContent = `${p} prompts`;
@@ -1495,8 +1787,6 @@
     function syncBackendUI() {
       const b = backendSelect.value;
       piBar.classList.toggle("open", b === "pi");
-      agyBar.classList.toggle("open", b === "agy");
-      if (b === "custom") advancedBar.classList.add("open");
       if (b === "pi") {
         if (piModelsData.providers && piModelsData.providers.length && !piProviderSelect.value) {
           piProviderSelect.value = piModelsData.providers[0].id;
@@ -1505,15 +1795,23 @@
           applyPiModelDefaults({ force: false });
         }
       }
-      if (b === "agy" && agyModelSelect.value) {
-        renderAgyEffortsForModel(agyModelSelect.value);
-      }
     }
 
     async function launchRun() {
       const count = Math.max(1, Math.min(maxAgents, Number(agentCountInput.value) || 16));
+      const resolvedDraft = resolveDraftPreview();
+      let worldsPayload = null;
+      if (!isDefaultDraftSelection() || resolvedDraft.some(d => d.duplicateCount > 1)) {
+        worldsPayload = resolvedDraft.map(d => (
+          d.duplicateCount > 1
+            ? { world: d.base_id, seed: d.seed }
+            : { world: d.base_id }
+        ));
+      } else if (worldsInput.value.trim()) {
+        worldsPayload = worldsInput.value.trim();
+      }
       const payload = {
-        count,
+        count: worldsPayload && Array.isArray(worldsPayload) ? worldsPayload.length : count,
         backend: backendSelect.value,
         mode: modeSelect.value,
         prompt_style: promptStyleSelect.value,
@@ -1523,12 +1821,10 @@
         temperature: backendSelect.value === "pi" && piTempInput.value.trim() !== "" ? Number(piTempInput.value) : null,
         top_p: backendSelect.value === "pi" && piTopPInput.value.trim() !== "" ? Number(piTopPInput.value) : null,
         top_k: backendSelect.value === "pi" && piTopKInput.value.trim() !== "" ? Number(piTopKInput.value) : null,
-        effort: backendSelect.value === "agy" ? agyEffortSelect.value : "",
-        worlds: worldsInput.value.trim() || null,
+        worlds: worldsPayload,
         hardware: hardwareInput.value.trim(),
         run_name: runNameInput.value.trim(),
         max_passes: maxPassesInput.value ? Number(maxPassesInput.value) : null,
-        custom_cmd: customCmdInput.value.trim(),
         auto_finalize: autoFinalizeInput.checked,
       };
       const res = await fetch("/api/start", {
@@ -1635,6 +1931,34 @@
         btn.addEventListener("click", () => syncCountControls(btn.dataset.n));
       });
       agentCountInput.addEventListener("change", () => syncCountControls(agentCountInput.value));
+      worldsInput.addEventListener("change", applyWorldsInputToDraft);
+      editWorldsBtn.addEventListener("click", () => {
+        if (lastState && lastState.running) return;
+        if (lastState && Array.isArray(lastState.agents) && lastState.agents.length) {
+          const usedSeeds = new Set();
+          draftSlots = lastState.agents.map(a => ({
+            worldId: a.base_id || a.id,
+            seed: Number.isInteger(a.seed) ? a.seed : freshRandomSeed(usedSeeds),
+          }));
+        }
+        previewingDraft = true;
+        buildPanes([]);
+      });
+      rerollSeedsBtn.addEventListener("click", () => {
+        if (lastState && lastState.running) return;
+        const used = new Set();
+        draftSlots.forEach(s => { s.seed = freshRandomSeed(used); });
+        previewingDraft = true;
+        buildPanes([]);
+      });
+      resetWorldsBtn.addEventListener("click", () => {
+        if (lastState && lastState.running) return;
+        const n = Math.max(1, Math.min(maxAgents, Number(agentCountInput.value) || 16));
+        resetDraftToDefaults(n);
+        syncWorldsInputFromDraft();
+        previewingDraft = true;
+        buildPanes([]);
+      });
       advToggleBtn.addEventListener("click", () => advancedBar.classList.toggle("open"));
       modeGuideBtn.addEventListener("click", () => {
         const open = modeGuideBar.classList.toggle("open");
@@ -1674,20 +1998,10 @@
         const fresh = await (await fetch("/api/pi-models")).json();
         applyPiModelsConfig(fresh);
       });
-      agyModelSelect.addEventListener("change", () => {
-        renderAgyEffortsForModel(agyModelSelect.value);
-      });
-      agyEffortSelect.addEventListener("change", () => {
-        if (backendSelect.value === "agy") {
-          modelInput.value = resolveAgySelectedSlug();
-        }
-      });
-      agyReloadBtn.addEventListener("click", async () => {
-        const fresh = await (await fetch("/api/agy-models")).json();
-        applyAgyModelsConfig(fresh);
-      });
+      if (cfg.state && cfg.state.backend && Array.from(backendSelect.options).some(o => o.value === cfg.state.backend)) {
+        backendSelect.value = cfg.state.backend;
+      }
       applyPiModelsConfig(cfg.pi_models);
-      applyAgyModelsConfig(cfg.agy_models);
       syncBackendUI();
       launchBtn.addEventListener("click", launchRun);
       stopBtn.addEventListener("click", () => stopRun());
@@ -1718,7 +2032,19 @@
       }
       syncModeAndPromptHints();
       if (cfg.state && cfg.state.agents && cfg.state.agents.length) {
-        syncCountControls(cfg.state.agents.length);
+        const usedSeeds = new Set();
+        draftSlots = cfg.state.agents.map(a => ({
+          worldId: a.base_id || a.id,
+          seed: Number.isInteger(a.seed) ? a.seed : freshRandomSeed(usedSeeds),
+        }));
+        const n = cfg.state.agents.length;
+        agentCountInput.value = String(n);
+        launchBtn.textContent = `Launch ${n} Agent${n === 1 ? "" : "s"}`;
+        document.querySelectorAll(".preset-btn").forEach(b => {
+          b.classList.toggle("active", Number(b.dataset.n) === n);
+        });
+        syncWorldsInputFromDraft();
+        previewingDraft = false;
         buildPanes(cfg.state.agents);
         applyTick(cfg.state);
       } else {

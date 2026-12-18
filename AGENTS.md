@@ -19,8 +19,8 @@ Check `tools/run.json` (created by `tools/prepare_run.py`) for the active run co
   - `studio` — A lead agent builds a shared renderer/engine (`src/engine.js`, `src/controls.js`, `src/frame.html`), then `K` parallel agents author `src/<world>.js` and assemble single-file HTML outputs.
   - `fixed-engine` — Uses the pre-supplied reference renderer in `src/` so all `K` parallel agents start authoring immediately at `t = 0` (isolates spatial art quality and pure parallel hardware throughput).
 - **`prompt_style`**:
-  - `standard` (default) — Uses the canonical detailed benchmark prompts (`prompt` in `worlds.json`).
-  - `creative` — Uses open-ended theme + invitation prompts (`prompt_creative` in `worlds.json`) that omit prop checklists and fixed lighting/mood instructions to evaluate creativity, originality, and world-building. Orthogonal to `mode`.
+  - `creative` (**default**) — Uses open-ended theme + invitation prompts (`prompt_creative` in `worlds.json`) that omit prop checklists and fixed lighting/mood instructions to evaluate creativity, originality, and world-building. Orthogonal to `mode`.
+  - `standard` — Uses the canonical detailed benchmark prompts (`prompt` in `worlds.json`) for checklist-faithful execution or legacy comparisons.
 - **`budget`** (optional): Optional `max_passes`, `max_minutes`, or `max_output_tokens_per_world` constraints for standardized comparisons.
 
 ---
@@ -65,7 +65,7 @@ When `parallel_agents > 1` (default **16**), the primary agent **MUST act as a c
 
 For every active world `<folder>` in the run:
 
-1. **Read `<folder>/prompt.md`** carefully. Do not modify `prompt.md`.
+1. **Read the active prompt for `<folder>`** — by default this benchmark uses **Creative mode** (`prompt_creative` in `worlds.json`, which is also written to `<folder>/prompt.md` by default; use `prompt` only when `tools/run.json` explicitly sets `"prompt_style": "standard"`). Do not modify `prompt.md`.
 2. **Create `<folder>/index.html`** as a **single, completely self-contained HTML file** that anyone can paste into one `.html` file and open directly.
 3. **Maximum creative freedom** (unless `mode` is `fixed-engine`, which uses the bundled `src/engine.js`):
    - In `scratch` or `studio` mode you may use any web rendering library (e.g., Three.js, custom WebGL 2, WebGPU, Canvas) and any artistic style, palette, lighting, animation, or interactivity you choose.
@@ -122,7 +122,7 @@ Produce a short, cinematic, X-ready showcase video for **each** configured scene
   - Frame rate: `30 fps`
   - Target quality: `-crf 20`
 - **Optional Combined Sizzle Reel**:
-  - `highlight-reel.mp4` at the repository root (`16:9`, H.264 `yuv420p`): fast 2–3.5 second hero cuts from every world in the run with title/outro cards.
+  - `highlight-reel.mp4` at the repository root (`16:9`, H.264 `yuv420p`): fast 3–3.5 second hero cuts from every world in the run with title/outro cards.
 
 ---
 

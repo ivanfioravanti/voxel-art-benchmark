@@ -356,6 +356,12 @@ def compile_stats(root=ROOT):
             "accent": meta.get("accent", "#f2c777"),
             "shot_labels": meta.get("shotLabels", []),
         }
+        if w.get("base_id") and w["base_id"] != name:
+            scene_entry["base_id"] = w["base_id"]
+        if w.get("variant") is not None:
+            scene_entry["variant"] = w["variant"]
+        if w.get("seed") is not None:
+            scene_entry["seed"] = w["seed"]
         scenes.append(scene_entry)
 
     total_wall = max(0.0, (last_finish - benchmark_start).total_seconds()) if benchmark_start else 0.0

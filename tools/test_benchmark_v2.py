@@ -203,6 +203,7 @@ class BlindJudgeTests(unittest.TestCase):
                     (rdir / wid / "index.html").write_text("<canvas></canvas>")
 
             manifest = judge.create_manifest(run_a, run_b, seed=7)
+            self.assertEqual(manifest["prompt_style"], "creative")
             self.assertEqual(len(manifest["pairs"]), 3)
             # Construct a ballot where run-a always wins regardless of flip
             votes = []
@@ -214,8 +215,8 @@ class BlindJudgeTests(unittest.TestCase):
                         "pair_id": p["pair_id"],
                         "winner": a_side,
                         "scores": {
-                            a_side: {"prompt_fidelity": 5, "composition": 4},
-                            b_side: {"prompt_fidelity": 3, "composition": 3},
+                            a_side: {"originality": 5, "composition": 4},
+                            b_side: {"originality": 3, "composition": 3},
                         },
                     }
                 )
@@ -223,7 +224,7 @@ class BlindJudgeTests(unittest.TestCase):
             self.assertEqual(summary["total_votes"], 3)
             self.assertEqual(summary["runs"]["run-a"]["wins"], 3)
             self.assertEqual(summary["runs"]["run-a"]["win_rate"], 1.0)
-            self.assertEqual(summary["runs"]["run-a"]["rubric_mean"]["prompt_fidelity"], 5.0)
+            self.assertEqual(summary["runs"]["run-a"]["rubric_mean"]["originality"], 5.0)
             self.assertEqual(summary["runs"]["run-b"]["wins"], 0)
 
 
@@ -243,14 +244,13 @@ class ArenaMissionControlTests(unittest.TestCase):
         self.assertIsNone(usage2)
         self.assertGreater(est2, 0)
 
-        # Command builder for all supported backends
+        # Command builder supports pi (and rejects unsupported backends cleanly)
         world = {"id": "medieval-castle", "title": "Medieval Castle"}
-        for backend in ("agy", "codex", "pi", "claude"):
-            cmd = arena.build_command(backend, "do work", world, "/tmp/run", model="m1")
-            self.assertEqual(cmd[0], backend)
-            self.assertIn("do work", cmd)
-        custom = arena.build_command("custom", "hi", world, "/tmp/r", model="m1", custom_cmd="runner --w {world} --m {model} {prompt}")
-        self.assertEqual(custom, ["runner", "--w", "medieval-castle", "--m", "m1", "hi"])
+        cmd = arena.build_command("pi", "do work", world, "/tmp/run", model="m1")
+        self.assertEqual(cmd, ["pi", "--mode", "json", "--model", "m1", "do work"])
+        for unsupported in ("agy", "codex", "claude", "custom"):
+            with self.assertRaises(ValueError):
+                arena.build_command(unsupported, "do work", world, "/tmp/run", model="m1")
 
         # Pi with dedicated --provider, --model, and --thinking
         pi_cmd = arena.build_command("pi", "build castle", world, "/tmp/r", model="deepseek-v4.1-flash-1214", provider="dgx-spark", thinking="high")
@@ -259,28 +259,10 @@ class ArenaMissionControlTests(unittest.TestCase):
             ["pi", "--mode", "json", "--provider", "dgx-spark", "--model", "deepseek-v4.1-flash-1214", "--thinking", "high", "build castle"],
         )
 
-        # Agy with --model and --effort (and no duplicate --effort if model slug or name already encodes it)
-        agy_cmd = arena.build_command("agy", "build castle", world, "/tmp/r", model="Gemini 4 Neon", effort="xhigh")
-        self.assertEqual(
-            agy_cmd,
-            ["agy", "-p", "build castle", "--output-format", "stream-json", "--model", "Gemini 4 Neon", "--effort", "xhigh"],
-        )
-        agy_cmd2 = arena.build_command("agy", "build castle", world, "/tmp/r", model="gemini-4-neon-low", effort="low")
-        self.assertEqual(
-            agy_cmd2,
-            ["agy", "-p", "build castle", "--output-format", "stream-json", "--model", "gemini-4-neon-low"],
-        )
-
-        # Parsing tab-separated `agy models` output cleanly extracts slugs + per-effort mapping
-        parsed_entries = arena._parse_agy_models_output(
-            "gemini-4-neon-low\tGemini 4 Neon (Low)\ngemini-4-neon-high\tGemini 4 Neon (High)\norchestrator-neon\tOrchestrator (Neon)\n"
-        )
-        grouped = arena._group_agy_models(parsed_entries)
-        by_id = {m["id"]: m for m in grouped}
-        self.assertEqual(by_id["Gemini 4 Neon"]["effort_slugs"]["low"], "gemini-4-neon-low")
-        self.assertEqual(by_id["Gemini 4 Neon"]["effort_slugs"]["high"], "gemini-4-neon-high")
-        self.assertEqual(by_id["Orchestrator (Neon)"]["default_slug"], "orchestrator-neon")
-        self.assertEqual(by_id["Orchestrator (Neon)"]["efforts"], [])
+        # detect_backends exposes only pi + demo in v1
+        backends = arena.detect_backends()
+        self.assertEqual(set(backends.keys()), {"pi", "demo"})
+        self.assertTrue(backends["demo"])
 
     def test_load_pi_models_json_redacts_secrets(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -639,16 +621,17 @@ class CreativePromptStyleTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             catalog.world_prompt(cat["worlds"][0], "bogus")
 
-    def test_prepare_creative_overrides_existing_standard_prompt_md(self):
+    def test_prepare_creative_default_and_standard_override(self):
+        self.assertEqual(catalog.DEFAULT_PROMPT_STYLE, "creative")
         cat_by_id = {w["id"]: w for w in catalog.load_catalog()["worlds"]}
         with tempfile.TemporaryDirectory() as tmp:
+            # Default prepare() uses creative prompt style
             dest = prepare_run.prepare(
-                "creative-run",
+                "creative-default-run",
                 "CreativeModel",
                 worlds_count=24,
                 parallel=16,
                 mode="fixed-engine",
-                prompt_style="creative",
                 dest_root=tmp,
             )
             cfg = json.loads((dest / "tools" / "run.json").read_text(encoding="utf-8"))
@@ -657,11 +640,27 @@ class CreativePromptStyleTests(unittest.TestCase):
             start_md = (dest / "START.md").read_text(encoding="utf-8")
             self.assertIn("`creative`", start_md)
 
-            # Tier 1 world (has standard prompt.md in ROOT) AND Tier 3 world must both get creative prompt
             for wid in ("medieval-castle", "alpine-village", "venetian-canal", "bioluminescent-cavern"):
                 txt = (dest / wid / "prompt.md").read_text(encoding="utf-8")
                 self.assertIn(cat_by_id[wid]["prompt_creative"], txt)
                 self.assertNotIn(cat_by_id[wid]["prompt"], txt)
+
+            # Explicit prompt_style="standard" writes canonical standard prompts (not root creative prompt.md)
+            std_dest = prepare_run.prepare(
+                "standard-override-run",
+                "StandardModel",
+                worlds_count=4,
+                parallel=4,
+                mode="scratch",
+                prompt_style="standard",
+                dest_root=tmp,
+            )
+            std_cfg = json.loads((std_dest / "tools" / "run.json").read_text(encoding="utf-8"))
+            self.assertEqual(std_cfg["prompt_style"], "standard")
+            for wid in ("medieval-castle", "mediterranean-harbor"):
+                txt = (std_dest / wid / "prompt.md").read_text(encoding="utf-8")
+                self.assertIn(cat_by_id[wid]["prompt"], txt)
+                self.assertNotIn(cat_by_id[wid]["prompt_creative"], txt)
 
             with self.assertRaises(ValueError):
                 prepare_run.prepare("bad-style", "M", prompt_style="invalid", dest_root=tmp)

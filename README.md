@@ -16,11 +16,29 @@ https://github.com/user-attachments/assets/85538b2f-770f-4cf8-b5a3-097f439f63bf
 
 ---
 
+## Example 24-World Run — DeepSeek v4.1 Flash (1214)
+
+All 24 standalone interactive 3D worlds from a full **24-parallel-agent** run (`fixed-engine` + `creative` prompts) are included in [`examples/deepseek-v4.1-flash-24w/`](./examples/deepseek-v4.1-flash-24w/) and pre-loaded in the interactive gallery (`python3 -m http.server 8000` → open `index.html`).
+
+[![24-World Voxel Art Benchmark Contact Sheet — DeepSeek v4.1 Flash (1214)](./examples/deepseek-v4.1-flash-24w/contact-sheet.webp)](./examples/deepseek-v4.1-flash-24w/contact-sheet.webp)
+
+| Metric | Result |
+|---|---|
+| **Model & Config** | `DeepSeek v4.1 Flash (1214)` · 24 worlds · 24 parallel agents · `fixed-engine` · `creative` prompts |
+| **Sampling** | `temp=1.0`, `top_p=0.95`, `thinking=high` |
+| **Rendered Voxels** | **566,493** across 24 worlds (**0 browser errors**) |
+| **Output Tokens** | **3,754,666** across 1,287 model calls |
+| **Throughput** | **352.9 tok/s** effective parallel (**455.5 tok/s** steady-state peak · **19.6 tok/s** per agent · **99.3%** KV-cache hit) |
+| **Wall Clock** | **2h 57m** end-to-end |
+| **Playable Gallery** | [`examples/deepseek-v4.1-flash-24w/`](./examples/deepseek-v4.1-flash-24w/) ([`benchmark-stats.json`](./examples/deepseek-v4.1-flash-24w/benchmark-stats.json)) |
+
+---
+
 ## Why This Benchmark?
 
-- **Maximum creative freedom:** Every world has a short 3-sentence `prompt.md`, with an optional `--prompt-style creative` mode (`prompt_creative` across all 24 worlds) that strips itemized prop lists down to theme + open artistic invitation to test originality and world-building.
+- **Maximum creative freedom (Creative mode by default):** Every world uses open-ended **Creative** prompts (`prompt_creative` across all 24 worlds) by default — stripping itemized prop lists and fixed lighting down to theme + open artistic invitation to test originality and world-building. Pass `--prompt-style standard` for the classic detailed 3-sentence prompts.
 - **16 default spatial challenges (24 in catalog):** Tests architecture, coastal terrain, suspended 3D geometry, ships/caves, overgrown ruins, organic trees, neon rain/reflections, dusk viaducts, curved canal bridges, glasshouse interiors, underwater reefs, sandstone strata, hot-spring steam, articulated carnival machinery, subterranean magma caves, and arctic auroras.
-- **Configurable parallelism & benchmark modes:** Prepare runs with `--worlds N --parallel K --mode scratch|studio|fixed-engine --prompt-style standard|creative` to benchmark either end-to-end autonomous coding, pure multi-agent local/cloud inference scaling, or open-ended creative world-building.
+- **Configurable parallelism & benchmark modes:** Prepare runs with `--worlds N --parallel K --mode scratch|studio|fixed-engine --prompt-style creative|standard` to benchmark open-ended creative world-building, end-to-end autonomous coding, or pure multi-agent local/cloud inference scaling.
 - **Automated verification & blind comparison:** `tools/verify.py` validates zero console errors, animation, interactive controls, all camera shots, load time, and real-time FPS; `index.html` supports switching across archived `runs/` and split-screen / blind A-B comparison; `tools/judge.py` runs randomized pairwise evaluations.
 
 ---
@@ -29,7 +47,7 @@ https://github.com/user-attachments/assets/85538b2f-770f-4cf8-b5a3-097f439f63bf
 
 1. Prepare a fresh benchmark run (default: **16 worlds, 16 parallel agents**):
    ```sh
-   # Default 16 worlds, 16 parallel agents (scratch mode)
+   # Default 16 worlds, 16 parallel agents (scratch mode, creative prompts)
    python3 tools/prepare_run.py my-model-16w --model "My Model"
 
    # Classic 8-world comparison run
@@ -39,8 +57,8 @@ https://github.com/user-attachments/assets/85538b2f-770f-4cf8-b5a3-097f439f63bf
    python3 tools/prepare_run.py my-rig-16p --model "DeepSeek v4.1 Flash" --hardware "4x DGX Spark" \
      --worlds 16 --parallel 16 --mode fixed-engine --max-passes 4
 
-   # Creative mode (same themes, open-ended prompts with no prop checklist)
-   python3 tools/prepare_run.py my-model-creative --model "My Model" --prompt-style creative
+   # Classic standard prompts (detailed 3-sentence prop checklists)
+   python3 tools/prepare_run.py my-model-standard --model "My Model" --prompt-style standard
 
    # Custom concurrency or world subset
    python3 tools/prepare_run.py custom-01 --model "My Model" --worlds 12 --parallel 6 --mode studio
@@ -108,6 +126,8 @@ https://github.com/user-attachments/assets/85538b2f-770f-4cf8-b5a3-097f439f63bf
 ├── benchmark-stats.json        # Generated: model, mode, concurrency, throughput, tokens & timings
 ├── contact-sheet.png           # Generated: high-res N-world overview grid
 ├── highlight-reel.mp4          # Generated (optional): combined montage for X
+├── examples/                   # Committed playable example runs pre-loaded in index.html
+│   └── deepseek-v4.1-flash-24w/
 ├── tools/
 │   ├── catalog.py              # World catalog, run config & dynamic grid helpers
 │   ├── prepare_run.py          # Scaffold clean runs (--worlds N --parallel K --mode ...)

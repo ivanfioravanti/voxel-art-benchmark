@@ -1,0 +1,3561 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Obsidian Volcanic Citadel — Voxel World</title>
+<link rel="icon" href="data:,">
+<style>
+  :root { color-scheme: dark; --ink:#070a11; --gold:#f2c777; }
+  * { box-sizing: border-box; }
+  html, body { width:100%; height:100%; margin:0; overflow:hidden; background:var(--ink); }
+  body { font-family:"Avenir Next","Helvetica Neue",Helvetica,Arial,sans-serif; color:#fff; -webkit-font-smoothing:antialiased; }
+  #stage { display:block; width:100vw; height:100vh; touch-action:none; cursor:grab; outline:none; background:#070a11; }
+  #stage:active { cursor:grabbing; }
+  #hud { position:fixed; inset:0; z-index:3; pointer-events:none; padding:clamp(18px,3vw,42px); display:flex; flex-direction:column; justify-content:space-between; transition:opacity .4s ease; }
+  body.hide-hud #hud, body.capture #hud { opacity:0; pointer-events:none; }
+  body.hide-hud #hud * , body.capture #hud * { pointer-events:none !important; }
+  .top { display:flex; align-items:flex-start; justify-content:space-between; gap:20px; }
+  .eyebrow { font-size:clamp(9px,.82vw,12px); font-weight:600; letter-spacing:.24em; text-transform:uppercase; color:rgba(255,255,255,.66); text-shadow:0 1px 14px rgba(0,0,0,.75); }
+  .eyebrow b { color:var(--gold); font-weight:700; }
+  .hud-title { margin-top:9px; font-size:clamp(28px,3.35vw,52px); line-height:.96; font-weight:700; letter-spacing:-.035em; max-width:15em; text-shadow:0 3px 28px rgba(0,0,0,.6); }
+  .hud-sub { margin-top:10px; font-size:clamp(11px,1.02vw,15px); line-height:1.45; max-width:34em; color:rgba(255,255,255,.82); text-shadow:0 1px 14px rgba(0,0,0,.85); }
+  .actions { display:flex; flex-wrap:wrap; justify-content:flex-end; gap:7px; pointer-events:auto; max-width:56vw; }
+  .pill { appearance:none; border:1px solid rgba(255,255,255,.2); border-radius:999px; background:rgba(7,11,20,.42); backdrop-filter:blur(12px); -webkit-backdrop-filter:blur(12px); color:rgba(255,255,255,.86); font:600 11px/1 "Avenir Next","Helvetica Neue",sans-serif; letter-spacing:.045em; padding:8px 12px; cursor:pointer; transition:background .18s,border-color .18s,color .18s; white-space:nowrap; }
+  .pill:hover { background:rgba(18,26,42,.7); border-color:rgba(255,255,255,.42); color:#fff; }
+  .pill.on { border-color:rgba(242,199,119,.7); color:#ffe4b0; background:rgba(54,38,16,.5); }
+  .pill .k { opacity:.55; margin-right:5px; font-weight:700; }
+  .bottom { display:flex; align-items:flex-end; justify-content:space-between; gap:18px; }
+  .hint { font-size:clamp(10px,.86vw,12.5px); line-height:1.55; color:rgba(255,255,255,.78); text-shadow:0 1px 14px rgba(0,0,0,.9); }
+  .hint b { color:#ffe0a8; font-weight:600; }
+  .hint .sep { opacity:.35; padding:0 5px; }
+  .chips { display:flex; flex-direction:column; align-items:flex-end; gap:7px; }
+  .chip { border:1px solid rgba(255,255,255,.18); border-radius:999px; padding:7px 11px; background:rgba(7,11,20,.38); backdrop-filter:blur(12px); -webkit-backdrop-filter:blur(12px); font-size:clamp(9px,.8vw,11.5px); letter-spacing:.11em; text-transform:uppercase; color:rgba(255,255,255,.8); white-space:nowrap; }
+  .chip b { color:#fff; font-weight:700; letter-spacing:.04em; }
+  #loading { position:fixed; inset:0; z-index:6; background:radial-gradient(circle at 50% 46%, #131b2b 0%, #070a11 70%); display:flex; flex-direction:column; align-items:center; justify-content:center; gap:14px; transition:opacity .5s ease; pointer-events:none; }
+  #loading.done { opacity:0; }
+  .load-mark { width:34px; height:34px; border:2px solid rgba(255,255,255,.16); border-top-color:var(--gold); border-radius:50%; animation:spin 1s linear infinite; }
+  .load-text { font-size:11px; letter-spacing:.26em; text-transform:uppercase; color:rgba(255,255,255,.62); }
+  @keyframes spin { to { transform:rotate(360deg); } }
+  #nogl, #fatal { display:none; position:fixed; inset:0; z-index:10; align-items:center; justify-content:center; padding:32px; text-align:center; background:#0b1020; }
+  #nogl h1, #fatal h1 { font-size:22px; margin:0 0 8px; }
+  #nogl p, #fatal p { color:#aab6cc; font-size:13px; line-height:1.6; margin:0; }
+  #fatal pre { margin-top:14px; max-width:80vw; overflow:auto; text-align:left; font:11px/1.5 Menlo,monospace; color:#ffb4a8; background:rgba(255,255,255,.05); padding:12px 14px; border-radius:10px; }
+  body.no-webgl #nogl { display:flex; }
+  body.fatal #fatal { display:flex; }
+  @media (max-width:760px) {
+    .actions { max-width:62vw; }
+    .hint .desktop { display:none; }
+    .hud-sub { display:none; }
+    .chips .chip.secondary { display:none; }
+  }
+</style>
+</head>
+<body>
+<canvas id="stage" tabindex="0" role="img" aria-label="Obsidian Volcanic Citadel. Drag to orbit, right-drag or shift-drag to pan, scroll or pinch to zoom. Space pauses, Home resets, O toggles auto-orbit, H hides the overlay."></canvas>
+<div id="hud">
+  <div class="top">
+    <div>
+      <div class="eyebrow">8-World Voxel Art Benchmark <span style="opacity:.45">/</span> <b>22 / 08</b></div>
+      <div class="hud-title">Obsidian Volcanic Citadel</div>
+      <div class="hud-sub" id="hudSub"></div>
+    </div>
+    <div class="actions" id="actions">
+      <button class="pill" id="btnAuto" type="button" title="Toggle gentle auto-orbit (O)"><span class="k">O</span>Auto-orbit</button>
+      <button class="pill" id="btnHide" type="button" title="Hide all interface overlays (H)"><span class="k">H</span>Hide UI</button>
+    </div>
+  </div>
+  <div class="bottom">
+    <div class="hint">
+      <span class="desktop"><b>Drag</b> orbit<span class="sep">·</span><b>Scroll</b> zoom<span class="sep">·</span><b>Right-drag</b> pan<span class="sep">·</span><b>Space</b> pause<span class="sep">·</span><b>O</b> auto-orbit<span class="sep">·</span><b>H</b> hide UI</span>
+      <span style="display:none" class="mobile"><b>Drag</b> orbit · <b>Pinch</b> zoom · <b>Two-finger drag</b> pan</span>
+    </div>
+    <div class="chips">
+      <div class="chip"><b id="chipVox">0</b> voxels <span style="opacity:.4">·</span> WebGL 2</div>
+      <div class="chip secondary">single-file standalone</div>
+    </div>
+  </div>
+</div>
+<div id="loading"><div class="load-mark"></div><div class="load-text">Assembling voxel world</div></div>
+<div id="nogl"><div><h1>WebGL 2 is needed to view this world</h1><p>Try a current desktop or mobile browser with hardware acceleration enabled.</p></div></div>
+<div id="fatal"><div><h1>This world hit a rendering error</h1><p id="fatalMsg">Please reload the page.</p><pre id="fatalDetail"></pre></div></div>
+<script>
+'use strict';
+/* ============================================================================
+   Voxel Forge — compact WebGL2 voxel scene engine
+   Instanced cuboids · sun + PCF shadows · HDR bloom · planar water reflections
+   · procedural sky · FXAA · voxel text · dynamic groups & particles
+   ========================================================================== */
+(() => {
+'use strict';
+
+const PI = Math.PI, TAU = PI * 2, RAD = PI / 180;
+const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+const lerp = (a, b, t) => a + (b - a) * t;
+
+/* ------------------------------------------------------------------ RNG */
+let _seed = 0x51f15e;
+function seedRng(n) { _seed = (n >>> 0) || 1; }
+function rand() {
+  _seed = (_seed + 0x6D2B79F5) >>> 0;
+  let t = _seed;
+  t = Math.imul(t ^ (t >>> 15), t | 1);
+  t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+  return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+}
+const rrange = (a, b) => {
+  if (a === undefined) { a = 0; b = 1; }
+  else if (b === undefined) { b = a; a = 0; }
+  return a + (b - a) * rand();
+};
+const pick = (arr) => arr[Math.floor(rand() * arr.length)];
+const chance = (p) => rand() < p;
+
+/* --------------------------------------------------------------- COLOURS */
+function srgbToLinear(c) { return c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4); }
+const _hexCache = new Map();
+function hexToLinear(hex) {
+  let h = hex.trim();
+  if (h[0] === '#') h = h.slice(1);
+  if (h.length === 3) h = h[0] + h[0] + h[1] + h[1] + h[2] + h[2];
+  if (!/^[0-9a-fA-F]{6}$/.test(h)) throw new Error('Invalid colour: ' + JSON.stringify(hex));
+  let v = _hexCache.get(h);
+  if (!v) {
+    v = [srgbToLinear(parseInt(h.slice(0, 2), 16) / 255),
+         srgbToLinear(parseInt(h.slice(2, 4), 16) / 255),
+         srgbToLinear(parseInt(h.slice(4, 6), 16) / 255)];
+    _hexCache.set(h, v);
+  }
+  return v;
+}
+function parseColor(value) {
+  if (Array.isArray(value)) {
+    if (value.length === 3 && typeof value[0] === 'number') {
+      return [value[0], value[1], value[2]];
+    }
+    return parseColor(value[Math.floor(rand() * value.length)]);
+  }
+  if (typeof value !== 'string') throw new Error('Colour must be a hex string or array');
+  let s = value.trim();
+  if (!s) throw new Error('Empty colour');
+  if (/\s/.test(s)) {
+    const parts = s.split(/\s+/);
+    return hexToLinear(parts[Math.floor(rand() * parts.length)]);
+  }
+  return hexToLinear(s);
+}
+
+/* ------------------------------------------------------------ QUATERNIONS */
+/* Euler degrees, order: rotate X (pitch), then Y (yaw), then Z (roll). */
+function qFromEuler(deg) {
+  const rx = (deg[0] || 0) * RAD * 0.5, ry = (deg[1] || 0) * RAD * 0.5, rz = (deg[2] || 0) * RAD * 0.5;
+  const cx = Math.cos(rx), sx = Math.sin(rx), cy = Math.cos(ry), sy = Math.sin(ry), cz = Math.cos(rz), sz = Math.sin(rz);
+  return [
+    sx * cy * cz - cx * sy * sz,
+    cx * sy * cz + sx * cy * sz,
+    cx * cy * sz - sx * sy * cz,
+    cx * cy * cz + sx * sy * sz,
+  ];
+}
+function qMul(a, b) {
+  return [
+    a[3] * b[0] + a[0] * b[3] + a[1] * b[2] - a[2] * b[1],
+    a[3] * b[1] - a[0] * b[2] + a[1] * b[3] + a[2] * b[0],
+    a[3] * b[2] + a[0] * b[1] - a[1] * b[0] + a[2] * b[3],
+    a[3] * b[3] - a[0] * b[0] - a[1] * b[1] - a[2] * b[2],
+  ];
+}
+function qNorm(q) {
+  const l = Math.hypot(q[0], q[1], q[2], q[3]) || 1;
+  return [q[0] / l, q[1] / l, q[2] / l, q[3] / l];
+}
+function qRot(q, v) {
+  const x = q[0], y = q[1], z = q[2], w = q[3];
+  const ix = w * v[0] + y * v[2] - z * v[1];
+  const iy = w * v[1] + z * v[0] - x * v[2];
+  const iz = w * v[2] + x * v[1] - y * v[0];
+  const iw = -x * v[0] - y * v[1] - z * v[2];
+  return [
+    ix * w + iw * -x + iy * -z - iz * -y,
+    iy * w + iw * -y + iz * -x - ix * -z,
+    iz * w + iw * -z + ix * -y - iy * -x,
+  ];
+}
+const QI = [0, 0, 0, 1];
+function qFromUnitVectors(a, b) {
+  const d = a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+  if (d > 0.999999) return QI;
+  if (d < -0.999999) {
+    let axis = Math.abs(a[0]) < 0.9 ? [1, 0, 0] : [0, 1, 0];
+    const cx = a[1] * axis[2] - a[2] * axis[1];
+    const cy = a[2] * axis[0] - a[0] * axis[2];
+    const cz = a[0] * axis[1] - a[1] * axis[0];
+    const l = Math.hypot(cx, cy, cz) || 1;
+    return [cx / l, cy / l, cz / l, 0];
+  }
+  const cx = a[1] * b[2] - a[2] * b[1];
+  const cy = a[2] * b[0] - a[0] * b[2];
+  const cz = a[0] * b[1] - a[1] * b[0];
+  return qNorm([cx, cy, cz, 1 + d]);
+}
+
+/* ----------------------------------------------------------------- MAT4 */
+function m4Mul(a, b) {
+  const o = new Float32Array(16);
+  for (let c = 0; c < 4; c++) {
+    for (let r = 0; r < 4; r++) {
+      o[c * 4 + r] = a[r] * b[c * 4] + a[4 + r] * b[c * 4 + 1] + a[8 + r] * b[c * 4 + 2] + a[12 + r] * b[c * 4 + 3];
+    }
+  }
+  return o;
+}
+function m4Perspective(fovy, aspect, near, far) {
+  const f = 1 / Math.tan(fovy * 0.5), o = new Float32Array(16);
+  o[0] = f / aspect; o[5] = f; o[10] = (far + near) / (near - far); o[11] = -1; o[14] = (2 * far * near) / (near - far);
+  return o;
+}
+function m4LookAt(eye, target, up) {
+  let zx = eye[0] - target[0], zy = eye[1] - target[1], zz = eye[2] - target[2];
+  let l = Math.hypot(zx, zy, zz) || 1; zx /= l; zy /= l; zz /= l;
+  let xx = up[1] * zz - up[2] * zy, xy = up[2] * zx - up[0] * zz, xz = up[0] * zy - up[1] * zx;
+  l = Math.hypot(xx, xy, xz) || 1; xx /= l; xy /= l; xz /= l;
+  const yx = zy * xz - zz * xy, yy = zz * xx - zx * xz, yz = zx * xy - zy * xx;
+  return new Float32Array([
+    xx, yx, zx, 0,
+    xy, yy, zy, 0,
+    xz, yz, zz, 0,
+    -(xx * eye[0] + xy * eye[1] + xz * eye[2]),
+    -(yx * eye[0] + yy * eye[1] + yz * eye[2]),
+    -(zx * eye[0] + zy * eye[1] + zz * eye[2]),
+    1,
+  ]);
+}
+function m4Ortho(l, r, b, t, n, f) {
+  const o = new Float32Array(16);
+  o[0] = 2 / (r - l); o[5] = 2 / (t - b); o[10] = -2 / (f - n);
+  o[12] = -(r + l) / (r - l); o[13] = -(t + b) / (t - b); o[14] = -(f + n) / (f - n); o[15] = 1;
+  return o;
+}
+
+/* --------------------------------------------------------------- 5x7 FONT */
+const FONT = {
+  A: ['01110', '10001', '10001', '11111', '10001', '10001', '10001'],
+  B: ['11110', '10001', '10001', '11110', '10001', '10001', '11110'],
+  C: ['01110', '10001', '10000', '10000', '10000', '10001', '01110'],
+  D: ['11110', '10001', '10001', '10001', '10001', '10001', '11110'],
+  E: ['11111', '10000', '10000', '11110', '10000', '10000', '11111'],
+  F: ['11111', '10000', '10000', '11110', '10000', '10000', '10000'],
+  G: ['01110', '10001', '10000', '10111', '10001', '10001', '01111'],
+  H: ['10001', '10001', '10001', '11111', '10001', '10001', '10001'],
+  I: ['11111', '00100', '00100', '00100', '00100', '00100', '11111'],
+  J: ['00111', '00010', '00010', '00010', '00010', '10010', '01100'],
+  K: ['10001', '10010', '10100', '11000', '10100', '10010', '10001'],
+  L: ['10000', '10000', '10000', '10000', '10000', '10000', '11111'],
+  M: ['10001', '11011', '10101', '10101', '10001', '10001', '10001'],
+  N: ['10001', '11001', '10101', '10011', '10001', '10001', '10001'],
+  O: ['01110', '10001', '10001', '10001', '10001', '10001', '01110'],
+  P: ['11110', '10001', '10001', '11110', '10000', '10000', '10000'],
+  Q: ['01110', '10001', '10001', '10001', '10101', '10010', '01101'],
+  R: ['11110', '10001', '10001', '11110', '10100', '10010', '10001'],
+  S: ['01111', '10000', '10000', '01110', '00001', '00001', '11110'],
+  T: ['11111', '00100', '00100', '00100', '00100', '00100', '00100'],
+  U: ['10001', '10001', '10001', '10001', '10001', '10001', '01110'],
+  V: ['10001', '10001', '10001', '10001', '10001', '01010', '00100'],
+  W: ['10001', '10001', '10001', '10101', '10101', '10101', '01010'],
+  X: ['10001', '10001', '01010', '00100', '01010', '10001', '10001'],
+  Y: ['10001', '10001', '01010', '00100', '00100', '00100', '00100'],
+  Z: ['11111', '00001', '00010', '00100', '01000', '10000', '11111'],
+  '0': ['01110', '10001', '10011', '10101', '11001', '10001', '01110'],
+  '1': ['00100', '01100', '00100', '00100', '00100', '00100', '01110'],
+  '2': ['01110', '10001', '00001', '00010', '00100', '01000', '11111'],
+  '3': ['11110', '00001', '00001', '01110', '00001', '00001', '11110'],
+  '4': ['00010', '00110', '01010', '10010', '11111', '00010', '00010'],
+  '5': ['11111', '10000', '11110', '00001', '00001', '10001', '01110'],
+  '6': ['00110', '01000', '10000', '11110', '10001', '10001', '01110'],
+  '7': ['11111', '00001', '00010', '00100', '01000', '01000', '01000'],
+  '8': ['01110', '10001', '10001', '01110', '10001', '10001', '01110'],
+  '9': ['01110', '10001', '10001', '01111', '00001', '00010', '01100'],
+  ' ': ['00000', '00000', '00000', '00000', '00000', '00000', '00000'],
+  '.': ['00000', '00000', '00000', '00000', '00000', '01100', '01100'],
+  ',': ['00000', '00000', '00000', '00000', '01100', '00100', '01000'],
+  '-': ['00000', '00000', '00000', '11111', '00000', '00000', '00000'],
+  '!': ['00100', '00100', '00100', '00100', '00100', '00000', '00100'],
+  "'": ['00100', '00100', '00000', '00000', '00000', '00000', '00000'],
+  ':': ['00000', '01100', '01100', '00000', '01100', '01100', '00000'],
+  '/': ['00001', '00010', '00010', '00100', '01000', '01000', '10000'],
+  '?': ['01110', '10001', '00001', '00010', '00100', '00000', '00100'],
+  '&': ['01100', '10010', '10100', '01000', '10101', '10010', '01101'],
+  '+': ['00000', '00100', '00100', '11111', '00100', '00100', '00000'],
+  '=': ['00000', '00000', '11111', '00000', '11111', '00000', '00000'],
+  '_': ['00000', '00000', '00000', '00000', '00000', '00000', '11111'],
+  '*': ['00000', '10101', '01110', '11111', '01110', '10101', '00000'],
+  '<': ['00001', '00010', '00100', '01000', '00100', '00010', '00001'],
+  '>': ['10000', '01000', '00100', '00010', '00100', '01000', '10000'],
+  '(': ['00010', '00100', '01000', '01000', '01000', '00100', '00010'],
+  ')': ['01000', '00100', '00010', '00010', '00010', '00100', '01000'],
+  '#': ['01010', '01010', '11111', '01010', '11111', '01010', '01010'],
+};
+
+/* ----------------------------------------------------------------- STATE */
+const DEFAULTS = {
+  fov: 38,
+  exposure: 1.0,
+  grade: { contrast: 1.035, saturation: 1.07 },
+  vignette: 0.34,
+  grain: 0.018,
+  sun: { azimuth: -38, elevation: 36, color: '#fff0d2', intensity: 2.25 },
+  sky: { zenith: '#3d74c4', horizon: '#ffd8b2', ground: '#d6a27e', sunColor: '#ffe4b8', sunSize: 0.03, sunGlow: 0.85, stars: 0, clouds: 0.0, cloudColor: '#ffffff', cloudSpeed: 0.004 },
+  ambient: { sky: '#a7c2ee', ground: '#786a58', intensity: 0.62 },
+  fog: { color: null, density: 0.0026, start: 95, max: 0.82 },
+  bloom: { strength: 0.55, threshold: 1.0, knee: 0.45, radius: 1.25 },
+  shadow: { enabled: true, center: null, span: 0, strength: 0.88, resolution: 2048, bias: 0.0005, normalBias: 0.12, softness: 1.6 },
+  water: null,
+  camera: { minDist: 10, maxDist: 320, minPitch: 3, maxPitch: 86, autoOrbit: 1.35 },
+  timeSpeed: 1.0,
+  fxaa: true,
+};
+
+function deepMerge(base, over) {
+  if (over === undefined || over === null) return structuredClone(base);
+  if (Array.isArray(base) || Array.isArray(over) || typeof base !== 'object' || typeof over !== 'object' || base === null || over === null) return structuredClone(over);
+  const out = {};
+  for (const k of new Set([...Object.keys(base), ...Object.keys(over)])) {
+    if (k in over) out[k] = k in base ? deepMerge(base[k], over[k]) : structuredClone(over[k]);
+    else out[k] = structuredClone(base[k]);
+  }
+  return out;
+}
+
+const V = {};
+window.V = V;
+
+let stage = null;               // active build context
+const boxes = [];               // static / group-member records
+const dynHandles = [];          // V.dyn handles
+const groups = [];              // V.group objects
+let finalized = false;
+let worldAPI = null;
+
+function requireBuilding(what) {
+  if (finalized) throw new Error(what + '() cannot be called after the world is built');
+}
+function requireLive() {
+  if (!finalized) throw new Error('World has not been built yet');
+}
+
+/* ----------------------------------------------------------- AUTHOR HELPERS */
+V.seed = (n) => { seedRng(n); };
+V.rand = rrange;
+V.range = rrange;
+V.pick = pick;
+V.chance = chance;
+V.clamp = clamp;
+V.lerp = lerp;
+V.mix = (a, b, t) => {
+  const ca = parseColor(a), cb = parseColor(b);
+  return [lerp(ca[0], cb[0], t), lerp(ca[1], cb[1], t), lerp(ca[2], cb[2], t)];
+};
+V.shade = (c, f) => {
+  const ca = parseColor(c);
+  return [Math.min(1, ca[0] * f), Math.min(1, ca[1] * f), Math.min(1, ca[2] * f)];
+};
+V.palette = (...args) => args.flat().join(' ');
+
+V.group = (opts = {}) => {
+  requireBuilding('group');
+  const g = {
+    x: opts.x || 0, y: opts.y || 0, z: opts.z || 0,
+    quat: qFromEuler(opts.rot || [0, 0, 0]),
+    dynamic: !!opts.dynamic,
+    visible: opts.visible !== false,
+    members: [],
+    set(patch) {
+      if (!this.dynamic) throw new Error('Only groups created with {dynamic:true} can be animated');
+      if (patch.x !== undefined) this.x = patch.x;
+      if (patch.y !== undefined) this.y = patch.y;
+      if (patch.z !== undefined) this.z = patch.z;
+      if (patch.rot !== undefined) this.quat = qFromEuler(patch.rot);
+      if (patch.visible !== undefined) this.visible = patch.visible;
+      return this;
+    },
+  };
+  groups.push(g);
+  return g;
+};
+
+function pushBox(x, y, z, w, h, d, color, opts = {}, quatOverride) {
+  const rec = {
+    x, y, z, w, h, d,
+    c: parseColor(color),
+    glow: opts.glow || 0,
+    quat: quatOverride || qFromEuler(opts.rot || [0, 0, 0]),
+    group: opts.group || null,
+    visible: opts.visible !== false,
+  };
+  if (rec.group && !rec.group.dynamic) rec.group.members.push(rec);
+  boxes.push(rec);
+  return rec;
+}
+V.box = (x, y, z, w, h, d, color, opts = {}) => {
+  requireBuilding('box');
+  return pushBox(x, y, z, w, h, d, color, opts);
+};
+
+V.dyn = (x, y, z, w, h, d, color, opts = {}) => {
+  requireBuilding('dyn');
+  const handle = {
+    x, y, z, w, h, d,
+    c: parseColor(color),
+    glow: opts.glow || 0,
+    quat: qFromEuler(opts.rot || [0, 0, 0]),
+    group: opts.group || null,
+    visible: opts.visible !== false,
+    _slot: -1,
+    _kind: 'dyn',
+    set(patch) {
+      if (patch.x !== undefined) this.x = patch.x;
+      if (patch.y !== undefined) this.y = patch.y;
+      if (patch.z !== undefined) this.z = patch.z;
+      if (patch.w !== undefined) this.w = patch.w;
+      if (patch.h !== undefined) this.h = patch.h;
+      if (patch.d !== undefined) this.d = patch.d;
+      if (patch.color !== undefined) this.c = parseColor(patch.color);
+      if (patch.glow !== undefined) this.glow = patch.glow;
+      if (patch.rot !== undefined) this.quat = qFromEuler(patch.rot);
+      if (patch.visible !== undefined) this.visible = patch.visible;
+      return this;
+    },
+  };
+  handle.set = handle.set.bind(handle);
+  dynHandles.push(handle);
+  return handle;
+};
+
+V.line = (x1, y1, z1, x2, y2, z2, thickness, color, opts = {}) => {
+  requireBuilding('line');
+  const dx = x2 - x1, dy = y2 - y1, dz = z2 - z1;
+  const len = Math.hypot(dx, dy, dz);
+  if (len < 1e-6) return null;
+  const q = qFromUnitVectors([0, 1, 0], [dx / len, dy / len, dz / len]);
+  return pushBox((x1 + x2) / 2, (y1 + y2) / 2, (z1 + z2) / 2, thickness, len, thickness, color, opts, q);
+};
+
+V.rope = (x1, y1, z1, x2, y2, z2, sag, thickness, color, opts = {}) => {
+  requireBuilding('rope');
+  const segs = opts.segments || 12;
+  let px = x1, py = y1, pz = z1;
+  for (let i = 1; i <= segs; i++) {
+    const u = i / segs;
+    const nx = lerp(x1, x2, u), nz = lerp(z1, z2, u);
+    const ny = lerp(y1, y2, u) - sag * 4 * u * (1 - u);
+    V.line(px, py, pz, nx, ny, nz, thickness, color, opts);
+    px = nx; py = ny; pz = nz;
+  }
+};
+
+V.text = (str, x, y, z, opts = {}) => {
+  requireBuilding('text');
+  const text = String(str).toUpperCase();
+  const size = opts.size === undefined ? 1 : opts.size;
+  const thickness = opts.thickness === undefined ? Math.max(0.3, size * 0.85) : opts.thickness;
+  const plane = opts.plane || 'xy';
+  const align = opts.align || 'left';
+  const dir = opts.dir === -1 ? -1 : 1;
+  const glow = opts.glow === undefined ? 0 : opts.glow;
+  const group = opts.group || null;
+  const gap = opts.gap === undefined ? 1 : opts.gap;
+  const fill = opts.fill === undefined ? 0.94 : opts.fill;
+  const col = parseColor(opts.color || '#ffffff');
+  const n = text.length;
+  if (!n) return;
+  const width = (n * 5 + (n - 1) * gap) * size;
+  let start;
+  const origin = plane === 'zy' ? z : x;
+  if (dir > 0) start = align === 'center' ? origin - width / 2 : align === 'right' ? origin - width : origin;
+  else start = align === 'center' ? origin + width / 2 : origin;
+  let cursor = 0;
+  for (let ci = 0; ci < n; ci++) {
+    const glyph = FONT[text[ci]] || FONT['?'];
+    for (let row = 0; row < 7; row++) {
+      for (let colI = 0; colI < 5; colI++) {
+        if (glyph[row][colI] !== '1') continue;
+        const along = (cursor + colI + 0.5) * size;
+        const up = y + (6.5 - row) * size;
+        if (plane === 'xy') {
+          V.box(start + dir * along, up, z, size * fill, size * fill, thickness, col, { glow, group });
+        } else if (plane === 'zy') {
+          V.box(x, up, start + dir * along, thickness, size * fill, size * fill, col, { glow, group });
+        } else {
+          throw new Error('text plane must be "xy" or "zy"');
+        }
+      }
+    }
+    cursor += 5 + gap;
+  }
+};
+
+/* ------------------------------------------------------------- WORLD SETUP */
+function normCam(cam, fovDefault) {
+  if (!cam) return null;
+  if (Array.isArray(cam)) {
+    return [cam[0] ?? 0, cam[1] ?? 0, cam[2] ?? 0, cam[3] ?? 60, cam[4] ?? 0, cam[5] ?? 20, cam[6] ?? fovDefault];
+  }
+  return [cam.target ? cam.target[0] : cam.x || 0, cam.target ? cam.target[1] : cam.y || 0, cam.target ? cam.target[2] : cam.z || 0,
+          cam.dist ?? cam.distance ?? 60, cam.yaw ?? 0, cam.pitch ?? 20, cam.fov ?? fovDefault];
+}
+
+V.setWorld = (cfg) => {
+  if (stage) throw new Error('setWorld called twice');
+  const settings = deepMerge(DEFAULTS, cfg.settings || {});
+  const fov = settings.fov;
+  const hero = normCam(cfg.hero, fov);
+  if (!hero) throw new Error('hero camera is required');
+  const shots = (cfg.shots || []).map((c) => normCam(c, fov));
+  const meta = {
+    title: cfg.title || 'Voxel World',
+    subtitle: cfg.subtitle || '',
+    features: cfg.features || [],
+    accent: cfg.accent || '#f2c777',
+    shotLabels: cfg.shotLabels || ['Hero', 'Vista', 'Detail', 'Aerial'],
+    hero, shots,
+  };
+  const cfgFull = Object.assign(cfg, { settings, meta, hero, shots });
+  stage = { cfg: cfgFull, settings, meta, hero, shots };
+  seedRng(cfg.seed || 0x51f15e);
+  finalized = false;
+  if (typeof cfg.build === 'function') cfg.build(V);
+  finalized = true;
+  initWorld(cfgFull);
+};
+
+/* ------------------------------------------------------------- RENDERER */
+const _tm = {};
+function mat4Tmp() { return _tm; }
+
+function createProgram(gl, vsSrc, fsSrc, name) {
+  const compile = (type, src) => {
+    const sh = gl.createShader(type);
+    gl.shaderSource(sh, src);
+    gl.compileShader(sh);
+    if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS)) {
+      const log = gl.getShaderInfoLog(sh);
+      gl.deleteShader(sh);
+      throw new Error(`Shader compile failed (${name}):\n${log}`);
+    }
+    return sh;
+  };
+  const vs = compile(gl.VERTEX_SHADER, vsSrc);
+  const fs = compile(gl.FRAGMENT_SHADER, fsSrc);
+  const p = gl.createProgram();
+  gl.attachShader(p, vs); gl.attachShader(p, fs);
+  gl.linkProgram(p);
+  gl.deleteShader(vs); gl.deleteShader(fs);
+  if (!gl.getProgramParameter(p, gl.LINK_STATUS)) {
+    const log = gl.getProgramInfoLog(p);
+    gl.deleteProgram(p);
+    throw new Error(`Program link failed (${name}):\n${log}`);
+  }
+  const uniforms = {};
+  const n = gl.getProgramParameter(p, gl.ACTIVE_UNIFORMS);
+  for (let i = 0; i < n; i++) {
+    const info = gl.getActiveUniform(p, i);
+    uniforms[info.name] = gl.getUniformLocation(p, info.name);
+  }
+  return { p, u: uniforms, name };
+}
+
+const VS_SCENE = `#version 300 es
+precision highp float;
+layout(location=0) in vec3 aInstPos;
+layout(location=1) in vec3 aInstSize;
+layout(location=2) in vec3 aInstColor;
+layout(location=3) in float aInstGlow;
+layout(location=4) in vec4 aInstQuat;
+layout(location=5) in vec3 aCorner;
+layout(location=6) in vec3 aNormal;
+uniform mat4 uVP;
+out vec3 vWorld;
+out vec3 vNormal;
+out vec3 vColor;
+out float vGlow;
+out vec3 vNormalL;
+vec3 qrot(vec4 q, vec3 v){
+  return v + 2.0*cross(q.xyz, cross(q.xyz, v) + q.w*v);
+}
+void main(){
+  vec3 local = aCorner * aInstSize;
+  vec3 world = aInstPos + qrot(aInstQuat, local);
+  vWorld = world;
+  vNormal = qrot(aInstQuat, aNormal);
+  vNormalL = normalize(vNormal);
+  vColor = aInstColor;
+  vGlow = aInstGlow;
+  gl_Position = uVP * vec4(world, 1.0);
+}`;
+
+const FS_SCENE = `#version 300 es
+precision highp float;
+precision highp sampler2DShadow;
+in vec3 vWorld;
+in vec3 vNormal;
+in vec3 vColor;
+in float vGlow;
+in vec3 vNormalL;
+uniform vec3 uCamPos;
+uniform vec3 uSunDir;
+uniform vec3 uSunColor;
+uniform vec3 uSkyAmb;
+uniform vec3 uGroundAmb;
+uniform vec3 uFogColor;
+uniform float uFogDensity;
+uniform float uFogStart;
+uniform float uFogMax;
+uniform float uClipY;
+uniform float uShadowStrength;
+uniform float uShadowBias;
+uniform float uShadowNormalBias;
+uniform float uShadowTexel;
+uniform float uShadowSoft;
+uniform mat4 uLightVP;
+uniform highp sampler2DShadow uShadowMap;
+out vec4 outColor;
+
+float sampleShadow(vec3 p, vec3 N){
+  vec4 lp = uLightVP * vec4(p + N * uShadowNormalBias, 1.0);
+  vec3 pc = lp.xyz * 0.5 + 0.5;
+  if (pc.x < 0.002 || pc.x > 0.998 || pc.y < 0.002 || pc.y > 0.998 || pc.z > 1.0) return 1.0;
+  float bias = uShadowBias;
+  float sum = 0.0;
+  float o = uShadowTexel * uShadowSoft;
+  for (int y = -1; y <= 1; y++) {
+    for (int x = -1; x <= 1; x++) {
+      sum += texture(uShadowMap, vec3(pc.xy + vec2(float(x), float(y)) * o, pc.z - bias));
+    }
+  }
+  return sum / 9.0;
+}
+
+void main(){
+  if (vWorld.y < uClipY) discard;
+  vec3 N = normalize(vNormalL);
+  float ndl = max(dot(N, uSunDir), 0.0);
+  float sh = mix(1.0, sampleShadow(vWorld, N), uShadowStrength);
+  vec3 hemi = mix(uGroundAmb, uSkyAmb, clamp(N.y * 0.5 + 0.5, 0.0, 1.0));
+  vec3 direct = uSunColor * ndl * sh;
+  float glow = max(vGlow, 0.0);
+  vec3 base = vColor;
+  vec3 lit = base * (hemi + direct) * (1.0 - 0.82 * min(glow, 1.0));
+  vec3 emis = base * glow * 2.35;
+  vec3 col = lit + emis;
+  float dist = length(vWorld - uCamPos);
+  float fog = clamp(1.0 - exp(-max(dist - uFogStart, 0.0) * uFogDensity), 0.0, uFogMax);
+  col = mix(col, uFogColor, fog);
+  outColor = vec4(col, 1.0);
+}`;
+
+const VS_SHADOW = `#version 300 es
+precision highp float;
+layout(location=0) in vec3 aInstPos;
+layout(location=1) in vec3 aInstSize;
+layout(location=2) in vec3 aInstColor;
+layout(location=3) in float aInstGlow;
+layout(location=4) in vec4 aInstQuat;
+layout(location=5) in vec3 aCorner;
+layout(location=6) in vec3 aNormal;
+uniform mat4 uVP;
+vec3 qrot(vec4 q, vec3 v){ return v + 2.0*cross(q.xyz, cross(q.xyz, v) + q.w*v); }
+void main(){
+  vec3 world = aInstPos + qrot(aInstQuat, aCorner * aInstSize);
+  gl_Position = uVP * vec4(world, 1.0);
+}`;
+const FS_SHADOW = `#version 300 es
+precision highp float;
+void main(){}`;
+
+const VS_FULL = `#version 300 es
+precision highp float;
+out vec2 vUv;
+void main(){
+  vec2 p = vec2((gl_VertexID << 1) & 2, gl_VertexID & 2);
+  vUv = p;
+  gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0);
+}`;
+
+const FS_SKY = `#version 300 es
+precision highp float;
+in vec2 vUv;
+out vec4 outColor;
+uniform vec3 uCamPos, uCamRight, uCamUp, uCamFwd, uSunDir;
+uniform vec3 uZenith, uHorizon, uGround, uSunColor, uCloudColor;
+uniform float uTanHalf, uAspect, uSunSize, uSunGlow, uStars, uClouds, uTime, uCloudSpeed;
+
+float hash21(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
+float hash31(vec3 p){ p = fract(p * 0.1031); p += dot(p, p.yzx + 33.33); return fract((p.x + p.y) * p.z); }
+float noise2(vec2 p){
+  vec2 i = floor(p), f = fract(p);
+  f = f * f * (3.0 - 2.0 * f);
+  float a = hash21(i), b = hash21(i + vec2(1,0)), c = hash21(i + vec2(0,1)), d = hash21(i + vec2(1,1));
+  return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+}
+float fbm(vec2 p){
+  float v = 0.0, a = 0.5;
+  mat2 m = mat2(1.6, 1.2, -1.2, 1.6);
+  for (int i = 0; i < 4; i++) { v += a * noise2(p); p = m * p + 7.1; a *= 0.5; }
+  return v;
+}
+void main(){
+  vec2 ndc = vUv * 2.0 - 1.0;
+  vec3 dir = normalize(uCamFwd + uCamRight * ndc.x * uTanHalf * uAspect + uCamUp * ndc.y * uTanHalf);
+  float h = dir.y;
+  float t = clamp(h, 0.0, 1.0);
+  vec3 sky = mix(uHorizon, uZenith, smoothstep(0.0, 0.27, h));
+  sky = mix(sky, uGround, smoothstep(0.0, -0.16, h));
+  float sd = dot(dir, uSunDir);
+  float disc = smoothstep(cos(uSunSize), cos(uSunSize * 0.72), sd);
+  float halo = pow(max(sd, 0.0), 220.0) * 1.8 + pow(max(sd, 0.0), 26.0) * 0.5 + pow(max(sd, 0.0), 4.0) * 0.09;
+  vec3 sun = uSunColor * (disc * 7.0 + halo * uSunGlow);
+  sun *= smoothstep(-0.08, 0.06, h);
+  sky += sun;
+  if (uClouds > 0.001 && h > 0.0) {
+    vec2 cp = dir.xz / (h + 0.2) * 0.82 + vec2(uTime * uCloudSpeed, uTime * uCloudSpeed * 0.35);
+    float cl = fbm(cp * 1.55);
+    float mask = smoothstep(0.47, 0.78, cl) * smoothstep(0.0, 0.12, h) * (1.0 - 0.72 * smoothstep(0.5, 0.95, h));
+    vec3 ccol = mix(uHorizon * 0.75, uCloudColor, 0.6) + uSunColor * pow(max(sd, 0.0), 8.0) * 0.22;
+    sky = mix(sky, ccol, uClouds * mask * 0.92);
+  }
+  if (uStars > 0.001) {
+    vec3 sv = dir * 160.0;
+    vec3 cell = floor(sv);
+    vec3 f = fract(sv) - 0.5;
+    float rnd = hash31(cell);
+    float star = smoothstep(0.972, 1.0, rnd) * smoothstep(0.42, 0.0, length(f));
+    star *= smoothstep(0.015, 0.24, h) * (0.62 + 0.38 * sin(uTime * 1.6 + rnd * 47.0));
+    sky += vec3(0.82, 0.9, 1.0) * star * uStars * 2.4;
+  }
+  outColor = vec4(sky, 1.0);
+}`;
+
+const VS_WATER = `#version 300 es
+precision highp float;
+layout(location=0) in vec2 aXZ;
+uniform mat4 uVP;
+uniform float uLevel;
+out vec2 vWorld;
+void main(){
+  vWorld = vec2(aXZ.x, aXZ.y);
+  gl_Position = uVP * vec4(vWorld.x, uLevel, vWorld.y, 1.0);
+}`;
+
+const FS_WATER = `#version 300 es
+precision highp float;
+in vec2 vWorld;
+out vec4 outColor;
+uniform mat4 uReflVP;
+uniform vec3 uCamPos, uSunDir, uSunColor, uDeep, uShallow, uHorizon, uFogColor;
+uniform float uTime, uLevel, uRipple, uSpec, uAlpha, uReflect, uFogDensity, uFogStart, uFogMax, uHasRefl;
+uniform sampler2D uReflTex;
+
+void main(){
+  vec3 world = vec3(vWorld.x, uLevel, vWorld.y);
+  vec2 p = vWorld;
+  vec3 V = normalize(uCamPos - world);
+  float t = uTime;
+  float ph1 = p.x * 0.31 + p.y * 0.17 + t * 0.9;
+  float ph2 = p.x * 0.19 - p.y * 0.43 - t * 0.7;
+  float ph3 = (p.x + p.y) * 0.53 + t * 1.5;
+  float ph4 = (p.x - p.y) * 0.11 + t * 0.35;
+  float dx = cos(ph1) * 0.31 * 0.55 + cos(ph2) * 0.19 * 0.45 + cos(ph3) * 0.53 * 0.28 + cos(ph4) * 0.11 * 0.6;
+  float dz = cos(ph1) * 0.17 * 0.55 - cos(ph2) * 0.43 * 0.45 + cos(ph3) * 0.53 * 0.28 - cos(ph4) * 0.11 * 0.6;
+  vec3 N = normalize(vec3(-dx * uRipple * 0.55, 1.0, -dz * uRipple * 0.55));
+  float fres = 0.025 + 0.975 * pow(1.0 - max(dot(N, V), 0.0), 5.0);
+  float wave = 0.5 + 0.5 * sin(ph1 * 0.7 + ph4 * 1.3);
+  vec3 base = mix(uDeep, uShallow, 0.3 + 0.34 * wave);
+  vec3 refl = uHorizon * 0.72;
+  if (uHasRefl > 0.5) {
+    vec4 rc = uReflVP * vec4(world, 1.0);
+    if (rc.w > 0.001) {
+      vec2 uv = rc.xy / rc.w * 0.5 + 0.5;
+      uv += N.xz * vec2(0.012, 0.026) * (0.4 + uRipple);
+      if (uv.x > 0.002 && uv.x < 0.998 && uv.y > 0.002 && uv.y < 0.998) {
+        refl = texture(uReflTex, uv).rgb;
+      }
+    }
+  }
+  vec3 col = mix(base, refl * 0.94, clamp(fres * uReflect * 0.88 + 0.05, 0.0, 1.0));
+  vec3 H = normalize(uSunDir + V);
+  float spec = pow(max(dot(N, H), 0.0), 190.0) * uSpec * 2.6;
+  spec += pow(max(dot(N, H), 0.0), 26.0) * uSpec * 0.1;
+  col += uSunColor * spec;
+  float dist = length(world - uCamPos);
+  float fog = clamp(1.0 - exp(-max(dist - uFogStart, 0.0) * uFogDensity), 0.0, uFogMax);
+  col = mix(col, uFogColor, fog);
+  outColor = vec4(col, uAlpha);
+}`;
+
+const FS_BRIGHT = `#version 300 es
+precision highp float;
+in vec2 vUv;
+out vec4 outColor;
+uniform sampler2D uTex;
+uniform float uThreshold, uKnee;
+void main(){
+  vec3 c = texture(uTex, vUv).rgb;
+  float br = max(max(c.r, c.g), c.b);
+  float soft = clamp(br - uThreshold + uKnee, 0.0, 2.0 * uKnee);
+  soft = soft * soft / (4.0 * uKnee + 1e-5);
+  float contrib = max(soft, br - uThreshold) / max(br, 1e-5);
+  outColor = vec4(c * contrib, 1.0);
+}`;
+
+const FS_BLUR = `#version 300 es
+precision highp float;
+in vec2 vUv;
+out vec4 outColor;
+uniform sampler2D uTex;
+uniform vec2 uDir;
+void main(){
+  const float w0 = 0.2270270270, w1 = 0.1945945946, w2 = 0.1216216216, w3 = 0.0540540541, w4 = 0.0162162162;
+  vec3 c = texture(uTex, vUv).rgb * w0;
+  c += texture(uTex, vUv + uDir * 1.0).rgb * w1;
+  c += texture(uTex, vUv - uDir * 1.0).rgb * w1;
+  c += texture(uTex, vUv + uDir * 2.0).rgb * w2;
+  c += texture(uTex, vUv - uDir * 2.0).rgb * w2;
+  c += texture(uTex, vUv + uDir * 3.0).rgb * w3;
+  c += texture(uTex, vUv - uDir * 3.0).rgb * w3;
+  c += texture(uTex, vUv + uDir * 4.0).rgb * w4;
+  c += texture(uTex, vUv - uDir * 4.0).rgb * w4;
+  outColor = vec4(c, 1.0);
+}`;
+
+const FS_COMPOSITE = `#version 300 es
+precision highp float;
+in vec2 vUv;
+out vec4 outColor;
+uniform sampler2D uScene, uBloom;
+uniform float uBloomStrength, uExposure, uContrast, uSaturation;
+vec3 aces(vec3 x){
+  const float a = 2.51, b = 0.03, c = 2.43, d = 0.59, e = 0.14;
+  return clamp((x * (a * x + b)) / (x * (c * x + d) + e), 0.0, 1.0);
+}
+void main(){
+  vec3 c = texture(uScene, vUv).rgb;
+  vec3 b = texture(uBloom, vUv).rgb * uBloomStrength;
+  c = aces((c + b) * uExposure);
+  c = pow(c, vec3(1.0 / 2.2));
+  float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
+  c = mix(vec3(l), c, uSaturation);
+  c = clamp((c - 0.5) * uContrast + 0.5, 0.0, 1.0);
+  outColor = vec4(c, 1.0);
+}`;
+
+const FS_FINAL = `#version 300 es
+precision highp float;
+in vec2 vUv;
+out vec4 outColor;
+uniform sampler2D uTex;
+uniform vec2 uTexel;
+uniform float uVignette, uGrain, uTime, uFxaa, uAspect;
+float luma(vec3 c){ return dot(c, vec3(0.299, 0.587, 0.114)); }
+float hash(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
+void main(){
+  vec3 c;
+  if (uFxaa > 0.5) {
+    vec2 uv = vUv;
+    vec3 nw = texture(uTex, uv + vec2(-1.0, -1.0) * uTexel).rgb;
+    vec3 ne = texture(uTex, uv + vec2( 1.0, -1.0) * uTexel).rgb;
+    vec3 sw = texture(uTex, uv + vec2(-1.0,  1.0) * uTexel).rgb;
+    vec3 se = texture(uTex, uv + vec2( 1.0,  1.0) * uTexel).rgb;
+    vec3 m  = texture(uTex, uv).rgb;
+    float lnw = luma(nw), lne = luma(ne), lsw = luma(sw), lse = luma(se), lm = luma(m);
+    float lmin = min(lm, min(min(lnw, lne), min(lsw, lse)));
+    float lmax = max(lm, max(max(lnw, lne), max(lsw, lse)));
+    vec2 dir = vec2(-((lnw + lne) - (lsw + lse)), ((lnw + lsw) - (lne + lse)));
+    float reduce = max((lnw + lne + lsw + lse) * 0.03125, 0.0078125);
+    float rcpMin = 1.0 / (min(abs(dir.x), abs(dir.y)) + reduce);
+    dir = clamp(dir * rcpMin, vec2(-8.0), vec2(8.0)) * uTexel;
+    vec3 a = 0.5 * (texture(uTex, uv + dir * (1.0 / 3.0 - 0.5)).rgb + texture(uTex, uv + dir * (2.0 / 3.0 - 0.5)).rgb);
+    vec3 b = a * 0.5 + 0.25 * (texture(uTex, uv + dir * -0.5).rgb + texture(uTex, uv + dir * 0.5).rgb);
+    float lb = luma(b);
+    c = (lb < lmin || lb > lmax) ? a : b;
+  } else {
+    c = texture(uTex, vUv).rgb;
+  }
+  vec2 q = (vUv - 0.5) * vec2(uAspect, 1.0);
+  float vig = smoothstep(0.34, 0.94, dot(q, q) * 1.35);
+  c *= 1.0 - uVignette * vig;
+  float g = hash(vUv * 900.0 + fract(uTime) * 17.0) - 0.5;
+  c += g * uGrain;
+  outColor = vec4(clamp(c, 0.0, 1.0), 1.0);
+}`;
+
+let gl, canvas, progScene, progShadow, progSky, progWater, progBright, progBlur, progComposite, progFinal;
+let cubeVao, cubeVbo, cubeIbo, instVbo, quadVao, waterVao, waterVbo;
+let staticCount = 0, dynCount = 0, totalCount = 0;
+let staticBytes = null, dynBytes = null;
+let dynSlots = [];
+let shadowFbo, shadowTex, shadowSize = 2048;
+let sceneFbo, sceneTex, sceneDepth;
+let reflFbo, reflTex, reflDepth;
+let bloomA, bloomB, bloomW = 1, bloomH = 1;
+let ldrFbo, ldrTex;
+let W = 1, H = 1, reflW = 1, reflH = 1;
+let hdr = false;
+let rendererReady = false;
+let bounds = { min: [0, 0, 0], max: [0, 0, 0], center: [0, 0, 0], radius: 30 };
+
+/* rig / state */
+const rig = {
+  goal: [0, 0, 0, 60, 30, 20],
+  current: [0, 0, 0, 60, 30, 20],
+  spin: 0,
+  autoOrbit: true,
+  playing: true,
+  time: 0,
+  capture: false,
+  error: 0,
+};
+
+function initWorld(cfg) {
+  canvas = document.getElementById('stage');
+  const glOpts = { antialias: false, alpha: false, depth: false, stencil: false, powerPreference: 'high-performance', preserveDrawingBuffer: false, desynchronized: false };
+  gl = canvas.getContext('webgl2', glOpts);
+  if (!gl) {
+    document.body.classList.add('no-webgl');
+    throw new Error('WebGL 2 is unavailable');
+  }
+  gl.getExtension('EXT_color_buffer_float');
+  gl.getExtension('OES_texture_float_linear');
+  hdr = !!gl.getExtension('EXT_color_buffer_float');
+  const s = cfg.settings;
+  rig.goal = cfg.hero.slice();
+  rig.current = cfg.hero.slice();
+  rig.autoOrbit = !location.search.includes('capture');
+  rig.capture = location.search.includes('capture');
+  rig.playing = !rig.capture;
+  if (rig.capture) {
+    document.body.classList.add('capture');
+    rig.time = parseFloat(new URLSearchParams(location.search).get('t') || '0') || 0;
+  }
+
+  /* ---- finalize instance layout ---- */
+  const staticList = [];
+  const dynLocal = [];
+  for (const rec of boxes) {
+    if (rec.group && rec.group.dynamic) {
+      rec._slot = dynSlots.length;
+      dynSlots.push({ kind: 'member', rec });
+      dynLocal.push(rec);
+    } else {
+      staticList.push(rec);
+    }
+  }
+  for (const h of dynHandles) {
+    h._slot = dynSlots.length;
+    dynSlots.push({ kind: 'dyn', h });
+  }
+  staticCount = staticList.length;
+  dynCount = dynSlots.length;
+  totalCount = staticCount + dynCount;
+  staticBytes = new Float32Array(staticCount * 14);
+  dynBytes = new Float32Array(dynCount * 14);
+  let off = 0;
+  const bbMin = [1e9, 1e9, 1e9], bbMax = [-1e9, -1e9, -1e9];
+  const tmpP = [0, 0, 0];
+  for (const rec of staticList) {
+    let p = [rec.x, rec.y, rec.z], q = rec.quat;
+    if (rec.group) {
+      const g = rec.group;
+      const rp = qRot(g.quat, p);
+      p = [g.x + rp[0], g.y + rp[1], g.z + rp[2]];
+      q = qMul(g.quat, rec.quat);
+    }
+    const vis = rec.visible && (!rec.group || rec.group.visible);
+    const m = Math.max(rec.w, rec.h, rec.d) * 0.5;
+    if (vis) {
+      for (let k = 0; k < 3; k++) { bbMin[k] = Math.min(bbMin[k], p[k] - m); bbMax[k] = Math.max(bbMax[k], p[k] + m); }
+    }
+    writeInstance(staticBytes, off, rec, p, q, vis);
+    off++;
+  }
+  if (staticCount === 0) bounds = { min: [-20, 0, -20], max: [20, 20, 20], center: [0, 8, 0], radius: 30 };
+  else bounds = {
+    min: bbMin, max: bbMax,
+    center: [(bbMin[0] + bbMax[0]) / 2, (bbMin[1] + bbMax[1]) / 2, (bbMin[2] + bbMax[2]) / 2],
+    radius: Math.hypot(bbMax[0] - bbMin[0], bbMax[1] - bbMin[1], bbMax[2] - bbMin[2]) * 0.5 + 4,
+  };
+  stage.bounds = bounds;
+
+  /* ---- GL setup ---- */
+  createGLResources();
+  resize();
+  rendererReady = true;
+  if (rig.capture) {
+    renderAt(rig.time, null, true);
+  } else {
+    applyUpdate(rig.time, 0);
+    syncDynamic();
+    renderNow();
+  }
+  window.world = buildPublicAPI();
+  window.addEventListener('resize', () => {
+    resize();
+    if (rig.capture) renderNow();
+  });
+  const loadEl = document.getElementById('loading');
+  if (loadEl) { loadEl.classList.add('done'); setTimeout(() => loadEl.remove(), 650); }
+  const chip = document.getElementById('chipVox');
+  if (chip) chip.textContent = totalCount.toLocaleString('en-US');
+  if (!rig.capture) requestAnimationFrame(frameLoop);
+}
+
+function writeInstance(arr, idx, inst, worldPos, worldQuat, visible) {
+  const o = idx * 14;
+  arr[o] = worldPos[0]; arr[o + 1] = worldPos[1]; arr[o + 2] = worldPos[2];
+  if (!visible) { arr[o + 3] = arr[o + 4] = arr[o + 5] = 0; }
+  else { arr[o + 3] = inst.w; arr[o + 4] = inst.h; arr[o + 5] = inst.d; }
+  const c = inst.c || inst.color;
+  arr[o + 6] = c[0]; arr[o + 7] = c[1]; arr[o + 8] = c[2];
+  arr[o + 9] = inst.glow || 0;
+  arr[o + 10] = worldQuat[0]; arr[o + 11] = worldQuat[1]; arr[o + 12] = worldQuat[2]; arr[o + 13] = worldQuat[3];
+}
+
+function syncDynamic() {
+  if (!dynCount || !rendererReady) return;
+  const arr = dynBytes;
+  let idx = 0;
+  for (const slot of dynSlots) {
+    let inst, p, q, vis;
+    if (slot.kind === 'dyn') {
+      const h = slot.h;
+      inst = h;
+      p = [h.x, h.y, h.z]; q = h.quat;
+      vis = h.visible !== false;
+      if (h.group) {
+        const g = h.group;
+        const rp = qRot(g.quat, p);
+        p = [g.x + rp[0], g.y + rp[1], g.z + rp[2]];
+        q = qMul(g.quat, q);
+        vis = vis && g.visible !== false;
+      }
+    } else {
+      const rec = slot.rec;
+      const g = rec.group;
+      inst = rec;
+      p = [rec.x, rec.y, rec.z]; q = rec.quat;
+      vis = rec.visible !== false && (!g || g.visible !== false);
+      if (g) {
+        const rp = qRot(g.quat, p);
+        p = [g.x + rp[0], g.y + rp[1], g.z + rp[2]];
+        q = qMul(g.quat, q);
+      }
+    }
+    writeInstance(arr, idx, inst, p, q, vis);
+    idx++;
+  }
+  gl.bindBuffer(gl.ARRAY_BUFFER, instVbo);
+  gl.bufferSubData(gl.ARRAY_BUFFER, staticCount * 14 * 4, arr);
+}
+
+function applyUpdate(t, dt) {
+  if (typeof stage.cfg.update === 'function') stage.cfg.update(V, t, dt);
+}
+
+/* --- GL resource creation --- */
+const CUBE_CORNERS = [];
+(function buildCube() {
+  // 6 faces, each 4 corners, normals
+  const faces = [
+    { n: [1, 0, 0], c: [[0.5, -0.5, -0.5], [0.5, 0.5, -0.5], [0.5, 0.5, 0.5], [0.5, -0.5, 0.5]] },
+    { n: [-1, 0, 0], c: [[-0.5, -0.5, 0.5], [-0.5, 0.5, 0.5], [-0.5, 0.5, -0.5], [-0.5, -0.5, -0.5]] },
+    { n: [0, 1, 0], c: [[-0.5, 0.5, -0.5], [-0.5, 0.5, 0.5], [0.5, 0.5, 0.5], [0.5, 0.5, -0.5]] },
+    { n: [0, -1, 0], c: [[-0.5, -0.5, 0.5], [-0.5, -0.5, -0.5], [0.5, -0.5, -0.5], [0.5, -0.5, 0.5]] },
+    { n: [0, 0, 1], c: [[-0.5, -0.5, 0.5], [0.5, -0.5, 0.5], [0.5, 0.5, 0.5], [-0.5, 0.5, 0.5]] },
+    { n: [0, 0, -1], c: [[0.5, -0.5, -0.5], [-0.5, -0.5, -0.5], [-0.5, 0.5, -0.5], [0.5, 0.5, -0.5]] },
+  ];
+  for (const f of faces) for (const v of f.c) CUBE_CORNERS.push(...v, ...f.n);
+})();
+
+function makeTarget(w, h, withDepth, floatTex) {
+  const tex = gl.createTexture();
+  gl.bindTexture(gl.TEXTURE_2D, tex);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+  gl.texImage2D(gl.TEXTURE_2D, 0, floatTex ? gl.RGBA16F : gl.RGBA8, w, h, 0, gl.RGBA, floatTex ? gl.HALF_FLOAT : gl.UNSIGNED_BYTE, null);
+  const fbo = gl.createFramebuffer();
+  gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
+  gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
+  let depth = null;
+  if (withDepth) {
+    depth = gl.createRenderbuffer();
+    gl.bindRenderbuffer(gl.RENDERBUFFER, depth);
+    gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH_COMPONENT24, w, h);
+    gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, depth);
+  }
+  const status = gl.checkFramebufferStatus(gl.FRAMEBUFFER);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  if (status !== gl.FRAMEBUFFER_COMPLETE) throw new Error('Framebuffer incomplete: 0x' + status.toString(16));
+  return { fbo, tex, depth, w, h };
+}
+
+function createGLResources() {
+  const s = stage.settings;
+  progScene = createProgram(gl, VS_SCENE, FS_SCENE, 'scene');
+  progShadow = createProgram(gl, VS_SHADOW, FS_SHADOW, 'shadow');
+  progSky = createProgram(gl, VS_FULL, FS_SKY, 'sky');
+  progWater = createProgram(gl, VS_WATER, FS_WATER, 'water');
+  progBright = createProgram(gl, VS_FULL, FS_BRIGHT, 'bright');
+  progBlur = createProgram(gl, VS_FULL, FS_BLUR, 'blur');
+  progComposite = createProgram(gl, VS_FULL, FS_COMPOSITE, 'composite');
+  progFinal = createProgram(gl, VS_FULL, FS_FINAL, 'final');
+
+  /* cube geometry */
+  cubeVao = gl.createVertexArray();
+  gl.bindVertexArray(cubeVao);
+  cubeVbo = gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER, cubeVbo);
+  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(CUBE_CORNERS), gl.STATIC_DRAW);
+  gl.enableVertexAttribArray(5);
+  gl.vertexAttribPointer(5, 3, gl.FLOAT, false, 24, 0);
+  gl.enableVertexAttribArray(6);
+  gl.vertexAttribPointer(6, 3, gl.FLOAT, false, 24, 12);
+  const idx = [];
+  for (let f = 0; f < 6; f++) { const b = f * 4; idx.push(b, b + 1, b + 2, b, b + 2, b + 3); }
+  cubeIbo = gl.createBuffer();
+  gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, cubeIbo);
+  gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint16Array(idx), gl.STATIC_DRAW);
+
+  /* instance buffer: all instances contiguous */
+  instVbo = gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER, instVbo);
+  const all = new Float32Array(totalCount * 14);
+  all.set(staticBytes, 0);
+  gl.bufferData(gl.ARRAY_BUFFER, all, gl.DYNAMIC_DRAW);
+  const stride = 14 * 4;
+  const attrs = [[0, 3, 0], [1, 3, 12], [2, 3, 24], [3, 1, 36], [4, 4, 40]];
+  for (const [loc, size, off] of attrs) {
+    gl.enableVertexAttribArray(loc);
+    gl.vertexAttribPointer(loc, size, gl.FLOAT, false, stride, off);
+    gl.vertexAttribDivisor(loc, 1);
+  }
+  gl.bindVertexArray(null);
+
+  /* fullscreen quad VAO (no buffers) */
+  quadVao = gl.createVertexArray();
+
+  /* water plane */
+  waterVao = gl.createVertexArray();
+  gl.bindVertexArray(waterVao);
+  waterVbo = gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER, waterVbo);
+  const R = 900;
+  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-R, -R, R, -R, R, R, -R, -R, R, R, -R, R]), gl.STATIC_DRAW);
+  gl.enableVertexAttribArray(0);
+  gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+  gl.bindVertexArray(null);
+
+  /* shadow target */
+  shadowSize = s.shadow.resolution || 2048;
+  shadowTex = gl.createTexture();
+  gl.bindTexture(gl.TEXTURE_2D, shadowTex);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.DEPTH_COMPONENT24, shadowSize, shadowSize, 0, gl.DEPTH_COMPONENT, gl.UNSIGNED_INT, null);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_COMPARE_MODE, gl.COMPARE_REF_TO_TEXTURE);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_COMPARE_FUNC, gl.LEQUAL);
+  shadowFbo = gl.createFramebuffer();
+  gl.bindFramebuffer(gl.FRAMEBUFFER, shadowFbo);
+  gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.TEXTURE_2D, shadowTex, 0);
+  gl.drawBuffers([gl.NONE]);
+  gl.readBuffer(gl.NONE);
+  const st = gl.checkFramebufferStatus(gl.FRAMEBUFFER);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  if (st !== gl.FRAMEBUFFER_COMPLETE) throw new Error('Shadow framebuffer incomplete: 0x' + st.toString(16));
+}
+
+function resize() {
+  if (!gl) return;
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  const cw = Math.max(1, canvas.clientWidth || window.innerWidth || 1280);
+  const ch = Math.max(1, canvas.clientHeight || window.innerHeight || 720);
+  const nw = Math.max(1, Math.round(cw * dpr));
+  const nh = Math.max(1, Math.round(ch * dpr));
+  if (nw === W && nh === H && rendererReady) return;
+  W = canvas.width = nw;
+  H = canvas.height = nh;
+  reflW = Math.max(1, Math.round(W * 0.6));
+  reflH = Math.max(1, Math.round(H * 0.6));
+  bloomW = Math.max(1, Math.round(W * 0.5));
+  bloomH = Math.max(1, Math.round(H * 0.5));
+  // cleanup old targets
+  for (const t of [sceneFbo, reflFbo, bloomA, bloomB, ldrFbo]) {
+    if (t) { gl.deleteFramebuffer(t.fbo); gl.deleteTexture(t.tex); if (t.depth) gl.deleteRenderbuffer(t.depth); }
+  }
+  sceneFbo = makeTarget(W, H, true, hdr);
+  sceneTex = sceneFbo.tex;
+  const waterOn = !!stage.settings.water;
+  reflFbo = waterOn && stage.settings.water.reflect !== false ? makeTarget(reflW, reflH, true, hdr) : null;
+  reflTex = reflFbo ? reflFbo.tex : null;
+  bloomA = makeTarget(bloomW, bloomH, false, hdr);
+  bloomB = makeTarget(bloomW, bloomH, false, hdr);
+  ldrFbo = makeTarget(W, H, false, false);
+  ldrTex = ldrFbo.tex;
+  if (rendererReady) renderNow();
+}
+
+/* --- camera helpers --- */
+function camEye(cam) {
+  const yaw = cam[4] * RAD, pitch = cam[5] * RAD;
+  const cp = Math.cos(pitch), sp = Math.sin(pitch);
+  return [cam[0] + cam[3] * cp * Math.sin(yaw), cam[1] + cam[3] * sp, cam[2] + cam[3] * cp * Math.cos(yaw)];
+}
+function camBasis(eye, target, up = [0, 1, 0]) {
+  let fx = target[0] - eye[0], fy = target[1] - eye[1], fz = target[2] - eye[2];
+  let l = Math.hypot(fx, fy, fz) || 1; fx /= l; fy /= l; fz /= l;
+  let rx = fy * up[2] - fz * up[1], ry = fz * up[0] - fx * up[2], rz = fx * up[1] - fy * up[0];
+  l = Math.hypot(rx, ry, rz) || 1; rx /= l; ry /= l; rz /= l;
+  const ux = ry * fz - rz * fy, uy = rz * fx - rx * fz, uz = rx * fy - ry * fx;
+  return { f: [fx, fy, fz], r: [rx, ry, rz], u: [ux, uy, uz] };
+}
+function buildMatrices(cam) {
+  const eye = camEye(cam);
+  const target = [cam[0], cam[1], cam[2]];
+  const fov = (cam[6] || stage.settings.fov) * RAD;
+  const near = clamp(cam[3] * 0.004, 0.35, 8);
+  const far = Math.max(1400, cam[3] * 8 + 1200);
+  const view = m4LookAt(eye, target, [0, 1, 0]);
+  const proj = m4Perspective(fov, W / H, near, far);
+  return { eye, target, view, proj, vp: m4Mul(proj, view), fov, near, far };
+}
+
+function lightSetup() {
+  const s = stage.settings;
+  const az = s.sun.azimuth * RAD, el = s.sun.elevation * RAD;
+  const dir = [Math.sin(az) * Math.cos(el), Math.sin(el), Math.cos(az) * Math.cos(el)];
+  const l = Math.hypot(dir[0], dir[1], dir[2]) || 1;
+  const sunDir = [dir[0] / l, dir[1] / l, dir[2] / l];
+  const center = s.shadow.center || bounds.center;
+  const span = s.shadow.span || clamp(bounds.radius * 0.95, 14, 220);
+  const up = Math.abs(sunDir[1]) > 0.98 ? [0, 0, -1] : [0, 1, 0];
+  const eye = [center[0] + sunDir[0] * span * 3.2, center[1] + sunDir[1] * span * 3.2, center[2] + sunDir[2] * span * 3.2];
+  const view = m4LookAt(eye, center, up);
+  const proj = m4Ortho(-span, span, -span, span, 0.1, span * 7.5);
+  return { sunDir, lightVP: m4Mul(proj, view), center, span };
+}
+
+function drawInstances() {
+  gl.bindVertexArray(cubeVao);
+  gl.drawElementsInstanced(gl.TRIANGLES, 36, gl.UNSIGNED_SHORT, 0, totalCount);
+  gl.bindVertexArray(null);
+}
+
+function renderShadow(light) {
+  const s = stage.settings;
+  if (!s.shadow.enabled) return;
+  gl.bindFramebuffer(gl.FRAMEBUFFER, shadowFbo);
+  gl.viewport(0, 0, shadowSize, shadowSize);
+  gl.disable(gl.BLEND);
+  gl.enable(gl.DEPTH_TEST);
+  gl.depthFunc(gl.LEQUAL);
+  gl.depthMask(true);
+  gl.colorMask(false, false, false, false);
+  gl.clearDepth(1);
+  gl.clear(gl.DEPTH_BUFFER_BIT);
+  gl.useProgram(progShadow.p);
+  gl.uniformMatrix4fv(progShadow.u.uVP, false, light.lightVP);
+  drawInstances();
+  gl.colorMask(true, true, true, true);
+}
+
+function drawSky(mats, skyOpts) {
+  const s = stage.settings.sky;
+  gl.disable(gl.DEPTH_TEST);
+  gl.depthMask(false);
+  gl.disable(gl.BLEND);
+  gl.useProgram(progSky.p);
+  const u = progSky.u;
+  const b = camBasis(mats.eye, mats.target);
+  gl.uniform3fv(u.uCamPos, mats.eye);
+  gl.uniform3fv(u.uCamRight, b.r);
+  gl.uniform3fv(u.uCamUp, b.u);
+  gl.uniform3fv(u.uCamFwd, b.f);
+  gl.uniform3fv(u.uSunDir, skyOpts.sunDir);
+  gl.uniform3fv(u.uZenith, skyOpts.zenith);
+  gl.uniform3fv(u.uHorizon, skyOpts.horizon);
+  gl.uniform3fv(u.uGround, skyOpts.ground);
+  gl.uniform3fv(u.uSunColor, skyOpts.sunColor);
+  gl.uniform3fv(u.uCloudColor, skyOpts.cloudColor);
+  gl.uniform1f(u.uTanHalf, Math.tan(mats.fov * 0.5));
+  gl.uniform1f(u.uAspect, W / H);
+  gl.uniform1f(u.uSunSize, s.sunSize);
+  gl.uniform1f(u.uSunGlow, s.sunGlow);
+  gl.uniform1f(u.uStars, s.stars);
+  gl.uniform1f(u.uClouds, s.clouds);
+  gl.uniform1f(u.uTime, rig.time);
+  gl.uniform1f(u.uCloudSpeed, s.cloudSpeed);
+  gl.bindVertexArray(quadVao);
+  gl.drawArrays(gl.TRIANGLES, 0, 3);
+  gl.bindVertexArray(null);
+  gl.enable(gl.DEPTH_TEST);
+  gl.depthMask(true);
+}
+
+function uploadCommon() {
+  const s = stage.settings;
+  const light = lightSetup();
+  const sky = s.sky;
+  const sunColor = hexToLinear(s.sun.color).map((v) => v * s.sun.intensity);
+  const skyAmb = hexToLinear(s.ambient.sky).map((v) => v * s.ambient.intensity);
+  const groundAmb = hexToLinear(s.ambient.ground).map((v) => v * s.ambient.intensity);
+  const fogColor = hexToLinear(s.fog.color || sky.horizon);
+  const skyOpts = {
+    sunDir: light.sunDir,
+    zenith: hexToLinear(sky.zenith),
+    horizon: hexToLinear(sky.horizon),
+    ground: hexToLinear(sky.ground),
+    sunColor: hexToLinear(sky.sunColor),
+    cloudColor: hexToLinear(sky.cloudColor),
+  };
+  return { light, skyOpts, sunColor, skyAmb, groundAmb, fogColor };
+}
+
+function bindShadowTexture(unit) {
+  gl.activeTexture(gl.TEXTURE0 + unit);
+  gl.bindTexture(gl.TEXTURE_2D, shadowTex);
+}
+
+function drawScenePass(mats, common, clipY) {
+  const s = stage.settings;
+  const u = progScene.u;
+  gl.useProgram(progScene.p);
+  gl.uniformMatrix4fv(u.uVP, false, mats.vp);
+  gl.uniformMatrix4fv(u.uLightVP, false, common.light.lightVP);
+  gl.uniform3fv(u.uCamPos, mats.eye);
+  gl.uniform3fv(u.uSunDir, common.light.sunDir);
+  gl.uniform3fv(u.uSunColor, common.sunColor);
+  gl.uniform3fv(u.uSkyAmb, common.skyAmb);
+  gl.uniform3fv(u.uGroundAmb, common.groundAmb);
+  gl.uniform3fv(u.uFogColor, common.fogColor);
+  gl.uniform1f(u.uFogDensity, s.fog.density);
+  gl.uniform1f(u.uFogStart, s.fog.start);
+  gl.uniform1f(u.uFogMax, s.fog.max);
+  gl.uniform1f(u.uClipY, clipY);
+  gl.uniform1f(u.uShadowStrength, s.shadow.enabled ? s.shadow.strength : 0);
+  gl.uniform1f(u.uShadowBias, s.shadow.bias);
+  gl.uniform1f(u.uShadowNormalBias, s.shadow.normalBias);
+  gl.uniform1f(u.uShadowTexel, 1 / shadowSize);
+  gl.uniform1f(u.uShadowSoft, s.shadow.softness);
+  bindShadowTexture(0);
+  gl.uniform1i(u.uShadowMap, 0);
+  drawInstances();
+}
+
+function drawWaterPass(mats, common, light) {
+  const w = stage.settings.water;
+  if (!w) return;
+  const level = w.level || 0;
+  const u = progWater.u;
+  gl.useProgram(progWater.p);
+  gl.uniformMatrix4fv(u.uVP, false, mats.vp);
+  gl.uniform1f(u.uLevel, level);
+  gl.uniform1f(u.uTime, rig.time);
+  gl.uniform3fv(u.uCamPos, mats.eye);
+  gl.uniform3fv(u.uSunDir, common.light.sunDir);
+  gl.uniform3fv(u.uSunColor, common.sunColor);
+  gl.uniform3fv(u.uDeep, hexToLinear(w.deep || '#12536e'));
+  gl.uniform3fv(u.uShallow, hexToLinear(w.shallow || '#39b9c5'));
+  gl.uniform3fv(u.uHorizon, common.skyOpts.horizon);
+  gl.uniform3fv(u.uFogColor, common.fogColor);
+  gl.uniform1f(u.uRipple, w.ripple === undefined ? 0.55 : w.ripple);
+  gl.uniform1f(u.uSpec, w.spec === undefined ? 1.1 : w.spec);
+  gl.uniform1f(u.uAlpha, w.alpha === undefined ? 0.86 : w.alpha);
+  gl.uniform1f(u.uReflect, w.reflect === false ? 0.0 : (w.reflectMix === undefined ? 1.0 : w.reflectMix));
+  gl.uniform1f(u.uFogDensity, stage.settings.fog.density);
+  gl.uniform1f(u.uFogStart, stage.settings.fog.start);
+  gl.uniform1f(u.uFogMax, stage.settings.fog.max);
+  const hasRefl = !!(reflFbo && w.reflect !== false);
+  gl.uniform1f(u.uHasRefl, hasRefl ? 1 : 0);
+  if (hasRefl) {
+    gl.uniformMatrix4fv(u.uReflVP, false, stage._reflVP);
+    gl.activeTexture(gl.TEXTURE1);
+    gl.bindTexture(gl.TEXTURE_2D, reflTex);
+    gl.uniform1i(u.uReflTex, 1);
+  }
+  gl.enable(gl.BLEND);
+  gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+  gl.depthMask(false);
+  gl.bindVertexArray(waterVao);
+  gl.drawArrays(gl.TRIANGLES, 0, 6);
+  gl.bindVertexArray(null);
+  gl.depthMask(true);
+  gl.disable(gl.BLEND);
+}
+
+function renderNow() {
+  if (!rendererReady || !gl) return;
+  const s = stage.settings;
+  const common = uploadCommon();
+  renderShadow(common.light);
+
+  /* reflection pass */
+  const waterOn = !!s.water;
+  let reflMats = null;
+  if (waterOn && s.water.reflect !== false && reflFbo) {
+    const level = s.water.level || 0;
+    const cam = effectiveCam();
+    const eye = camEye(cam);
+    const target = [cam[0], cam[1], cam[2]];
+    const reflCam = [cam[0], 2 * level - cam[1], cam[2], cam[3], cam[4], -cam[5], cam[6] || s.fov];
+    // Build reflected view explicitly (mirror eye & target across plane, keep world up)
+    const eyeR = [eye[0], 2 * level - eye[1], eye[2]];
+    const targetR = [target[0], 2 * level - target[1], target[2]];
+    const fov = (cam[6] || s.fov) * RAD;
+    const near = clamp(cam[3] * 0.004, 0.35, 8);
+    const far = Math.max(1400, cam[3] * 8 + 1200);
+    const viewR = m4LookAt(eyeR, targetR, [0, 1, 0]);
+    const projR = m4Perspective(fov, reflW / reflH, near, far);
+    reflMats = { eye: eyeR, target: targetR, view: viewR, proj: projR, vp: m4Mul(projR, viewR), fov };
+    stage._reflVP = reflMats.vp;
+    gl.bindFramebuffer(gl.FRAMEBUFFER, reflFbo.fbo);
+    gl.viewport(0, 0, reflW, reflH);
+    gl.disable(gl.BLEND);
+    gl.enable(gl.DEPTH_TEST);
+    gl.depthMask(true);
+    gl.clear(gl.DEPTH_BUFFER_BIT);
+    drawSky(reflMats, common.skyOpts);
+    drawScenePass(reflMats, common, level - 0.03);
+  }
+
+  /* main scene pass */
+  gl.bindFramebuffer(gl.FRAMEBUFFER, sceneFbo.fbo);
+  gl.viewport(0, 0, W, H);
+  gl.disable(gl.BLEND);
+  gl.enable(gl.DEPTH_TEST);
+  gl.depthFunc(gl.LEQUAL);
+  gl.depthMask(true);
+  gl.clearDepth(1);
+  gl.clear(gl.DEPTH_BUFFER_BIT);
+  const mats = buildMatrices(effectiveCam());
+  stage._mats = mats;
+  drawSky(mats, common.skyOpts);
+  drawScenePass(mats, common, -1e9);
+  if (waterOn) drawWaterPass(mats, common, common.light);
+
+  /* bloom */
+  const bloom = s.bloom;
+  gl.disable(gl.DEPTH_TEST);
+  gl.disable(gl.BLEND);
+  gl.bindVertexArray(quadVao);
+  if (bloom.strength > 0.001) {
+    gl.bindFramebuffer(gl.FRAMEBUFFER, bloomA.fbo);
+    gl.viewport(0, 0, bloomW, bloomH);
+    gl.useProgram(progBright.p);
+    gl.activeTexture(gl.TEXTURE2);
+    gl.bindTexture(gl.TEXTURE_2D, sceneTex);
+    gl.uniform1i(progBright.u.uTex, 2);
+    gl.uniform1f(progBright.u.uThreshold, hdr ? bloom.threshold : bloom.threshold * 0.7);
+    gl.uniform1f(progBright.u.uKnee, bloom.knee);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+
+    gl.useProgram(progBlur.p);
+    const radius = bloom.radius || 1.2;
+    for (let pass = 0; pass < 2; pass++) {
+      gl.bindFramebuffer(gl.FRAMEBUFFER, bloomB.fbo);
+      gl.viewport(0, 0, bloomW, bloomH);
+      gl.activeTexture(gl.TEXTURE2);
+      gl.bindTexture(gl.TEXTURE_2D, bloomA.tex);
+      gl.uniform1i(progBlur.u.uTex, 2);
+      gl.uniform2f(progBlur.u.uDir, radius / bloomW, 0);
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, bloomA.fbo);
+      gl.viewport(0, 0, bloomW, bloomH);
+      gl.activeTexture(gl.TEXTURE2);
+      gl.bindTexture(gl.TEXTURE_2D, bloomB.tex);
+      gl.uniform1i(progBlur.u.uTex, 2);
+      gl.uniform2f(progBlur.u.uDir, 0, radius / bloomH);
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+    }
+  }
+
+  /* composite to LDR */
+  gl.bindFramebuffer(gl.FRAMEBUFFER, ldrFbo.fbo);
+  gl.viewport(0, 0, W, H);
+  gl.useProgram(progComposite.p);
+  gl.activeTexture(gl.TEXTURE2);
+  gl.bindTexture(gl.TEXTURE_2D, sceneTex);
+  gl.uniform1i(progComposite.u.uScene, 2);
+  gl.activeTexture(gl.TEXTURE3);
+  gl.bindTexture(gl.TEXTURE_2D, bloomA.tex);
+  gl.uniform1i(progComposite.u.uBloom, 3);
+  gl.uniform1f(progComposite.u.uBloomStrength, bloom.strength);
+  gl.uniform1f(progComposite.u.uExposure, s.exposure);
+  gl.uniform1f(progComposite.u.uContrast, s.grade.contrast);
+  gl.uniform1f(progComposite.u.uSaturation, s.grade.saturation);
+  gl.drawArrays(gl.TRIANGLES, 0, 3);
+
+  /* final FXAA + grade to canvas */
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  gl.viewport(0, 0, W, H);
+  gl.useProgram(progFinal.p);
+  gl.activeTexture(gl.TEXTURE4);
+  gl.bindTexture(gl.TEXTURE_2D, ldrTex);
+  gl.uniform1i(progFinal.u.uTex, 4);
+  gl.uniform2f(progFinal.u.uTexel, 1 / W, 1 / H);
+  gl.uniform1f(progFinal.u.uVignette, s.vignette);
+  gl.uniform1f(progFinal.u.uGrain, s.grain);
+  gl.uniform1f(progFinal.u.uTime, rig.time);
+  gl.uniform1f(progFinal.u.uFxaa, s.fxaa ? 1 : 0);
+  gl.uniform1f(progFinal.u.uAspect, W / H);
+  gl.drawArrays(gl.TRIANGLES, 0, 3);
+  gl.bindVertexArray(null);
+  rig.error = gl.getError();
+}
+
+function effectiveCam() {
+  const c = rig.current;
+  return [c[0], c[1], c[2], c[3], c[4] + rig.spin / RAD, c[5], c[6]];
+}
+
+function frameLoop(now) {
+  if (!rendererReady || rig.capture) return;
+  if (!frameLoop.last) frameLoop.last = now;
+  let dt = Math.min(0.1, Math.max(0, (now - frameLoop.last) / 1000));
+  frameLoop.last = now;
+  if (rig.playing) {
+    rig.time += dt * stage.settings.timeSpeed;
+    applyUpdate(rig.time, dt * stage.settings.timeSpeed);
+  }
+  if (rig.autoOrbit) rig.spin += stage.settings.camera.autoOrbit * RAD * dt;
+  const k = 1 - Math.exp(-dt * 11);
+  for (let i = 0; i < 6; i++) rig.current[i] += (rig.goal[i] - rig.current[i]) * k;
+  syncDynamic();
+  renderNow();
+  requestAnimationFrame(frameLoop);
+}
+
+function renderAt(t, cam, immediate) {
+  if (!rendererReady) return;
+  if (cam) {
+    const c = normCam(cam, stage.settings.fov);
+    rig.goal = c.slice();
+    rig.current = c.slice();
+    rig.spin = 0;
+  }
+  rig.time = t;
+  stage._captureT = t;
+  applyUpdate(t, 0);
+  syncDynamic();
+  renderNow();
+}
+
+/* -------------------------------------------------------------- PUBLIC API */
+function buildPublicAPI() {
+  const meta = stage.meta;
+  const api = {
+    ready: true,
+    count: totalCount,
+    hero: meta.hero,
+    shots: meta.shots,
+    meta,
+    settings: stage.settings,
+    bounds,
+    state() {
+      return {
+        live: rig.playing,
+        goal: rig.goal.slice(),
+        cam: effectiveCam(),
+        t: rig.time,
+        capture: rig.capture,
+        autoOrbit: rig.autoOrbit,
+        error: rig.error,
+      };
+    },
+    setTime(t) { rig.time = t; applyUpdate(t, 0); syncDynamic(); renderNow(); },
+    setCamera(cam) {
+      const c = normCam(cam, stage.settings.fov);
+      rig.goal = c.slice(); rig.current = c.slice(); rig.spin = 0;
+    },
+    goTo(cam, immediate) {
+      const c = normCam(cam, stage.settings.fov);
+      rig.goal = c.slice();
+      if (immediate) rig.current = c.slice();
+      rig.spin = 0;
+      if (rig.capture) renderAt(rig.time, null, true);
+    },
+    reset() {
+      rig.goal = stage.hero.slice();
+      rig.current = stage.hero.slice();
+      rig.spin = 0;
+      if (rig.capture) renderAt(rig.time, null, true);
+    },
+    setAutoOrbit(v) {
+      if (v === undefined) v = !rig.autoOrbit;
+      if (!v && rig.spin) {
+        rig.goal[4] += rig.spin / RAD;
+        rig.current[4] += rig.spin / RAD;
+        rig.spin = 0;
+      }
+      rig.autoOrbit = !!v;
+      return rig.autoOrbit;
+    },
+    setPlaying(v) {
+      if (v === undefined) v = !rig.playing;
+      rig.playing = !!v;
+      frameLoop.last = 0;
+      return rig.playing;
+    },
+    orbit(dx, dy) {
+      if (rig.spin) { rig.goal[4] += rig.spin / RAD; rig.spin = 0; }
+      const c = stage.settings.camera;
+      rig.goal[4] -= dx * 0.26;
+      rig.goal[5] = clamp(rig.goal[5] - dy * 0.22, c.minPitch, c.maxPitch);
+    },
+    zoom(factor) {
+      const c = stage.settings.camera;
+      rig.goal[3] = clamp(rig.goal[3] * factor, c.minDist, c.maxDist);
+    },
+    pan(dx, dy) {
+      if (rig.spin) { rig.goal[4] += rig.spin / RAD; rig.spin = 0; }
+      const yaw = (rig.goal[4] + rig.spin / RAD) * RAD;
+      const right = [Math.cos(yaw), 0, -Math.sin(yaw)];
+      const fwd = [-Math.sin(yaw), 0, -Math.cos(yaw)];
+      const s = rig.goal[3] * 0.0017;
+      rig.goal[0] += (-right[0] * dx + fwd[0] * dy) * s;
+      rig.goal[2] += (-right[2] * dx + fwd[2] * dy) * s;
+    },
+    renderAt(t, cam) { renderAt(t === undefined ? rig.time : t, cam || null, true); },
+    present(t, cam) {
+      if (!rendererReady) return;
+      renderAt(t === undefined ? rig.time : t, cam || null, true);
+    },
+    capture(t, cam, mime = 'image/png', quality) {
+      if (!rendererReady) throw new Error('Renderer not ready');
+      renderAt(t === undefined ? rig.time : t, cam || null, true);
+      return canvas.toDataURL(mime, quality);
+    },
+    webglError() { return gl ? gl.getError() : -1; },
+    canvas,
+  };
+  return api;
+}
+
+})();
+
+/* ============================================================================
+   OBSIDIAN VOLCANIC CITADEL — authored for Voxel Forge (creative prompt)
+   A black-obsidian fortress on a basalt island in a molten sea at dusk:
+   twin-towered gatehouse + rune bridge, faceted keep with a violet crystal
+   beacon, a flying obsidian wyrm, an arcane observatory, and a cliffside
+   forge whose glowing flume pours a lava fall into the sea.
+   ========================================================================== */
+(() => {
+'use strict';
+const DEG = Math.PI / 180;
+const TAU = Math.PI * 2;
+
+/* ------------------------------------------------------------------ palette */
+const OBS = "#15121f #1c1829 #242037 #2e2845 #100e19";
+const OBS_DARK = "#0f0d1a #14111f #1a162b #0c0a15";
+const OBS_FACET = ["#1a1628", "#231d36", "#2c2545", "#161222", "#352d52", "#201a32"];
+const OBS_FACET2 = ["#231d38", "#2c2548", "#1d1830", "#352c58", "#272040", "#181427"];
+const BASALT = "#221c22 #2b2329 #352b31 #1a151a #40333a";
+const BASALT_WARM = "#3a211b #2e1a17 #4a281c #221514";
+const ASH = "#463842 #3a2e37 #52414a #2f262d";
+const FAR_ROCK = "#1c1720 #241d25 #2c242c #151118";
+const GOLD = "#f2b84b #c98c2e #ffd67a #a8711f";
+const IRON = "#2a2836 #343142 #1f1d29";
+const CRIMSON = "#a81c2c #c9273a #7a1220";
+const CRIMSON_D = "#6e1020 #8a1728";
+const ROOF_COLS = ["#17131f", "#201a30", "#1b1629", "#272040", "#120f1b"];
+const LAVA_CORE = "#fff4b0";
+const LAVA_HOT = "#ffcf4a";
+const LAVA_MID = "#ff7c1e";
+const LAVA_DEEP = "#e0430c";
+const VOID = "#b48cff";
+const VOID_HOT = "#e6d6ff";
+const CYAN_G = "#7fe8ff";
+const WIN_WARM = ["#ffb347", "#ff8a2a", "#ffcf6a", "#ff9c3a"];
+const WIN_VOID = ["#a88bff", "#7fe8ff", "#c4a6ff", "#8fd8ff"];
+
+const hash2 = (x, z) => { const s = Math.sin(x * 127.1 + z * 311.7) * 43758.5453; return s - Math.floor(s); };
+
+/* ---------------------------------------------------------------- layout */
+const Y0 = 13.5;            // citadel plaza / building floor
+const KX = 0, KZ = -5;      // great keep centre
+const OCT = [
+  [14, 25], [-14, 25], [-26, 11], [-26, -11],
+  [-12, -26], [12, -26], [26, -11], [26, 11],
+];
+
+/* island height field (un-snapped) */
+function islandH(x, z) {
+  const ex = x / 46, ez = (z + 3) / 45;
+  const ang = Math.atan2(ez, ex);
+  const edge = 1 + 0.06 * Math.sin(ang * 3 + 0.7) + 0.045 * Math.sin(ang * 5 - 1.1) + 0.028 * Math.sin(ang * 8 + 2.0);
+  const rr = Math.hypot(ex, ez) / edge;
+  let h = 0;
+  const top = 12.2 + 0.5 * Math.sin(x * 0.085 + 0.4) * Math.cos(z * 0.075) - z * 0.018;
+  if (rr < 0.70) {
+    h = top;
+  } else if (rr < 1.0) {
+    const k = (rr - 0.70) / 0.30;
+    const s = 1 - k * k * (3 - 2 * k);
+    h = 1.2 + (top - 1.2) * s;
+    h += 1.5 * Math.sin(ang * 9 + rr * 9) * k * (1 - k) * 2 + 0.8 * Math.sin(ang * 17 + 2.1) * k * (1 - k) * 2;
+  }
+  // gate causeway peninsula reaching toward the bridge
+  if (z > 26 && z < 48 && Math.abs(x) < 10) {
+    const t = (z - 26) / 22;
+    const w = 8.8 - 2.0 * t * t;
+    if (Math.abs(x) < w) {
+      const ph = 10.4 - 1.0 * Math.max(0, (t - 0.58) / 0.42) + 0.3 * Math.sin(x * 0.9 + z * 0.4);
+      h = Math.max(h, ph);
+    }
+  }
+  return h;
+}
+
+/* foreground crag height field (un-snapped) */
+function cragH(x, z) {
+  const ex = (x - 3) / 23, ez = (z - 80) / 15.5;
+  const r = Math.hypot(ex, ez);
+  let h = 0;
+  if (r <= 1.05) h = 10.2 * (1 - Math.pow(r / 1.05, 2.3));
+  h += 1.1 * Math.sin(x * 0.42 + z * 0.31) * Math.min(1, r);
+  if (Math.abs(x - 1) < 6 && z > 64.5 && z < 78) {
+    h = Math.max(h, 10.0);
+  }
+  return Math.max(0, h);
+}
+
+/* ================================================================== WORLD */
+V.setWorld({
+  title: "Obsidian Volcanic Citadel",
+  subtitle: "Obsidian spires over a molten sea, crowned by a violet beacon.",
+  accent: "#ff8a3c",
+  features: [
+    "Obsidian citadel rising from a molten sea",
+    "Twin towers, glowing portcullis, molten bridge",
+    "Crystal beacon spire and circling lava wyrm",
+    "Forge chimneys, molten flume and ember fall",
+  ],
+  seed: 4127,
+  hero: [0, 30, 2, 96, -22, 7, 52],
+  shots: [
+    [0, 20, 25, 84, 9, 5, 48],
+    [0, 40, -5, 92, 40, 11, 48],
+    [35, 19.5, 21.5, 38, 34, 4, 54],
+  ],
+  shotLabels: ["Hero", "Gatehouse", "Beacon Spire", "Molten Forge"],
+
+  settings: {
+    fov: 46,
+    exposure: 1.05,
+    grade: { contrast: 1.05, saturation: 1.12 },
+    vignette: 0.32,
+    grain: 0.016,
+    sun: { azimuth: -64, elevation: 10, color: "#ff9a4d", intensity: 2.35 },
+    sky: {
+      zenith: "#1a0f3e", horizon: "#ff6a30", ground: "#2a0a08",
+      sunColor: "#ffb35c", sunSize: 0.045, sunGlow: 1.15,
+      stars: 0.5, clouds: 0.3, cloudColor: "#6e3a58", cloudSpeed: 0.004,
+    },
+    ambient: { sky: "#7268c4", ground: "#8a2e12", intensity: 0.84 },
+    fog: { color: "#5c2638", density: 0.0022, start: 85, max: 0.78 },
+    bloom: { strength: 0.6, threshold: 0.95, knee: 0.5, radius: 1.3 },
+    shadow: { center: [0, 22, 6], span: 70, strength: 0.86, normalBias: 0.14, softness: 1.6 },
+    water: { level: 0, deep: "#3a0c05", shallow: "#f2681a", reflect: true, alpha: 0.94, ripple: 0.55, spec: 1.6, reflectMix: 0.92 },
+    camera: { minDist: 12, maxDist: 210, minPitch: 2, maxPitch: 86, autoOrbit: 1.1 },
+    timeSpeed: 1.0,
+  },
+
+  build(V) {
+    /* dynamic registries */
+    this.banners = [];
+    this.flames = [];
+    this.embers = [];
+    this.smoke = [];
+    this.falls = [];
+    this.bubbles = [];
+    this.orbShards = [];
+    this.vents = [];
+
+    /* =================================================== helpers */
+    const ring = (cx, cy, cz, r, n, w, h, d, color, o = {}) => {
+      for (let i = 0; i < n; i++) {
+        const a = (o.phase || 0) + (i + 0.5) / n * 360;
+        const ar = a * DEG;
+        const col = Array.isArray(color) ? color[i % color.length] : color;
+        V.box(cx + Math.sin(ar) * r, cy, cz + Math.cos(ar) * r, w, h, d, col, {
+          rot: [0, a + (o.rot || 0), 0], glow: o.glow || 0, group: o.group,
+        });
+      }
+    };
+
+    const addFlame = (x, y, z, s, o = {}) => {
+      const outer = V.dyn(x, y, z, 0.62 * s, 1.05 * s, 0.62 * s, o.f1 || "#ff8a22", { glow: 1.6 });
+      const inner = V.dyn(x, y, z, 0.3 * s, 0.66 * s, 0.3 * s, o.f2 || "#ffd257", { glow: 2.0 });
+      this.flames.push({ outer, inner, x, yb: y, z, s, ph: this.flames.length * 1.93 + 0.7 });
+    };
+
+    const brazier = (x, y, z, s = 1, o = {}) => {
+      V.box(x, y + 0.55 * s, z, 1.0 * s, 1.1 * s, 1.0 * s, OBS_FACET);
+      V.box(x, y + 1.2 * s, z, 1.5 * s, 0.4 * s, 1.5 * s, IRON, { rot: [0, 45, 0] });
+      V.box(x, y + 1.45 * s, z, 1.9 * s, 0.22 * s, 1.9 * s, GOLD, { rot: [0, 45, 0] });
+      V.box(x, y + 1.62 * s, z, 1.2 * s, 0.22 * s, 1.2 * s, o.coal || "#ff7a1e", { glow: 1.9, rot: [0, 45, 0] });
+      addFlame(x, y + 1.72 * s, z, s, o);
+    };
+
+    /* small wall torch on a bracket */
+    const sconce = (x, y, z, nx, nz, s = 1) => {
+      V.box(x, y - 0.3 * s, z, 0.36 * s, 0.9 * s, 0.36 * s, IRON);
+      V.box(x + nx * 0.28 * s, y + 0.1 * s, z + nz * 0.28 * s, 0.8 * s, 0.3 * s, 0.8 * s, GOLD, { rot: [0, 45, 0] });
+      addFlame(x + nx * 0.28 * s, y + 0.28 * s, z + nz * 0.28 * s, 0.62 * s);
+    };
+
+    /* banner: dynamic swinging group */
+    const banner = (x, y, z, rotY, w, len, cA = CRIMSON, cB = CRIMSON_D, gem = VOID_HOT) => {
+      const g = V.group({ x, y, z, dynamic: true, rot: [0, rotY, 0] });
+      const segs = 4, sl = len / segs;
+      V.box(0, 0.16, 0, w + 0.55, 0.24, 0.34, GOLD, { group: g });
+      V.box(-w / 2 - 0.3, 0.16, 0, 0.36, 0.36, 0.36, GOLD, { group: g, rot: [0, 45, 0] });
+      V.box(w / 2 + 0.3, 0.16, 0, 0.36, 0.36, 0.36, GOLD, { group: g, rot: [0, 45, 0] });
+      for (let i = 0; i < segs; i++) {
+        const sw = w * (1 - 0.07 * i);
+        V.box(0, -(i + 0.5) * sl, 0, sw, sl * 1.03, 0.2, i % 2 ? cB : cA, { group: g });
+      }
+      V.box(0, -len * 0.42, 0.17, w * 0.54, w * 0.54, 0.12, GOLD, { group: g, rot: [0, 0, 45] });
+      V.box(0, -len * 0.42, 0.26, w * 0.28, w * 0.28, 0.1, gem, { group: g, glow: 1.9 });
+      V.box(-w * 0.33, -len - sl * 0.2, 0, w * 0.26, sl * 0.55, 0.18, cA, { group: g, rot: [0, 0, -20] });
+      V.box(w * 0.33, -len - sl * 0.2, 0, w * 0.26, sl * 0.55, 0.18, cA, { group: g, rot: [0, 0, 20] });
+      this.banners.push({ g, rotY, ph: this.banners.length * 1.37 + 0.4 });
+    };
+
+    /* cylindrical faceted tower */
+    const tower = (cx, cz, baseY, topY, r, o = {}) => {
+      const n = o.n || 12;
+      const facet = o.facet || 1.5;
+      const cols = o.cols || OBS_FACET;
+      const trim = o.trim || GOLD;
+      const rw = (2 * Math.PI * r / n) * 1.12;
+      const levels = Math.max(1, Math.round((topY - baseY) / 1.5));
+      const lh = (topY - baseY) / levels;
+      for (let l = 0; l < levels; l++) {
+        const y = baseY + (l + 0.5) * lh;
+        const rr = o.taper ? r * (1 - o.taper * (l / levels)) : r;
+        ring(cx, y, cz, rr, n, rw * (rr / r), lh * 1.01, facet, cols, { phase: o.phase || 0 });
+      }
+      const bands = o.bands || Math.max(2, Math.round(levels / 4));
+      for (let b = 1; b <= bands; b++) {
+        const y = baseY + (b / (bands + 1)) * (topY - baseY);
+        ring(cx, y, cz, r + 0.14, n, rw * 1.04, 0.32, facet + 0.3, trim, {});
+      }
+      // glowing windows
+      const winCols = o.winCols || WIN_WARM;
+      const winGlow = o.winGlow || 1.7;
+      const wl = o.winLevels || [0.30, 0.62];
+      for (let wi = 0; wi < wl.length; wi++) {
+        const wy = baseY + wl[wi] * (topY - baseY);
+        for (let i = 0; i < n; i += 3) {
+          const a = (o.phase || 0) + (i + 0.5) / n * 360;
+          const ar = a * DEG;
+          const rr = r + facet / 2;
+          const col = winCols[(i + wi) % winCols.length];
+          V.box(cx + Math.sin(ar) * (rr + 0.05), wy, cz + Math.cos(ar) * (rr + 0.05), 0.95, 2.3, 0.16, "#0b0912", { rot: [0, a, 0] });
+          V.box(cx + Math.sin(ar) * (rr + 0.15), wy - 0.05, cz + Math.cos(ar) * (rr + 0.15), 0.5, 1.75, 0.14, col, { rot: [0, a, 0], glow: winGlow });
+          // pointed arch cap
+          V.box(cx + Math.sin(ar) * (rr + 0.15), wy + 1.05, cz + Math.cos(ar) * (rr + 0.15), 0.34, 0.34, 0.14, col, { rot: [0, a, 45], glow: winGlow * 0.9 });
+        }
+      }
+      if (o.crown !== false) {
+        ring(cx, topY + 0.45, cz, r + 0.5, n, rw * 1.08, 0.9, facet + 0.65, cols, {});
+        for (let i = 0; i < n; i += 2) {
+          const a = (i + 0.5) / n * 360, ar = a * DEG;
+          V.box(cx + Math.sin(ar) * (r + 0.5), topY + 1.6, cz + Math.cos(ar) * (r + 0.5), rw * 0.95, 1.5, 1.0, cols[(i + 1) % cols.length], { rot: [0, a, 0] });
+        }
+        ring(cx, topY + 1.02, cz, r + 0.86, n, rw * 1.02, 0.24, 0.28, trim, {});
+      }
+      if (o.roof) {
+        const rl = Math.max(4, Math.round(o.roof / 1.35));
+        const rh = o.roof / rl;
+        const r0 = r - 0.45;
+        const rbase = topY + 1.35;
+        for (let k = 0; k < rl; k++) {
+          const u = k / (rl - 1);
+          const rr2 = r0 * Math.pow(1 - u, 0.85) + 0.3;
+          const nn = u > 0.72 ? 6 : 8;
+          const y = rbase + (k + 0.5) * rh;
+          ring(cx, y, cz, rr2, nn, 2 * Math.PI * rr2 / nn * 1.18, rh * 1.04, 1.5, ROOF_COLS, { phase: 22.5 });
+        }
+        V.box(cx, rbase + o.roof + 0.45, cz, 0.6, 1.5, 0.6, trim);
+        V.box(cx, rbase + o.roof + 1.55, cz, 0.72, 1.5, 0.72, o.tipCol || VOID, { glow: 2.0, rot: [0, 45, 0] });
+        if (o.tipGold) V.box(cx, rbase + o.roof + 2.5, cz, 0.36, 0.9, 0.36, GOLD, { glow: 0.6 });
+      }
+    };
+
+    /* curtain wall between two points (outward normal auto-detected) */
+    const wallSeg = (x1, z1, x2, z2, topY, baseY, o = {}) => {
+      const dx = x2 - x1, dz = z2 - z1, len = Math.hypot(dx, dz);
+      const ux = dx / len, uz = dz / len;
+      const mx = (x1 + x2) / 2, mz = (z1 + z2) / 2;
+      let nx = -uz, nz = ux;
+      if (nx * mx + nz * mz < 0) { nx = -nx; nz = -nz; }
+      const yaw = Math.atan2(-dz, dx) / DEG;
+      const thick = o.thick || 2.6;
+      const H = topY - baseY;
+      // main panels
+      const chunks = Math.max(2, Math.round(len / 6));
+      for (let c = 0; c < chunks; c++) {
+        const f = (c + 0.5) / chunks;
+        V.box(x1 + dx * f, baseY + H / 2, z1 + dz * f, len / chunks, H, thick, OBS, { rot: [0, yaw, 0] });
+        // dark base plinth band
+        V.box(x1 + dx * f, baseY + 1.6, z1 + dz * f, len / chunks, 3.0, thick + 0.5, BASALT, { rot: [0, yaw, 0] });
+      }
+      // gold trims
+      V.box(mx, topY - 0.55, mz, len, 0.42, thick + 0.42, GOLD, { rot: [0, yaw, 0] });
+      V.box(mx, baseY + 3.3, mz, len, 0.34, thick + 0.56, GOLD, { rot: [0, yaw, 0] });
+      // merlons along the outer edge
+      for (let s = 1.6; s < len - 1.3; s += 2.9) {
+        const px = x1 + ux * s + nx * (thick / 2 - 0.42);
+        const pz = z1 + uz * s + nz * (thick / 2 - 0.42);
+        V.box(px, topY + 0.92, pz, 1.65, 1.85, 1.0, OBS, { rot: [0, yaw, 0] });
+      }
+      // buttress piers with crystal finials
+      if (o.buttress !== false) {
+        for (let s = 2.2; s <= len - 1.8; s += 6.6) {
+          const px = x1 + ux * s + nx * (thick / 2 + 0.45);
+          const pz = z1 + uz * s + nz * (thick / 2 + 0.45);
+          V.box(px, baseY + H * 0.47, pz, 1.7, H * 0.94, 1.2, OBS_FACET, { rot: [0, yaw, 0] });
+          V.box(px, topY - 0.25, pz, 2.05, 0.5, 1.55, GOLD, { rot: [0, yaw, 0] });
+          V.box(px + nx * 0.08, topY + 0.6, pz + nz * 0.08, 0.72, 1.3, 0.72, o.gem || VOID, { glow: 1.8, rot: [0, yaw + 45, 0] });
+        }
+        // glowing arrow slits
+        for (let s = 5.5; s <= len - 3.5; s += 6.6) {
+          const px = x1 + ux * s + nx * (thick / 2 + 0.06);
+          const pz = z1 + uz * s + nz * (thick / 2 + 0.06);
+          V.box(px, baseY + H * 0.62, pz, 0.92, 2.2, 0.18, "#0b0912", { rot: [0, yaw, 0] });
+          V.box(px + nx * 0.08, baseY + H * 0.62, pz + nz * 0.08, 0.46, 1.7, 0.16, WIN_WARM[Math.round(s) % 4], { rot: [0, yaw, 0], glow: 1.7 });
+        }
+      }
+    };
+
+    /* glowing crystal cluster */
+    const crystal = (x, y, z, s, col = VOID) => {
+      const n = 4 + Math.floor(V.rand(0, 3));
+      for (let i = 0; i < n; i++) {
+        const a = V.rand(0, 360) * DEG, lean = V.rand(0.15, 0.85), len = s * V.rand(0.75, 1.6);
+        const dx = Math.sin(a) * lean * len * 0.55, dz = Math.cos(a) * lean * len * 0.55;
+        V.line(x, y, z, x + dx, y + len, z + dz, s * V.rand(0.16, 0.3), col === VOID ? V.pick([VOID, "#8f6cff", "#c4a6ff"]) : V.pick([col, "#6fd6ff", VOID_HOT]), { glow: 1.55 });
+        V.box(x + dx, y + len + 0.14, z + dz, s * 0.24, s * 0.34, s * 0.24, VOID_HOT, { glow: 2.2, rot: [0, V.rand(0, 90), 0] });
+      }
+    };
+
+    /* obsidian shard cluster (leaning spikes) */
+    const shards = (x, y, z, s, n, o = {}) => {
+      for (let i = 0; i < n; i++) {
+        const a = V.rand(0, 360) * DEG, len = s * V.rand(0.6, 1.5), lean = V.rand(0.15, 0.7);
+        const bx = x + V.rand(-0.5, 0.5) * s, bz = z + V.rand(-0.5, 0.5) * s;
+        const tx = bx + Math.sin(a) * lean * len, tz = bz + Math.cos(a) * lean * len;
+        V.line(bx, y - 0.3, bz, tx, y + len, tz, s * V.rand(0.15, 0.3), o.col || V.pick([OBS, "#1c1829", "#2c2545", "#0f0d1a"]), {});
+        if (o.glow && i === 0) V.box(tx, y + len + 0.2, tz, s * 0.22, s * 0.4, s * 0.22, o.glow, { glow: 2.1, rot: [0, 45, 0] });
+      }
+    };
+
+    /* distant stepped mountain / volcano cone */
+    const peak = (cx, cz, h, r, cols = FAR_ROCK, o = {}) => {
+      const levels = Math.max(6, Math.round(h / 2.1));
+      const lh = h / levels;
+      for (let k = 0; k < levels; k++) {
+        const u = (k + 0.5) / levels;
+        const rr = r * Math.pow(1 - u, 0.86) + 0.7;
+        const n = Math.max(4, Math.round(2 * Math.PI * rr / Math.max(2.6, rr * 0.58 + 1.6)));
+        const bw = Math.max(2.8, 2 * Math.PI * rr / n * 1.34);
+        const depth = Math.max(2.9, rr * 0.66);
+        const y = 0.4 + (k + 0.5) * lh;
+        for (let i = 0; i < n; i++) {
+          const a = (i + 0.5) / n * 360 + (k % 2) * 180 / n;
+          const ar = a * DEG;
+          const jr = rr * (1 + (o.jag || 0.1) * Math.sin(i * 2.7 + k * 1.3 + cx));
+          V.box(cx + Math.sin(ar) * jr, y, cz + Math.cos(ar) * jr, bw, lh * 1.06, depth, cols, { rot: [0, a, 0] });
+        }
+      }
+      V.box(cx, 0.4 + h + 0.7, cz, 1.9, 2.6, 1.9, cols, { rot: [0, 38, 0] });
+    };
+
+    /* obsidian sentinel statue */
+    const sentinel = (x, y, z, yaw, s = 1, o = {}) => {
+      const g = V.group({ x, y, z, rot: [0, yaw, 0] });
+      const b = (px, py, pz, w, h, d, col, opts = {}) => V.box(px * s, py * s, pz * s, w * s, h * s, d * s, col, Object.assign({ group: g }, opts));
+      b(0, 0.45, 0, 2.7, 0.9, 2.7, OBS_FACET);
+      b(0, 0.98, 0, 2.2, 0.24, 2.2, GOLD);
+      b(-0.5, 2.0, 0, 0.74, 2.2, 0.88, OBS);
+      b(0.5, 2.0, 0, 0.74, 2.2, 0.88, OBS);
+      b(0, 3.2, 0.02, 1.95, 0.72, 1.04, OBS_FACET);
+      b(0, 4.42, 0, 2.0, 2.3, 1.24, "#242037");
+      b(0, 4.46, 0.58, 1.12, 1.5, 0.24, GOLD);
+      b(0, 4.56, 0.72, 0.52, 0.52, 0.14, o.gem || LAVA_HOT, { glow: 2.0, rot: [0, 0, 45] });
+      b(-1.36, 5.36, 0, 0.98, 0.76, 1.34, OBS_FACET);
+      b(1.36, 5.36, 0, 0.98, 0.76, 1.34, OBS_FACET);
+      b(-1.48, 4.36, 0.15, 0.62, 1.9, 0.72, OBS);
+      b(1.48, 4.46, 0.3, 0.62, 1.9, 0.72, OBS);
+      b(0, 6.16, 0, 0.96, 0.96, 0.96, OBS_FACET);
+      b(0, 5.86, 0.3, 0.62, 0.5, 0.5, "#0b0912");
+      b(-0.24, 6.2, 0.51, 0.2, 0.16, 0.12, o.eye || LAVA_HOT, { glow: 2.4 });
+      b(0.24, 6.2, 0.51, 0.2, 0.16, 0.12, o.eye || LAVA_HOT, { glow: 2.4 });
+      V.line(-0.36 * s, 6.62 * s, 0, -0.78 * s, 7.55 * s, 0, 0.24 * s, GOLD, { group: g });
+      V.line(0.36 * s, 6.62 * s, 0, 0.78 * s, 7.55 * s, 0, 0.24 * s, GOLD, { group: g });
+      V.line(1.58 * s, 4.6 * s, 0.42 * s, 1.68 * s, 8.6 * s, 0.42 * s, 0.2 * s, "#3a3448", { group: g });
+      b(1.68, 8.92, 0.42, 0.64, 1.12, 0.16, "#5a5470");
+      b(1.68, 8.92, 0.52, 0.3, 0.72, 0.1, o.gem || LAVA_HOT, { glow: 2.3 });
+      b(0, 4.3, -0.74, 1.82, 2.9, 0.2, CRIMSON_D);
+      b(0, 2.86, -0.8, 1.92, 0.34, 0.24, GOLD);
+    };
+
+    /* =================================================== 1. ISLAND TERRAIN */
+    const CELL = 1.2;
+    const snapX = (v, o) => o + Math.round((v - o) / CELL) * CELL;
+    for (let gx = -51; gx <= 51.01; gx += CELL) {
+      for (let gz = -49.5; gz <= 49.51; gz += CELL) {
+        const h = islandH(gx, gz);
+        if (h < 1.3) continue;
+        const hs = Math.round(h);
+        const ex = gx / 46, ez = (gz + 3) / 45;
+        const ang = Math.atan2(ez, ex);
+        const edge = 1 + 0.06 * Math.sin(ang * 3 + 0.7) + 0.045 * Math.sin(ang * 5 - 1.1) + 0.028 * Math.sin(ang * 8 + 2.0);
+        const rr = Math.hypot(ex, ez) / edge;
+        const n = hash2(gx * 0.37, gz * 0.41);
+        const nx0 = Math.round(gx / CELL) * CELL, nz0 = Math.round(gz / CELL) * CELL;
+        if (rr > 0.64 || gz > 26) {
+          const h1 = Math.max(1, Math.round(hs * 0.42));
+          const h2b = Math.max(0, Math.round(hs * 0.32));
+          const h3 = hs - h1 - h2b;
+          V.box(gx, h1 / 2, gz, CELL, h1, CELL, n > 0.5 ? BASALT_WARM : "#2c1b19");
+          if (h2b > 0) V.box(gx, h1 + h2b / 2, gz, CELL, h2b, CELL, BASALT);
+          if (h3 > 0) V.box(gx, h1 + h2b + h3 / 2, gz, CELL, h3, CELL, n > 0.66 ? ASH : (n > 0.3 ? BASALT : OBS));
+        } else {
+          V.box(gx, hs / 2, gz, CELL, hs, CELL, n > 0.5 ? BASALT : BASALT_WARM);
+        }
+      }
+    }
+
+    /* rim rocks & rubble scattered over the stepped island */
+    for (let i = 0; i < 1750; i++) {
+      const x = V.rand(-50, 50), z = V.rand(-48, 48);
+      const cx = snapX(x, -51), cz = snapX(z, -49.5);
+      const hh = islandH(cx, cz);
+      if (hh < 1.8) continue;
+      if (Math.abs(cx) < 25 && cz > -25 && cz < 26) continue;       // under the plaza
+      const top = Math.round(hh);
+      const s = V.rand(0.55, 2.2) * (V.chance(0.12) ? 1.5 : 1);
+      V.box(x, top + s * 0.28, z, s, s * 0.85, s * V.rand(0.65, 1.35), V.pick([BASALT, ASH, OBS, BASALT_WARM]), { rot: [0, V.rand(0, 180), 0] });
+    }
+    // glowing crystals and obsidian shards around the rim
+    for (let i = 0; i < 38; i++) {
+      const a = V.rand(0, TAU);
+      const rad = V.rand(28, 45);
+      const x = Math.cos(a) * rad, z = -3 + Math.sin(a) * rad * 0.94;
+      const h = islandH(x, z);
+      if (h < 2) continue;
+      if (Math.abs(x) < 9 && z > 26) continue;                      // keep the causeway clear
+      if (i % 3 === 0) crystal(x, Math.round(h) + 0.1, z, V.rand(1.2, 2.1), VOID);
+      else shards(x, Math.round(h) + 0.1, z, V.rand(1.4, 2.6), 5 + Math.floor(V.rand(0, 4)), {});
+    }
+
+    /* lava streams down the island flanks */
+    const lavaStream = (angle, rStart, rEnd, n, width = 1.2, o = {}) => {
+      for (let i = 0; i < n; i++) {
+        const f = i / (n - 1);
+        const rad = V.lerp(rStart, rEnd, f);
+        const x = Math.cos(angle) * rad, z = -3 + Math.sin(angle) * rad * 0.96;
+        const h = islandH(x, z);
+        const y = Math.max(1.6, Math.round(h)) + 0.32;
+        const col = i % 4 === 0 ? LAVA_HOT : (i % 4 === 1 ? LAVA_MID : (i % 4 === 2 ? LAVA_DEEP : LAVA_MID));
+        V.box(x, y, z, width + 0.3 + 0.5 * Math.sin(i * 1.7), 0.62, 1.7, col, { rot: [0, -angle / DEG + 90, 0], glow: 1.55 + (i % 2) * 0.3 });
+        if (i % 3 === 1) V.box(x, y + 0.35, z, width * 0.5, 0.4, 0.8, LAVA_CORE, { rot: [0, -angle / DEG + 90, 0], glow: 2.3 });
+      }
+      const ex = Math.cos(angle) * (rEnd + 1.5), ez = -3 + Math.sin(angle) * (rEnd + 1.5) * 0.96;
+      V.box(ex, 0.32, ez, 3.6, 0.45, 3.2, o.splash || LAVA_MID, { glow: 1.75 });
+      V.box(ex, 0.55, ez, 1.9, 0.4, 1.7, LAVA_HOT, { glow: 2.2 });
+    };
+    lavaStream(0.96, 27, 46, 13, 1.3);       // front-right cascade toward the sea
+    lavaStream(2.86, 28, 46, 13, 1.2);       // left flank
+    lavaStream(3.72, 26, 45, 12, 1.1);       // back-left toward the volcano
+    lavaStream(5.52, 26, 45, 12, 1.2);       // back-right
+    lavaStream(1.62, 30, 43, 9, 1.0);        // right-front, between gate causeway and forge terrace
+
+    /* =================================================== 2. FOREGROUND CRAG */
+    for (let gx = -19.2; gx <= 28.81; gx += CELL) {
+      for (let gz = 58.8; gz <= 93.61; gz += CELL) {
+        const h = cragH(gx, gz);
+        if (h < 1.1) continue;
+        const hs = Math.round(h * 2) / 2;
+        const n = hash2(gx * 0.41 + 3, gz * 0.39 - 2);
+        if (hs >= 4) {
+          const h1 = Math.max(1, Math.round(hs * 0.45 * 2) / 2);
+          const rest = hs - h1;
+          V.box(gx, h1 / 2, gz, CELL, h1, CELL, n > 0.5 ? BASALT_WARM : "#2c1b19");
+          const h2b = Math.round(rest * 0.5 * 2) / 2;
+          if (h2b > 0) V.box(gx, h1 + h2b / 2, gz, CELL, h2b, CELL, n > 0.6 ? OBS : BASALT);
+          if (rest - h2b > 0) V.box(gx, h1 + h2b + (rest - h2b) / 2, gz, CELL, rest - h2b, CELL, n > 0.55 ? ASH : OBS_FACET[n > 0.3 ? 0 : 1]);
+        } else {
+          V.box(gx, hs / 2, gz, CELL, hs, CELL, n > 0.5 ? BASALT : BASALT_WARM);
+        }
+      }
+    }
+    for (let i = 0; i < 440; i++) {
+      const x = V.rand(-18, 26), z = V.rand(61, 92);
+      const cx = snapX(x, -19.2), cz = snapX(z, 58.8);
+      const hh = cragH(cx, cz);
+      if (hh < 1.6) continue;
+      if (Math.abs(cx - 1) < 4.5 && cz > 64 && cz < 80) continue;
+      const top = Math.round(hh * 2) / 2;
+      const s = V.rand(0.5, 2.0) * (V.chance(0.12) ? 1.5 : 1);
+      V.box(x, top + s * 0.28, z, s, s * 0.85, s * V.rand(0.65, 1.3), V.pick([BASALT, ASH, OBS, OBS_FACET]), { rot: [0, V.rand(0, 180), 0] });
+    }
+    // crag shard clusters and crystal + lava runnel
+    shards(-12.5, 7.6, 78, 3.0, 8, {});
+    shards(16.5, 8.0, 80, 3.4, 9, { glow: VOID });
+    shards(-9.0, 8.2, 88, 2.6, 7, {});
+    shards(21.0, 5.0, 86, 2.6, 7, {});
+    shards(10.0, 9.2, 90, 2.4, 6, {});
+    crystal(-14.0, 8.4, 72, 2.2, VOID);
+    crystal(22.5, 5.4, 76, 1.8, CYAN_G);
+    // small lava runnel on the crag's east side
+    for (let i = 0; i < 12; i++) {
+      const f = i / 11;
+      const x = 14 + f * 10.5, z = 70 + f * 9.5;
+      const hh = cragH(x, z);
+      if (hh < 0.8) continue;
+      V.box(x, Math.round(hh * 2) / 2 + 0.3, z, 1.5, 0.6, 1.9, i % 3 === 0 ? LAVA_HOT : (i % 3 === 1 ? LAVA_MID : LAVA_DEEP), { glow: 1.65, rot: [0, 48, 0] });
+    }
+    V.box(25.5, 0.35, 80.5, 3.6, 0.5, 3.2, LAVA_MID, { glow: 1.8 });
+    V.box(25.5, 0.6, 80.5, 1.8, 0.4, 1.7, LAVA_HOT, { glow: 2.2 });
+
+    /* =================================================== 3. PLAZA PLATFORM */
+    {
+      const T = 2.4;
+      // base mass under the tiles
+      for (let x = -22.2; x <= 22.21; x += 4.8) {
+        for (let z = -22.2; z <= 23.2; z += 4.8) {
+          if (Math.abs(x) + Math.abs(z) > 36.5) continue;
+          V.box(x, 11.4, z, 4.8, 3.0, 4.8, V.pick([BASALT, OBS_DARK, "#1d1729"]));
+        }
+      }
+      // walkable tile field
+      for (let ix = -10; ix <= 10; ix++) {
+        for (let iz = -10; iz <= 11; iz++) {
+          const x = ix * T, z = iz * T - 1;
+          if (Math.abs(x) > 24.2 || Math.abs(z) > 24.4) continue;
+          if (Math.abs(x) + Math.abs(z) > 37.6) continue;
+          const chk = (ix + iz) & 1;
+          let col;
+          if (Math.abs(x) < 1.3 && z > 11 && z < 25) col = "#2c2545";           // central runner to the keep
+          else if (Math.abs(x) < 1.3 || Math.abs(z - 20) < 1.3) col = "#271f3c";
+          else col = chk ? "#1c1829" : "#16121f";
+          V.box(x, 13.2, z, T, 0.6, T, col);
+          if (V.chance(0.06) && Math.abs(x) > 3) V.box(x + V.rand(-0.5, 0.5), 13.52, z + V.rand(-0.5, 0.5), 0.9, 0.06, 0.5, "#2f2748", { rot: [0, V.rand(0, 180), 0] });
+        }
+      }
+    }
+
+    /* rune circle on the plaza in front of the keep */
+    {
+      const cy = 13.53, cz = 17.8, R = 4.7;
+      for (let i = 0; i < 28; i++) {
+        const a = i / 28 * TAU;
+        const col = i % 7 === 0 ? VOID_HOT : (i % 2 ? VOID : CYAN_G);
+        V.box(Math.sin(a) * R, cy, cz + Math.cos(a) * R, 1.05, 0.1, 0.3, col, { rot: [0, a / DEG, 0], glow: 1.25 });
+        if (i % 2 === 0) V.box(Math.sin(a) * (R + 0.85), cy, cz + Math.cos(a) * (R + 0.85), 0.34, 0.1, 0.34, VOID, { rot: [0, a / DEG + 45, 0], glow: 1.5 });
+      }
+      // inner triangle / star
+      const pts = [0, 1, 2].map((k) => { const a = (k / 3) * TAU + 0.5; return [Math.sin(a) * (R - 1.0), cz + Math.cos(a) * (R - 1.0)]; });
+      for (let k = 0; k < 3; k++) {
+        const p = pts[k], q = pts[(k + 1) % 3];
+        V.line(p[0], cy, p[1], q[0], cy, q[1], 0.26, "#9b7bff", { glow: 1.35 });
+      }
+      V.box(0, cy + 0.04, cz, 1.25, 0.1, 1.25, VOID_HOT, { rot: [0, 45, 0], glow: 1.9 });
+      V.box(0, cy + 0.07, cz, 0.55, 0.1, 0.55, "#ffffff", { rot: [0, 45, 0], glow: 2.4 });
+      V.box(0, cy + 0.58, cz, 0.42, 1.1, 0.42, VOID, { glow: 2.1 });
+      V.box(0, cy + 1.26, cz, 0.6, 0.6, 0.6, VOID_HOT, { rot: [0, 45, 0], glow: 2.4 });
+    }
+    // plaza lava cracks (thin glowing seams)
+    V.line(-21, 13.54, 14, -12, 13.54, 19, 0.28, LAVA_MID, { glow: 1.4 });
+    V.line(-12, 13.54, 19, -9, 13.54, 23, 0.24, LAVA_DEEP, { glow: 1.3 });
+    V.line(12.5, 13.54, 21, 19, 13.54, 15, 0.28, LAVA_MID, { glow: 1.4 });
+    V.line(-22, 13.54, -8, -17, 13.54, -12, 0.24, LAVA_DEEP, { glow: 1.3 });
+    V.line(21, 13.54, -14, 17, 13.54, -20, 0.26, LAVA_MID, { glow: 1.4 });
+
+    /* plaza braziers lining the royal approach */
+    for (const z of [11.2, 16.2, 21.2]) {
+      brazier(-5.8, Y0, z, 0.95);
+      brazier(5.8, Y0, z, 0.95);
+    }
+
+    /* =================================================== 4. CURTAIN WALLS */
+    for (let i = 1; i < 8; i++) {
+      const a = OCT[i], b = OCT[(i + 1) % 8];
+      wallSeg(a[0], a[1], b[0], b[1], 27.5, 10.5, { thick: 2.6 });
+    }
+
+    /* =================================================== 5. TOWERS */
+    // gate towers (front flanks)
+    tower(14, 25, 9.5, 40.0, 4.9, { n: 14, facet: 1.6, roof: 12.0, bands: 5, winLevels: [0.22, 0.42, 0.62, 0.8], winCols: WIN_WARM, tipGold: true });
+    tower(-14, 25, 9.5, 40.0, 4.9, { n: 14, facet: 1.6, roof: 12.0, bands: 5, winLevels: [0.22, 0.42, 0.62, 0.8], winCols: WIN_WARM, tipGold: true });
+    banner(14, 34.3, 30.15, 0, 2.3, 6.8);
+    banner(-14, 34.3, 30.15, 0, 2.3, 6.8);
+    // crown torches on the gate towers
+    addFlame(14 + 3.4, 41.5, 25 + 3.4, 0.9);
+    addFlame(-14 - 3.4, 41.5, 25 + 3.4, 0.9);
+
+    // corner towers V2..V7
+    const cornerTowers = [
+      [-26, 11, 35.0, 4.4, 12.0, WIN_WARM],
+      [-26, -11, 36.5, 4.4, 12.5, WIN_WARM],
+      [-12, -26, 34.0, 4.3, 11.5, WIN_VOID],
+      [12, -26, 36.0, 4.3, 12.0, WIN_WARM],
+      [26, -11, 35.0, 4.4, 12.0, WIN_WARM],
+      [26, 11, 34.2, 4.4, 11.5, WIN_VOID],
+    ];
+    for (const [x, z, top, r, roof, wc] of cornerTowers) {
+      tower(x, z, 8.8, top, r, { n: 12, facet: 1.55, roof, bands: 4, winLevels: [0.3, 0.58, 0.82], winCols: wc });
+    }
+    // crystal braziers atop two corner towers
+    addFlame(-26, 36.6, -11, 1.0);
+    addFlame(26, 34.6, 11, 1.0);
+
+    // wall-side mid turrets (east & west)
+    tower(26, 0.0, 8.8, 32.5, 3.35, { n: 10, facet: 1.5, roof: 9.5, bands: 3, winLevels: [0.34, 0.68], winCols: WIN_VOID });
+    tower(-26, 0.0, 8.8, 33.5, 3.35, { n: 10, facet: 1.5, roof: 10.0, bands: 3, winLevels: [0.34, 0.68], winCols: WIN_WARM });
+    banner(26, 28.2, 3.5, 0, 1.5, 4.2, CRIMSON, CRIMSON_D, LAVA_HOT);
+
+    /* =================================================== 6. GATEHOUSE */
+    {
+      const gz = 26.5, gf = 29.85;   // centre z, front face z
+      const topY = 36.2;
+      // piers left & right (x 3.4..10.8)
+      for (const sx of [-1, 1]) {
+        const pcx = sx * 7.1;
+        V.box(pcx, (Y0 + 29.0) / 2, gz, 7.4, 29.0 - Y0, 6.7, OBS);
+        // plinth
+        V.box(pcx, Y0 + 0.75, gz, 7.8, 1.5, 7.2, BASALT);
+        V.box(pcx, Y0 + 1.6, gz, 7.9, 0.34, 7.3, GOLD);
+        // gold pilaster strips
+        V.box(sx * 4.0, 21.2, gf + 0.15, 0.5, 14.6, 0.3, GOLD);
+        V.box(sx * 9.9, 21.2, gf + 0.15, 0.5, 14.6, 0.3, GOLD);
+        // tall glowing lancet windows on the piers
+        for (const wy of [19.4, 24.6]) {
+          V.box(pcx, wy, gf + 0.08, 1.35, 3.4, 0.2, "#0b0912");
+          V.box(pcx, wy - 0.1, gf + 0.18, 0.76, 2.7, 0.16, wy > 22 ? "#ffcf6a" : "#ffa53c", { glow: 1.8 });
+          V.box(pcx, wy + 1.76, gf + 0.18, 0.5, 0.5, 0.16, "#ffcf6a", { rot: [0, 0, 45], glow: 1.6 });
+        }
+      }
+      // arch wall above the opening (follows the arch curve)
+      const springY = 17.6, aR = 3.4;
+      for (let y = 18.4; y < 29.0; y += 0.72) {
+        const halfW = y < springY + aR ? Math.sqrt(Math.max(0, aR * aR - Math.pow(y + 0.36 - springY, 2))) : 0;
+        const thick = 4.6 - Math.min(halfW, 4.2);
+        if (thick < 0.3) continue;
+        // left & right strips inside the opening span
+        V.box(-(halfW + 0.55), y, gz + 0.1, 1.3, 0.74, 6.2, OBS_FACET[y > 24 ? 1 : 0]);
+        V.box(halfW + 0.55, y, gz + 0.1, 1.3, 0.74, 6.2, OBS_FACET[y > 24 ? 1 : 0]);
+      }
+      // fill above the crown of the arch
+      V.box(0, 26.0, gz + 0.05, 8.6, 6.0, 6.4, OBS);
+      // arch voussoirs
+      for (let i = 0; i < 11; i++) {
+        const th = (12 + i * 15.6) * DEG;
+        const px = Math.cos(th) * (aR + 0.62), py = springY + Math.sin(th) * (aR + 0.62);
+        V.box(px, py, gz, 1.25, 1.42, 6.9, i % 2 === 0 ? GOLD : "#3a3258", { rot: [0, 0, th / DEG - 90] });
+      }
+      // keystone gem
+      V.box(0, springY + aR + 0.95, gf + 0.1, 0.95, 1.15, 0.5, VOID, { rot: [0, 0, 45], glow: 2.2 });
+      // dark interior + glowing portal back wall
+      V.box(0, 15.6, 23.9, 6.8, 4.4, 0.4, "#0a0812");
+      V.box(0, 17.4, 24.1, 6.6, 7.4, 0.3, "#ff6a1c", { glow: 1.35 });
+      V.box(0, 16.0, 23.8, 4.6, 5.0, 0.24, "#ffc23f", { glow: 1.85 });
+      V.box(0, 14.6, 23.6, 2.2, 2.2, 0.2, LAVA_CORE, { glow: 2.4 });
+      // passage ceiling shadow + side reveal boxes
+      V.box(-3.5, 18.2, gz + 0.4, 0.35, 9.4, 6.2, OBS_DARK);
+      V.box(3.5, 18.2, gz + 0.4, 0.35, 9.4, 6.2, OBS_DARK);
+      // portcullis (partly raised)
+      for (let i = 0; i < 7; i++) {
+        const px = -3.0 + i * 1.0;
+        V.box(px, 18.3, 28.4, 0.24, 8.2, 0.24, IRON);
+        V.box(px, 14.0, 28.4, 0.34, 0.66, 0.34, GOLD, { rot: [0, 0, 45] });
+      }
+      for (const py of [15.3, 17.6, 19.9]) V.box(0, py, 28.42, 6.3, 0.22, 0.3, "#3d3a52");
+      V.box(0, 22.3, 28.4, 7.4, 0.45, 0.5, GOLD);
+
+      // entablature with the OBSIDIAN sign
+      V.box(0, (29.0 + topY) / 2, gz, 22.0, topY - 29.0, 6.7, OBS);
+      V.box(0, 29.08, gz, 22.4, 0.46, 7.1, GOLD);
+      V.box(0, topY - 0.22, gz, 22.4, 0.42, 7.05, GOLD);
+      // corner pylons
+      for (const sx of [-1, 1]) {
+        V.box(sx * 10.9, (29.2 + topY) / 2, gf - 0.1, 1.1, topY - 29.2, 1.0, OBS_FACET);
+        V.box(sx * 10.9, topY + 0.75, gf - 0.1, 0.8, 1.5, 0.8, GOLD);
+        V.box(sx * 10.9, topY + 1.85, gf - 0.1, 0.5, 1.0, 0.5, LAVA_HOT, { glow: 2.2, rot: [0, 45, 0] });
+      }
+      // sign panel + text
+      V.box(0, 32.8, 29.92, 21.0, 4.5, 0.3, "#090711");
+      V.box(0, 30.72, 29.95, 21.2, 0.2, 0.36, GOLD);
+      V.box(0, 34.88, 29.95, 21.2, 0.2, 0.36, GOLD);
+      V.text("OBSIDIAN", 0, 31.32, 30.25, { size: 0.42, thickness: 0.34, color: "#ffd67a", glow: 1.25, align: "center", plane: "xy" });
+      // crenellations on the gatehouse roof
+      for (let px = -9.7; px <= 9.71; px += 2.55) {
+        V.box(px, topY + 0.95, gf - 0.55, 1.7, 1.9, 1.0, OBS);
+        V.box(px, topY + 0.95, gz - 2.9, 1.7, 1.9, 0.9, OBS);
+      }
+      // crest above the sign
+      V.box(0, topY + 1.25, gz, 3.2, 2.5, 2.6, OBS_FACET);
+      V.box(0, topY + 2.55, gz, 3.6, 0.34, 3.0, GOLD);
+      V.box(0, topY + 3.45, gz, 1.2, 1.6, 1.2, VOID, { rot: [0, 45, 0], glow: 2.1 });
+      V.box(0, topY + 4.55, gz, 0.5, 0.9, 0.5, VOID_HOT, { rot: [0, 45, 0], glow: 2.5 });
+      // torches flanking the arch on the gatehouse front
+      sconce(-5.7, 22.4, gf + 0.42, 0, 1, 1.0);
+      sconce(5.7, 22.4, gf + 0.42, 0, 1, 1.0);
+      // threshold steps spilling onto the causeway
+      for (let i = 0; i < 6; i++) {
+        const top = 13.15 - i * 0.46;
+        V.box(0, (top + 9.8) / 2, 30.45 + i * 0.62, 8.8 - i * 0.15, top - 9.8, 0.76, i % 2 ? "#1c1829" : OBS_FACET[1]);
+        if (i === 0) V.box(0, top + 0.04, 30.45, 8.2, 0.1, 0.6, LAVA_MID, { glow: 1.1 });
+      }
+      // side steps
+      V.box(-6.6, 11.0, 31.4, 3.2, 2.6, 2.6, OBS_FACET);
+      V.box(6.6, 11.0, 31.4, 3.2, 2.6, 2.6, OBS_FACET);
+    }
+
+    /* =================================================== 7. GREAT KEEP */
+    {
+      // stepped plinths
+      ring(KX, 14.2, KZ, 14.8, 16, 5.95, 1.4, 2.0, OBS_FACET, {});
+      ring(KX, 14.1, KZ, 15.25, 16, 6.05, 0.3, 0.4, GOLD, {});
+      ring(KX, 15.5, KZ, 13.4, 16, 5.35, 1.2, 2.0, OBS_FACET2, {});
+      ring(KX, 15.05, KZ, 14.0, 16, 5.5, 0.26, 0.36, GOLD, {});
+      ring(KX, 16.05, KZ, 12.2, 16, 4.85, 0.3, 0.4, GOLD, {});
+
+      // main keep drum  y 16.1 .. 30.0
+      const kR = 11.2, kN = 16;
+      const kLevels = 9, kH = (30.0 - 16.2) / kLevels;
+      for (let l = 0; l < kLevels; l++) {
+        ring(KX, 16.2 + (l + 0.5) * kH, KZ, kR, kN, 4.68, kH * 1.01, 1.85, OBS_FACET, {});
+      }
+      // pilasters + molten seams on the keep
+      for (let k = 0; k < 8; k++) {
+        const a = k * 45;
+        const ar = a * DEG;
+        // gold pilaster
+        V.box(KX + Math.sin(ar) * 12.15, 23.0, KZ + Math.cos(ar) * 12.15, 0.78, 13.4, 0.55, GOLD, { rot: [0, a, 0] });
+        V.box(KX + Math.sin(ar) * 12.35, 29.6, KZ + Math.cos(ar) * 12.35, 1.15, 0.6, 1.0, GOLD, { rot: [0, a, 0] });
+        // zigzag molten seam next to it
+        for (let s = 0; s < 6; s++) {
+          const yy = 17.4 + s * 2.12;
+          const off = (s % 2 ? 1.25 : 0.55);
+          const px = KX + Math.sin(ar) * 12.06 + Math.cos(ar) * off;
+          const pz = KZ + Math.cos(ar) * 12.06 - Math.sin(ar) * off;
+          V.box(px, yy, pz, 0.42, 2.15, 0.34, s % 3 === 1 ? LAVA_HOT : LAVA_MID, { rot: [0, a, 0], glow: s % 3 === 1 ? 1.9 : 1.45 });
+        }
+      }
+      // tall glowing windows on the keep (at 22.5 + 45k)
+      for (let k = 0; k < 8; k++) {
+        const a = 22.5 + k * 45;
+        const ar = a * DEG;
+        const rr = 12.12;
+        // upper lancet
+        V.box(KX + Math.sin(ar) * (rr + 0.02), 25.4, KZ + Math.cos(ar) * (rr + 0.02), 1.75, 4.7, 0.22, "#0b0912", { rot: [0, a, 0] });
+        V.box(KX + Math.sin(ar) * (rr + 0.12), 25.2, KZ + Math.cos(ar) * (rr + 0.12), 0.95, 3.9, 0.18, k % 3 === 0 ? "#ffcf6a" : "#ffa53c", { rot: [0, a, 0], glow: 1.85 });
+        V.box(KX + Math.sin(ar) * (rr + 0.12), 27.75, KZ + Math.cos(ar) * (rr + 0.12), 0.66, 0.66, 0.18, "#ffcf6a", { rot: [0, a, 45], glow: 1.7 });
+        // lower lancet
+        V.box(KX + Math.sin(ar) * (rr + 0.02), 19.7, KZ + Math.cos(ar) * (rr + 0.02), 1.25, 3.1, 0.22, "#0b0912", { rot: [0, a, 0] });
+        V.box(KX + Math.sin(ar) * (rr + 0.12), 19.55, KZ + Math.cos(ar) * (rr + 0.12), 0.62, 2.4, 0.18, "#ff8a2a", { rot: [0, a, 0], glow: 1.75 });
+      }
+
+      /* frontispiece tower (projecting gate block with CITADEL frieze) */
+      const fz = 8.05;   // centre z, depth 5.3 -> front z 10.7
+      V.box(0, 22.5, fz, 15.2, 18.0, 5.3, OBS);
+      V.box(0, 14.4, fz, 15.8, 1.8, 5.9, BASALT);
+      V.box(0, 15.42, fz, 16.0, 0.34, 6.0, GOLD);
+      // front corner pilasters (gold) & dark shadow lines
+      for (const sx of [-1, 1]) {
+        V.box(sx * 7.35, 23.2, 10.82, 0.55, 16.2, 0.36, GOLD);
+        V.box(sx * 7.35, 23.2, 10.66, 1.35, 16.4, 0.3, OBS_DARK);
+        V.box(sx * 4.55, 18.6, 10.74, 0.34, 10.0, 0.3, OBS_FACET2[1]);
+        V.box(sx * 4.55, 21.6, 10.86, 0.5, 0.5, 0.3, GOLD, { rot: [0, 0, 45] });
+      }
+      // band separating the portal from the frieze
+      V.box(0, 26.35, 10.82, 15.5, 0.42, 0.5, GOLD);
+      V.box(0, 26.72, 10.76, 15.0, 0.3, 0.4, OBS_DARK);
+      // grand door: recess + molten portal + golden arch
+      V.box(0, 16.9, 10.62, 4.9, 6.8, 0.3, "#08060e");
+      V.box(0, 16.8, 10.76, 3.7, 5.9, 0.14, "#ff7420", { glow: 1.45 });
+      V.box(0, 15.7, 10.83, 2.0, 3.2, 0.1, "#ffe27a", { glow: 2.05 });
+      V.box(0, 17.2, 10.86, 0.4, 3.4, 0.1, VOID_HOT, { glow: 2.3 });
+      for (const sx of [-1, 1]) {
+        V.box(sx * 2.6, 17.1, 10.76, 0.5, 7.0, 0.38, OBS_DARK);
+        V.box(sx * 2.6, 20.72, 10.84, 0.66, 0.6, 0.42, GOLD);
+      }
+      for (let i = 0; i < 9; i++) {
+        const th = (10 + i * 20) * DEG;
+        V.box(Math.cos(th) * 2.85, 20.55 + Math.sin(th) * 2.85, 10.8, 0.92, 1.02, 0.86, i % 2 === 0 ? GOLD : "#3a3258", { rot: [0, 0, th / DEG - 90] });
+      }
+      V.box(0, 23.85, 10.9, 0.95, 1.2, 0.5, VOID, { rot: [0, 0, 45], glow: 2.2 });
+      // door platform
+      V.box(0, 13.72, 11.35, 6.6, 0.44, 1.5, OBS_FACET);
+      V.box(0, 13.6, 12.2, 5.2, 0.26, 0.8, OBS_FACET2[1]);
+      V.box(0, 13.95, 11.35, 6.8, 0.08, 1.62, LAVA_MID, { glow: 0.9 });
+      // frieze panel + CITADEL text
+      V.box(0, 28.9, 10.72, 14.5, 3.35, 0.3, "#090711");
+      V.box(0, 27.42, 10.76, 14.8, 0.22, 0.4, GOLD);
+      V.box(0, 30.38, 10.76, 14.8, 0.22, 0.4, GOLD);
+      V.text("CITADEL", 0, 28.04, 11.02, { size: 0.3, thickness: 0.28, color: "#ffd67a", glow: 1.2, align: "center" });
+      // crenellated crown + gable crest on top of the frontispiece
+      for (let px = -6.4; px <= 6.41; px += 3.2) {
+        V.box(px, 32.3, 10.1, 1.7, 1.7, 1.0, OBS);
+        V.box(px, 32.3, 6.1, 1.7, 1.7, 1.0, OBS);
+      }
+      V.box(0, 31.9, fz, 12.6, 0.5, 4.6, OBS_FACET);
+      V.box(0, 32.35, fz - 0.1, 10.4, 0.42, 4.0, OBS);
+      V.box(0, 32.75, fz - 0.2, 7.6, 0.42, 3.4, OBS_FACET);
+      V.box(0, 33.15, fz - 0.3, 4.6, 0.42, 2.4, OBS);
+      V.box(0, 33.55, fz - 0.4, 2.2, 0.45, 1.4, OBS_FACET);
+      V.box(0, 34.3, fz - 0.4, 0.5, 1.2, 0.5, GOLD);
+      V.box(0, 35.3, fz - 0.4, 0.85, 1.2, 0.85, VOID, { rot: [0, 45, 0], glow: 2.2 });
+      V.box(0, 36.25, fz - 0.4, 0.42, 0.7, 0.42, VOID_HOT, { glow: 2.5 });
+      // flame braziers flanking the keep door
+      brazier(-3.5, Y0, 12.6, 1.05);
+      brazier(3.5, Y0, 12.6, 1.05);
+
+      /* roof terrace parapet (top of the main drum, y=30.0) */
+      for (let i = 0; i < kN; i += 2) {
+        const a = (i + 0.5) / kN * 360, ar = a * DEG;
+        V.box(KX + Math.sin(ar) * 11.7, 30.9, KZ + Math.cos(ar) * 11.7, 2.15, 1.8, 1.0, OBS_FACET[i % OBS_FACET.length], { rot: [0, a, 0] });
+      }
+      ring(KX, 30.18, KZ, 12.1, kN, 4.8, 0.34, 0.4, GOLD, {});
+      // four little roof spires on the terrace rim
+      for (const a of [45, 135, 225, 315]) {
+        const ar = a * DEG;
+        const px = KX + Math.sin(ar) * 10.6, pz = KZ + Math.cos(ar) * 10.6;
+        tower(px, pz, 30.0, 32.6, 1.35, { n: 6, facet: 1.3, crown: false, roof: 4.4, tipCol: CYAN_G, bands: 0 });
+      }
+
+      /* upper tier  y 30.0 .. 42.0 */
+      const uR = 8.6, uN = 16, uLevels = 8, uH = 12.0 / uLevels;
+      for (let l = 0; l < uLevels; l++) {
+        ring(KX, 30.0 + (l + 0.5) * uH, KZ, uR, uN, 3.6, uH * 1.01, 1.8, OBS_FACET2, {});
+      }
+      for (const yy of [30.45, 36.0, 41.45]) ring(KX, yy, KZ, uR + 0.12, uN, 3.72, 0.42, 2.05, GOLD, {});
+      // violet-lit lancet windows
+      for (let k = 0; k < 8; k++) {
+        const a = 22.5 + k * 45, ar = a * DEG, rr = 9.52;
+        const wc = WIN_VOID[k % WIN_VOID.length];
+        V.box(KX + Math.sin(ar) * (rr + 0.02), 34.4, KZ + Math.cos(ar) * (rr + 0.02), 1.45, 4.2, 0.22, "#0b0912", { rot: [0, a, 0] });
+        V.box(KX + Math.sin(ar) * (rr + 0.13), 34.25, KZ + Math.cos(ar) * (rr + 0.13), 0.72, 3.4, 0.16, wc, { rot: [0, a, 0], glow: 1.9 });
+        V.box(KX + Math.sin(ar) * (rr + 0.13), 36.5, KZ + Math.cos(ar) * (rr + 0.13), 0.5, 0.5, 0.16, wc, { rot: [0, a, 45], glow: 1.9 });
+        V.box(KX + Math.sin(ar) * (rr + 0.13), 31.0, KZ + Math.cos(ar) * (rr + 0.13), 0.5, 0.5, 0.16, wc, { rot: [0, a, 45], glow: 1.7 });
+      }
+      // banners on the upper tier
+      banner(KX + Math.sin(38 * DEG) * 9.75, 38.9, KZ + Math.cos(38 * DEG) * 9.75, 38, 1.75, 5.6);
+      banner(KX + Math.sin(-38 * DEG) * 9.75, 38.9, KZ + Math.cos(-38 * DEG) * 9.75, -38, 1.75, 5.6);
+
+      /* flying buttresses (7 piers, no pier in front of the frontispiece) */
+      for (const a of [45, 90, 135, 180, 225, 270, 315]) {
+        const ar = a * DEG;
+        const sx = Math.sin(ar), cz = Math.cos(ar);
+        const bx = KX + sx * 14.6, bz = KZ + cz * 14.6;
+        V.box(bx, 12.6, bz, 2.7, 2.2, 3.2, BASALT, { rot: [0, a, 0] });
+        V.box(bx, 19.0, bz, 2.0, 11.2, 2.5, OBS_FACET, { rot: [0, a, 0] });
+        V.box(bx, 24.95, bz, 2.55, 0.55, 3.0, GOLD, { rot: [0, a, 0] });
+        V.box(bx, 25.75, bz, 0.72, 1.1, 0.72, a % 2 === 0 ? CYAN_G : VOID, { glow: 2.0, rot: [0, a + 45, 0] });
+        // arched strut
+        const ox = KX + sx * 13.7, oz = KZ + cz * 13.7;
+        const ix = KX + sx * 9.25, iz = KZ + cz * 9.25;
+        V.rope(ox, 25.2, oz, ix, 36.4, iz, -2.1, 0.95, OBS, { segments: 8 });
+        V.rope(ox, 25.0, oz, ix, 36.15, iz, -1.95, 0.3, GOLD, { segments: 8 });
+        V.box(ix + sx * 0.2, 36.7, iz + cz * 0.2, 0.9, 1.25, 0.9, a % 2 === 0 ? VOID : CYAN_G, { glow: 2.0, rot: [0, a + 45, 0] });
+      }
+
+      /* spire  y 42 .. 62 */
+      ring(KX, 42.55, KZ, 6.9, 16, 2.9, 1.1, 2.2, OBS_FACET, {});
+      ring(KX, 42.0, KZ, 6.35, 16, 2.7, 0.42, 0.5, GOLD, {});
+      const sR0 = 6.0, sR1 = 1.5, sY0 = 43.1, sY1 = 62.0;
+      const sLevels = 13;
+      const sH = (sY1 - sY0) / sLevels;
+      for (let k = 0; k < sLevels; k++) {
+        const u = (k + 0.5) / sLevels;
+        const rr = sR0 + (sR1 - sR0) * u;
+        const nn = k < 5 ? 16 : (k < 9 ? 12 : 8);
+        ring(KX, sY0 + (k + 0.5) * sH, KZ, rr, nn, 2 * Math.PI * rr / nn * 1.12, sH * 1.02, 1.6, OBS_FACET2, { phase: k < 5 ? 0 : 15 });
+      }
+      const spireR = (y) => sR0 + (sR1 - sR0) * (y - sY0) / (sY1 - sY0);
+      for (const yy of [43.35, 50.6, 57.2]) {
+        const rr = spireR(yy) + 0.12;
+        ring(KX, yy, KZ, rr, 16, 2 * Math.PI * rr / 16 * 1.14, 0.36, 2.0, GOLD, {});
+      }
+      // energy conduits climbing the spire
+      for (let k = 0; k < 4; k++) {
+        const a = k * 90 + 45, ar = a * DEG;
+        for (let s = 0; s < 6; s++) {
+          const yy = 45.2 + s * 2.75;
+          const rr = spireR(yy) + 0.82;
+          V.box(KX + Math.sin(ar) * rr, yy, KZ + Math.cos(ar) * rr, 0.34, 2.35, 0.3, s % 2 ? CYAN_G : VOID, { rot: [0, a, 0], glow: 1.8 });
+          if (s % 2 === 0) V.box(KX + Math.sin(ar) * (rr + 0.06), yy + 0.15, KZ + Math.cos(ar) * (rr + 0.06), 0.52, 0.52, 0.36, VOID_HOT, { rot: [0, a, 0], glow: 2.3 });
+        }
+      }
+      // crown of obsidian spikes around the spire
+      ring(KX, 56.9, KZ, spireR(56.9) + 0.25, 10, 1.7, 0.6, 2.2, GOLD, {});
+      for (let i = 0; i < 10; i++) {
+        const a = i * 36 + 18, ar = a * DEG;
+        const sx = Math.sin(ar), cz = Math.cos(ar);
+        const rb = spireR(56.9) + 0.5;
+        V.line(KX + sx * rb, 57.2, KZ + cz * rb, KX + sx * (rb + 3.9), 62.6, KZ + cz * (rb + 3.9), 0.56, OBS, {});
+        V.box(KX + sx * (rb + 4.15), 63.05, KZ + cz * (rb + 4.15), 0.42, 0.42, 0.42, i % 2 ? GOLD : VOID, { glow: i % 2 ? 0.7 : 2.1, rot: [0, 45, 0] });
+      }
+      // summit platform ring
+      ring(KX, 62.15, KZ, 2.5, 8, 2.1, 0.75, 1.8, GOLD, {});
+      ring(KX, 62.65, KZ, 1.85, 8, 1.65, 0.34, 1.5, LAVA_HOT, { glow: 1.9 });
+      ring(KX, 63.15, KZ, 2.35, 8, 1.9, 0.75, 1.9, OBS_FACET, {});
+
+      /* beacon crystal (y 63.4 .. 73.6) */
+      const bc = (y, w, h, col, glow, rotY = 45) => V.box(KX, y, KZ, w, h, w, col, { rot: [0, rotY, 0], glow });
+      bc(64.4, 2.1, 2.2, "#7450dc", 1.2);
+      bc(66.2, 2.75, 2.5, "#8864ea", 1.4);
+      bc(68.3, 2.25, 2.3, "#7450dc", 1.35);
+      bc(70.2, 1.6, 2.05, "#45b6e6", 1.5);
+      bc(72.0, 0.95, 1.95, "#a88ef5", 1.75);
+      this.coreH = V.dyn(KX, 68.2, KZ, 0.6, 2.8, 0.6, "#b49bff", { glow: 1.5, rot: [0, 45, 0] });
+      // crystal cluster shards around the base
+      for (let i = 0; i < 6; i++) {
+        const a = i * 60 + 15, ar = a * DEG;
+        const r = 1.55, len = i % 2 ? 2.4 : 3.3;
+        V.line(KX + Math.sin(ar) * r, 63.4, KZ + Math.cos(ar) * r, KX + Math.sin(ar) * (r + 1.0), 63.4 + len, KZ + Math.cos(ar) * (r + 1.0), 0.72, i % 2 ? "#8f6cff" : "#6fd6ff", { glow: 1.5 });
+        V.box(KX + Math.sin(ar) * (r + 1.12), 63.6 + len, KZ + Math.cos(ar) * (r + 1.12), 0.5, 0.62, 0.5, i % 2 ? VOID : CYAN_G, { glow: 2.0, rot: [0, 45, 0] });
+      }
+      for (let i = 0; i < 4; i++) {
+        const a = i * 90 + 45, ar = a * DEG;
+        const h = V.dyn(KX + Math.sin(ar) * 3.0, 67.5, KZ + Math.cos(ar) * 3.0, 0.66, 1.35, 0.66, i % 2 ? CYAN_G : "#9b7bff", { glow: 1.9, rot: [0, 45, 0] });
+        this.orbShards.push({ h, ph: i * 1.57, col: i % 2 ? CYAN_G : VOID });
+      }
+      // rotating beacon light beams
+      const mkBeam = (col, core, len) => {
+        const g = V.group({ x: KX, y: 68.6, z: KZ, dynamic: true });
+        V.box(0, 0, 0, len, 0.3, 0.3, col, { group: g, glow: 0.8 });
+        V.box(0, 0, 0, len * 0.45, 0.44, 0.44, core, { group: g, glow: 1.4 });
+        V.box(len * 0.52, 0, 0, 0.52, 0.52, 0.52, core, { group: g, glow: 1.8, rot: [0, 45, 0] });
+        return g;
+      };
+      this.beamA = mkBeam("#6fc0ee", "#c6ebff", 34);
+      this.beamB = mkBeam("#a07ee8", "#d6c6ff", 26);
+    }
+
+    /* =================================================== 8. OBSERVATORY (west court) */
+    {
+      const ox = -18.2, oz = 14.0;
+      tower(ox, oz, Y0, 30.5, 3.3, { n: 10, facet: 1.5, crown: false, winLevels: [0.3, 0.62], winCols: WIN_VOID, winGlow: 1.85, bands: 3 });
+      // open crown platform
+      ring(ox, 30.95, oz, 3.95, 10, 2.6, 0.9, 2.2, OBS_FACET, {});
+      ring(ox, 31.5, oz, 3.7, 10, 2.65, 0.26, 0.42, GOLD, {});
+      for (let i = 0; i < 10; i += 2) {
+        const a = (i + 0.5) / 10 * 360, ar = a * DEG;
+        V.box(ox + Math.sin(ar) * 3.8, 32.1, oz + Math.cos(ar) * 3.8, 1.5, 1.1, 0.7, OBS_FACET[i % 6], { rot: [0, a, 0] });
+      }
+      // central pedestal + static ring cradle
+      V.box(ox, 32.2, oz, 1.0, 2.2, 1.0, OBS_FACET);
+      V.box(ox, 33.45, oz, 1.5, 0.35, 1.5, GOLD, { rot: [0, 45, 0] });
+      // glowing orb core (dynamic pulse)
+      this.orbCore = V.dyn(ox, 35.4, oz, 1.7, 1.7, 1.7, VOID_HOT, { glow: 2.2, rot: [0, 45, 0] });
+      const mkRing = (tilt, n, r, w, col, glow) => {
+        const g = V.group({ x: ox, y: 35.4, z: oz, dynamic: true, rot: [tilt, 0, tilt * 0.5] });
+        ring(0, 0, 0, r, n, 2 * Math.PI * r / n * 1.05, 0.26, 0.34, col, { group: g, glow });
+        for (let i = 0; i < n; i += 3) {
+          const a = (i + 0.5) / n * 360, ar = a * DEG;
+          V.box(Math.sin(ar) * r, 0.22, Math.cos(ar) * r, 0.42, 0.42, 0.42, glow ? VOID_HOT : GOLD, { group: g, glow: glow ? 2.2 : 0.4, rot: [0, a + 45, 0] });
+        }
+        return g;
+      };
+      this.armA = mkRing(64, 12, 2.7, 0.3, GOLD, false);
+      this.armB = mkRing(-38, 10, 3.3, 0.26, "#c4a6ff", true);
+      // arcane beam pillar rising from the orb
+      V.box(ox, 37.5, oz, 0.5, 2.6, 0.5, VOID, { glow: 1.8 });
+      V.box(ox, 39.5, oz, 0.9, 0.9, 0.9, CYAN_G, { rot: [0, 45, 0], glow: 2.2 });
+    }
+
+    /* =================================================== 9. INNER TOWERS & HALL */
+    // tall left-rear spire tower
+    tower(-18.5, -15.0, 12.8, 42.0, 4.0, { n: 12, facet: 1.55, roof: 12.5, bands: 5, winLevels: [0.22, 0.44, 0.64, 0.82], winCols: WIN_WARM, tipCol: CYAN_G, tipGold: true, taper: 0.06 });
+    banner(-18.5, 35.8, -15.0 + 4.65, 0, 1.7, 5.4);
+    // right-rear tower
+    tower(18.2, -15.2, 12.8, 39.0, 3.8, { n: 12, facet: 1.5, roof: 11.5, bands: 4, winLevels: [0.24, 0.48, 0.72], winCols: WIN_VOID, tipCol: VOID, tipGold: true, taper: 0.05 });
+    banner(18.2, 33.6, -15.2 + 4.4, 0, 1.6, 5.0, CRIMSON, CRIMSON_D, LAVA_HOT);
+    // small turret attached to the keep's left flank
+    tower(-16.5, 4.6, 13.2, 27.0, 2.7, { n: 10, facet: 1.35, roof: 7.2, bands: 2, winLevels: [0.45], winCols: WIN_WARM });
+
+    // back hall / barracks against the rear wall
+    {
+      const bx = 0, bz = -20.3, bw = 15.0, bd = 4.8, by = Y0, bh = 5.6;
+      V.box(bx, by + bh / 2, bz, bw, bh, bd, OBS);
+      V.box(bx, by + 0.8, bz, bw + 0.5, 1.6, bd + 0.5, BASALT);
+      V.box(bx, by + bh - 0.25, bz, bw + 0.4, 0.36, bd + 0.4, GOLD);
+      // stepped roof
+      for (let k = 0; k < 5; k++) {
+        V.box(bx, by + bh + 0.35 + k * 0.62, bz, bw + 0.8 - k * 2.6, 0.66, bd + 0.9 - k * 0.55, k % 2 ? "#1c1829" : "#221c33");
+      }
+      V.box(bx, by + bh + 3.65, bz, 1.0, 0.6, bd - 1.6, GOLD);
+      // glowing arched windows on the rear/hall front
+      for (let i = 0; i < 5; i++) {
+        const wx = -5.6 + i * 2.8;
+        V.box(wx, by + 3.1, bz + bd / 2 + 0.06, 1.25, 2.5, 0.2, "#0b0912");
+        V.box(wx, by + 3.0, bz + bd / 2 + 0.16, 0.66, 1.9, 0.16, WIN_WARM[i % 4], { glow: 1.75 });
+        V.box(wx, by + 4.44, bz + bd / 2 + 0.16, 0.46, 0.46, 0.16, WIN_WARM[i % 4], { rot: [0, 0, 45], glow: 1.6 });
+      }
+      // little bell turret
+      tower(bx + 4.5, bz, by + bh + 2.2, by + bh + 6.2, 1.5, { n: 8, facet: 1.25, crown: false, roof: 3.6, tipCol: LAVA_HOT, bands: 1 });
+    }
+
+    // weapon rack, crates and a training dummy in the courtyard (east side)
+    {
+      const cx = 15.5, cz = 13.0;
+      V.box(cx, Y0 + 0.5, cz, 3.4, 1.0, 1.2, "#2a2135");
+      V.box(cx, Y0 + 1.1, cz, 3.8, 0.22, 1.4, GOLD);
+      for (let i = 0; i < 5; i++) {
+        V.line(cx - 1.2 + i * 0.6, Y0 + 0.9, cz, cx - 1.45 + i * 0.6, Y0 + 3.4, cz + 0.15, 0.16, i % 2 ? "#5a5470" : GOLD, {});
+        V.box(cx - 1.45 + i * 0.6, Y0 + 3.55, cz + 0.15, 0.3, 0.5, 0.16, "#6a6488");
+      }
+      const cr = [[12.2, 14.2, 1.2], [13.4, 14.8, 1.0], [12.6, 14.7, 0.8]];
+      for (const [x, z, s] of cr) {
+        V.box(x, Y0 + s / 2, z, s, s, s, "#3a2e3c", { rot: [0, 14, 0] });
+        V.box(x, Y0 + s + 0.01, z, s * 0.7, 0.08, s * 0.7, "#4a3c4c", { rot: [0, 14, 0] });
+      }
+      brazier(16.7, Y0, 17.2, 0.9);
+    }
+
+    /* =================================================== 10. FORGE TERRACE (east cliff) */
+    {
+      const tx = 33.75, tz = 18.6, tTop = 12.4;
+      // massive stepped base
+      for (let x = 28.2; x <= 39.4; x += 2.8) {
+        for (let z = 12.6; z <= 24.8; z += 2.8) {
+          V.box(x, 6.35, z, 2.8, 11.8, 2.8, V.pick([BASALT, "#2a1e22", "#1f181f"]));
+          V.box(x, tTop - 0.3, z, 2.8, 0.62, 2.8, (Math.round(x / 2.8) + Math.round(z / 2.8)) % 2 ? "#2a2233" : "#221b2b");
+        }
+      }
+      // retaining buttresses on the outer face
+      for (const z of [14.0, 18.0, 22.0]) {
+        V.box(40.6, 6.5, z, 1.6, 12.4, 2.0, OBS_FACET);
+        V.box(40.7, 12.55, z, 1.9, 0.45, 2.3, GOLD);
+      }
+      // parapet on the south & east edges (with a gap at the flume)
+      for (let x = 28.4; x <= 39.4; x += 2.6) {
+        if (x > 39) continue;
+        V.box(x, tTop + 0.55, 25.3, 2.4, 1.1, 0.7, OBS_FACET[x % 2 ? 0 : 2]);
+        V.box(x, tTop + 1.15, 25.3, 0.7, 0.4, 0.85, GOLD);
+      }
+      for (const z of [13.2, 16.2, 22.6, 24.8]) {
+        V.box(40.65, tTop + 0.55, z, 0.7, 1.1, 2.4, OBS_FACET);
+      }
+      // low steps up from the island slope on the north-west corner
+      for (let i = 0; i < 2; i++) V.box(28.6, tTop - 0.32 - i * 0.45, 11.9 - i * 0.22, 3.6, 0.55, 1.5 + i * 0.5, i % 2 ? "#2a2233" : OBS_FACET[1]);
+
+      // forge hall  x 28.6..38.4 (9.8 wide), z 13.8..23.8 (10 deep)
+      const hx = 33.5, hz = 18.8, hw = 10.4, hd = 10.0, hBase = tTop, hTop = 19.4;
+      V.box(hx, hBase + 0.7, hz, hw + 0.6, 1.4, hd + 0.6, BASALT);
+      V.box(hx, hBase + 1.48, hz, hw + 0.7, 0.3, hd + 0.7, GOLD);
+      V.box(hx, (hBase + hTop) / 2 + 0.7, hz, hw, hTop - hBase - 0.7, hd, OBS);
+      // corner stone ribs
+      for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
+        V.box(hx + sx * (hw / 2 - 0.2), (hBase + hTop) / 2, hz + sz * (hd / 2 - 0.2), 1.1, hTop - hBase, 1.1, OBS_FACET[sx > 0 ? 1 : 3], {});
+        V.box(hx + sx * (hw / 2 - 0.2), hTop + 0.4, hz + sz * (hd / 2 - 0.2), 1.3, 0.9, 1.3, GOLD);
+        V.box(hx + sx * (hw / 2 - 0.2), hTop + 1.2, hz + sz * (hd / 2 - 0.2), 0.55, 0.85, 0.55, LAVA_HOT, { glow: 2.0, rot: [0, 45, 0] });
+      }
+      // gold trim under the eaves
+      V.box(hx, hTop - 0.3, hz, hw + 0.45, 0.34, hd + 0.45, GOLD);
+      // gable roof (ridge along Z)
+      for (let k = 0; k < 6; k++) {
+        V.box(hx, hTop + 0.36 + k * 0.7, hz, hw + 0.9 - k * 1.72, 0.74, hd + 0.9 - k * 0.42, k % 2 ? "#1b1729" : "#231d35");
+      }
+      V.box(hx, hTop + 0.62 + 5 * 0.7, hz, 0.7, 0.55, hd - 1.8, GOLD);
+      // roof ridge vents
+      for (const vz of [15.6, 22.0]) V.box(hx, hTop + 4.4, vz, 1.3, 1.2, 1.3, OBS_FACET[1]);
+      // glowing dormer vents on the gable slope
+      for (const dx of [-2.6, 2.6]) {
+        V.box(hx + dx, hTop + 2.3, hz + 3.6, 1.3, 1.2, 1.3, OBS_FACET[3]);
+        V.box(hx + dx, hTop + 2.4, hz + 4.27, 0.7, 0.7, 0.14, "#ff9a2e", { glow: 1.85, rot: [0, 0, 45] });
+      }
+
+      // furnace mouth on the front (+Z) face
+      const ff = hz + hd / 2;     // 23.8
+      V.box(hx, hBase + 3.4, ff + 0.06, 5.2, 6.0, 0.3, "#08060d");
+      V.box(hx, hBase + 3.1, ff + 0.2, 4.1, 5.0, 0.16, "#ff6a1a", { glow: 1.6 });
+      V.box(hx, hBase + 2.4, ff + 0.3, 2.6, 3.2, 0.12, "#ffd257", { glow: 2.15 });
+      V.box(hx, hBase + 2.0, ff + 0.36, 1.1, 1.8, 0.1, "#fff6c8", { glow: 2.5 });
+      for (let i = 0; i < 5; i++) V.box(hx - 1.8 + i * 0.9, hBase + 3.0, ff + 0.42, 0.18, 4.6, 0.2, IRON);
+      for (const yy of [hBase + 1.6, hBase + 3.2, hBase + 4.8]) V.box(hx, yy, ff + 0.44, 4.4, 0.2, 0.24, "#3d3a52");
+      // arch voussoirs around the furnace mouth
+      for (let i = 0; i < 9; i++) {
+        const th = (8 + i * 20.5) * DEG;
+        V.box(hx + Math.cos(th) * 2.85, hBase + 5.0 + Math.sin(th) * 2.85, ff + 0.3, 1.05, 1.15, 0.8, i % 2 === 0 ? GOLD : OBS_FACET[2], { rot: [0, 0, th / DEG - 90] });
+      }
+      for (const sx of [-1, 1]) V.box(hx + sx * 3.15, hBase + 3.3, ff + 0.25, 0.62, 6.4, 0.55, GOLD);
+      // FORGE sign
+      V.box(hx, hBase + 8.1, ff + 0.04, 10.6, 2.6, 0.26, "#090711");
+      V.box(hx, hBase + 6.82, ff + 0.08, 10.8, 0.18, 0.32, GOLD);
+      V.box(hx, hBase + 9.42, ff + 0.08, 10.8, 0.18, 0.32, GOLD);
+      V.text("FORGE", hx, hBase + 7.2, ff + 0.4, { size: 0.36, thickness: 0.3, color: "#ffd67a", glow: 1.25, align: "center" });
+      // glowing rose-window vent above the sign
+      V.box(hx, hBase + 9.62, ff + 0.08, 1.5, 1.5, 0.22, "#0b0912", { rot: [0, 0, 45] });
+      V.box(hx, hBase + 9.62, ff + 0.18, 0.92, 0.92, 0.16, "#ffb238", { rot: [0, 0, 45], glow: 1.95 });
+      for (const sx of [-1, 1]) V.box(hx + sx * 3.9, hBase + 9.55, ff + 0.08, 0.6, 1.9, 0.18, "#ff9a2e", { glow: 1.75 });
+
+      // side windows (east & west faces)
+      for (const sx of [-1, 1]) {
+        for (const wz of [16.4, 20.6]) {
+          V.box(hx + sx * (hw / 2 + 0.06), hBase + 5.4, wz, 0.22, 2.6, 1.3, "#0b0912");
+          V.box(hx + sx * (hw / 2 + 0.16), hBase + 5.3, wz, 0.16, 1.9, 0.66, "#ff9a32", { glow: 1.8 });
+        }
+      }
+
+      /* chimneys */
+      const chimney = (cx, cz, yBase, yTop, w) => {
+        const segs = Math.max(3, Math.round((yTop - yBase) / 2.3));
+        const sh = (yTop - yBase) / segs;
+        const brickA = ["#4a2a30", "#3c2228", "#55323a", "#44262c"];
+        for (let k = 0; k < segs; k++) {
+          const ww = w * (1 - 0.16 * (k / segs));
+          V.box(cx, yBase + (k + 0.5) * sh, cz, ww, sh * 1.01, ww, brickA[k % 4], {});
+          if (k === 1 || k === segs - 2) V.box(cx, yBase + (k + 0.1) * sh, cz, ww + 0.3, 0.3, ww + 0.3, k === 1 ? LAVA_MID : GOLD, { glow: k === 1 ? 1.4 : 0 });
+          if (k === segs - 1) V.box(cx, yBase + (k + 0.1) * sh, cz, ww + 0.4, 0.38, ww + 0.4, GOLD);
+          // glowing crack strips on the visible faces
+          if (k % 2 === 0) {
+            V.box(cx + ww * 0.32, yBase + (k + 0.5) * sh, cz + ww / 2 + 0.02, 0.22, sh * 0.72, 0.12, LAVA_MID, { glow: 1.5 });
+            V.box(cx + ww / 2 + 0.02, yBase + (k + 0.5) * sh, cz - ww * 0.28, 0.12, sh * 0.72, 0.22, LAVA_DEEP, { glow: 1.4 });
+          }
+        }
+        // flared crown with spikes
+        V.box(cx, yTop + 0.4, cz, w * 1.3, 1.1, w * 1.3, "#3c2228");
+        V.box(cx, yTop + 1.0, cz, w * 1.5, 0.32, w * 1.5, GOLD);
+        V.box(cx, yTop + 1.12, cz, w * 0.95, 0.3, w * 0.95, "#ffb238", { glow: 2.0 });
+        V.box(cx, yTop + 1.36, cz, w * 0.54, 0.32, w * 0.54, "#fff3b0", { glow: 2.4 });
+        for (const [dx, dz] of [[-1, 0], [1, 0], [0, -1], [0, 1]]) {
+          V.box(cx + dx * w * 0.68, yTop + 0.9, cz + dz * w * 0.68, 0.42, 1.6, 0.42, OBS_FACET[4], { rot: [dx * 12, 45, dz * 12] });
+        }
+        // heat glow bracket
+        V.box(cx, yBase + 1.2, cz, w + 0.6, 0.4, w + 0.6, LAVA_MID, { glow: 1.2 });
+        return [cx, yTop + 1.8, cz];
+      };
+      const c1 = chimney(29.7, 15.8, 23.2, 36.4, 2.7);
+      const c2 = chimney(37.2, 17.4, 23.6, 34.2, 2.2);
+      this.vents.push({ x: c1[0], y: c1[1], z: c1[2], rise: 6, count: 15, s0: 0.85, s1: 2.2, col: "#33283c #3c2e46 #2a2234", speed: 0.6, driftX: 2.6 },
+                      { x: c2[0], y: c2[1], z: c2[2], rise: 5, count: 12, s0: 0.75, s1: 1.9, col: "#33283c #3c2e46 #2a2234", speed: 0.6, driftX: 2.4 });
+
+      /* anvil, ingots & crates on the terrace */
+      V.box(29.7, tTop + 0.35, 22.4, 1.4, 0.7, 1.0, "#2a2836");
+      V.box(29.7, tTop + 0.85, 22.4, 0.8, 0.5, 0.6, "#22202c");
+      V.box(29.7, tTop + 1.28, 22.4, 1.8, 0.36, 0.8, "#3d3a52");
+      V.box(29.5, tTop + 1.58, 22.4, 0.8, 0.24, 0.42, LAVA_HOT, { glow: 1.9, rot: [0, 12, 0] });
+      V.box(31.1, tTop + 0.4, 24.3, 1.1, 0.8, 1.1, "#3a2e3c", { rot: [0, 20, 0] });
+      V.box(32.2, tTop + 0.32, 24.5, 0.8, 0.64, 0.8, "#33283a", { rot: [0, -12, 0] });
+      // weapon/ingot moulds along the hall wall
+      for (let i = 0; i < 4; i++) V.box(28.9 + i * 0.9, tTop + 0.55, 20.6, 0.6, 0.5, 0.9, i % 2 ? "#3d3a52" : "#2a2836", {});
+      brazier(39.4, tTop, 24.4, 0.95);
+
+      /* molten flume + lava fall over the cliff (east edge) */
+      const flZ = 19.8, flY = 12.95;
+      // trough
+      V.box(38.4, flY - 0.25, flZ, 3.2, 0.6, 3.2, OBS_DARK);
+      for (const dz of [-1.45, 1.45]) V.box(39.6, flY + 0.25, flZ + dz, 6.2, 0.9, 0.55, OBS_FACET[2]);
+      V.box(39.4, flY + 0.16, flZ, 4.4, 0.2, 2.3, LAVA_MID, { glow: 1.8 });
+      V.box(39.4, flY + 0.27, flZ, 4.2, 0.12, 1.0, LAVA_HOT, { glow: 2.2 });
+      // lip pouring over the edge
+      V.box(42.55, flY + 0.05, flZ, 0.7, 0.45, 2.6, LAVA_MID, { glow: 1.9 });
+      V.box(42.7, flY - 0.15, flZ, 0.5, 0.6, 1.6, LAVA_HOT, { glow: 2.3 });
+      // tall basalt support pier from the sea
+      V.box(41.4, 6.4, flZ, 2.2, 12.6, 3.4, OBS_FACET[0]);
+      V.box(41.4, 1.0, flZ, 2.8, 2.0, 4.0, BASALT);
+      V.box(41.4, 12.65, flZ, 2.6, 0.4, 3.8, GOLD);
+      V.box(41.4, 0.38, flZ, 4.4, 0.55, 5.2, LAVA_MID, { glow: 1.7 });
+      // glowing splash pool at the sea
+      V.box(43.2, 0.36, flZ, 5.4, 0.52, 4.6, LAVA_MID, { glow: 1.75 });
+      V.box(43.2, 0.62, flZ, 3.0, 0.44, 2.6, LAVA_HOT, { glow: 2.2 });
+      V.box(43.1, 0.8, flZ, 1.3, 0.36, 1.2, LAVA_CORE, { glow: 2.4 });
+      // steam puffs from the pool
+      this.vents.push({ x: 43.2, y: 1.2, z: flZ, rise: 8, count: 12, s0: 0.85, s1: 2.2, col: "#5c3e50 #6c4a5c #4e3446", speed: 0.42, driftX: 2.0 });
+      this.falls.push({ x: 42.85, z: flZ, yTop: flY + 0.1, yBot: 0.7, count: 17, speed: 0.6, w: 1.8, d: 1.5, wy: 2.1 });
+    }
+
+    /* =================================================== 11. BRIDGE */
+    {
+      const z0 = 44.0, z1 = 65.4, deckTop = 10.5, deckH = 0.72;
+      const len = z1 - z0, segs = 10, sl = len / segs;
+      for (let i = 0; i < segs; i++) {
+        const zc = z0 + (i + 0.5) * sl;
+        V.box(0, deckTop - deckH / 2, zc, 7.4, deckH, sl + 0.02, i % 2 ? "#1e1a2c" : "#241f34");
+        for (const sx of [-1, 1]) V.box(sx * 3.55, deckTop + 0.05, zc, 0.32, 0.26, sl + 0.02, GOLD);
+      }
+      // spandrel body under the deck
+      V.box(0, 9.25, (z0 + z1) / 2, 7.2, 1.1, len, OBS_DARK);
+      // piers
+      const piers = [51.8, 58.2];
+      for (const pz of piers) {
+        V.box(0, 4.6, pz, 7.4, 9.2, 2.5, OBS_FACET[1]);
+        V.box(0, 9.45, pz, 8.2, 0.5, 3.1, GOLD);
+        V.box(0, 5.6, pz, 7.9, 0.34, 2.9, GOLD);
+        for (const sx of [-1, 1]) {
+          V.box(sx * 4.0, 4.8, pz, 1.0, 8.8, 2.0, BASALT);
+          V.box(sx * 4.05, 1.0, pz, 1.6, 2.0, 2.8, OBS_FACET[0]);
+        }
+        V.box(0, 0.38, pz, 9.2, 0.55, 4.4, LAVA_MID, { glow: 1.7 });
+        V.box(0, 0.62, pz, 5.0, 0.4, 2.6, LAVA_HOT, { glow: 2.15 });
+      }
+      // arched spandrels: 3 spans
+      const spans = [[z0 + 0.4, piers[0] - 1.25], [piers[0] + 1.25, piers[1] - 1.25], [piers[1] + 1.25, z1 - 0.25]];
+      for (const [a, b] of spans) {
+        const mid = (a + b) / 2, half = (b - a) / 2;
+        const n = Math.max(5, Math.round((b - a) / 0.95));
+        for (let i = 0; i < n; i++) {
+          const z = a + (i + 0.5) * (b - a) / n;
+          const dz = (z - mid) / half;
+          const yb = 4.9 + 3.65 * Math.sqrt(Math.max(0, 1 - dz * dz));
+          const top = 8.8;
+          if (top - yb > 0.25) V.box(0, (yb + top) / 2, z, 7.0, top - yb, (b - a) / n + 0.03, i % 2 ? "#221c33" : OBS_FACET[3]);
+          V.box(0, yb - 0.1, z, 7.7, 0.3, (b - a) / n + 0.04, GOLD);
+        }
+      }
+      // parapets + posts + torches
+      const postZ = [44.6, 51.8, 58.2, 64.8];
+      for (const sx of [-1, 1]) {
+        for (const pz of postZ) {
+          V.box(sx * 3.72, 11.65, pz, 1.35, 2.7, 1.35, OBS_FACET[2]);
+          V.box(sx * 3.72, 12.55, pz, 1.55, 0.28, 1.55, GOLD);
+          V.box(sx * 3.72, 13.05, pz, 1.75, 0.55, 1.75, IRON, { rot: [0, 45, 0] });
+          V.box(sx * 3.72, 13.32, pz, 1.1, 0.2, 1.1, "#ff7a1e", { glow: 1.9, rot: [0, 45, 0] });
+          addFlame(sx * 3.72, 13.4, pz, 0.6);
+        }
+        // parapet rails between posts
+        for (let i = 0; i < postZ.length - 1; i++) {
+          const a = postZ[i] + 0.9, b = postZ[i + 1] - 0.9;
+          const n = 2;
+          for (let k = 0; k < n; k++) {
+            const zc = a + (b - a) * (k + 0.5) / n;
+            V.box(sx * 3.72, 11.15, zc, 0.6, 1.1, (b - a) / n - 0.05, i % 2 ? "#221c33" : "#1a1628");
+            V.box(sx * 3.72, 11.75, zc, 0.8, 0.22, (b - a) / n - 0.05, GOLD);
+          }
+        }
+      }
+      // bridge banners on the two piers
+      banner(-4.62, 12.3, 51.8, -90, 1.2, 3.5, CRIMSON, CRIMSON_D, LAVA_HOT);
+      banner(4.62, 12.3, 51.8, 90, 1.2, 3.5, CRIMSON, CRIMSON_D, LAVA_HOT);
+      banner(-4.62, 12.3, 58.2, -90, 1.2, 3.5, CRIMSON, CRIMSON_D, VOID_HOT);
+      banner(4.62, 12.3, 58.2, 90, 1.2, 3.5, CRIMSON, CRIMSON_D, VOID_HOT);
+      // landing ramp onto the crag
+      V.box(0, 10.28, 65.9, 7.2, 0.5, 1.3, OBS_FACET[1]);
+      V.box(0, 9.9, 66.7, 7.0, 0.5, 0.8, OBS_FACET[3]);
+    }
+
+    /* =================================================== 12. FOREGROUND CRAG DRESSING */
+    {
+      // sentinels flanking the bridge landing
+      sentinel(-5.9, 10.0, 69.6, 0, 1.08, {});
+      sentinel(8.2, 10.0, 69.6, 0, 1.08, { gem: CYAN_G, eye: VOID_HOT });
+      // tilted obsidian obelisks
+      const obelisk = (x, y, z, h, tilt) => {
+        V.box(x, y + 0.5, z, 2.4, 1.0, 2.4, OBS_FACET[1]);
+        V.box(x, y + 1.15, z, 2.7, 0.3, 2.7, GOLD);
+        const tx = x + Math.sin(tilt[0] * DEG) * h * 0.5, tz = z + Math.sin(tilt[1] * DEG) * h * 0.5;
+        V.line(x, y + 1.2, z, tx, y + h, tz, 1.5, OBS_FACET[4], {});
+        V.line(x, y + 1.2, z, tx, y + h, tz, 0.62, "#2c2545", {});
+        for (const f of [0.34, 0.68]) {
+          V.box(x + (tx - x) * f, y + 1.2 + (h - 1.2) * f, z + (tz - z) * f, 1.72, 0.34, 1.72, GOLD, { rot: [tilt[0] * 0.6, 0, -tilt[1] * 0.6] });
+        }
+        V.box(tx, y + h + 0.5, tz, 0.8, 1.15, 0.8, "#8458ea", { rot: [0, 45, 0], glow: 1.8 });
+        V.box(tx, y + h + 1.35, tz, 0.38, 0.72, 0.38, "#a88ef5", { rot: [0, 45, 0], glow: 2.1 });
+        for (let k = 0; k < 4; k++) {
+          const f = 0.2 + k * 0.18;
+          V.box(x + (tx - x) * f, y + 1.2 + (h - 1.2) * f, z + (tz - z) * f + 0.62, 0.34, 0.55, 0.22, k % 2 ? VOID : CYAN_G, { glow: 1.9, rot: [0, 0, 45] });
+        }
+      };
+      obelisk(-10.5, 9.4, 73.0, 8.5, [14, 8]);
+      obelisk(14.0, 9.0, 72.5, 9.5, [-12, -16]);
+      // landing braziers & a small wayshrine arch
+      brazier(-1.4, 10.0, 76.2, 1.1);
+      brazier(3.6, 10.0, 76.2, 1.1);
+      V.box(-2.6, 11.0, 64.8, 1.3, 2.0, 1.3, OBS_FACET[1]);
+      V.box(2.6, 11.0, 64.8, 1.3, 2.0, 1.3, OBS_FACET[1]);
+      V.box(-2.6, 12.2, 64.8, 1.55, 0.3, 1.55, GOLD);
+      V.box(2.6, 12.2, 64.8, 1.55, 0.3, 1.55, GOLD);
+      // causeway lantern posts (island side of the bridge)
+      for (const sx of [-1, 1]) {
+        V.box(sx * 4.9, 11.1, 42.6, 1.0, 1.8, 1.0, OBS_FACET[2]);
+        V.box(sx * 4.9, 12.2, 42.6, 1.25, 0.3, 1.25, GOLD);
+        V.box(sx * 4.9, 12.65, 42.6, 0.72, 0.9, 0.72, "#ffb238", { glow: 2.1, rot: [0, 45, 0] });
+        addFlame(sx * 4.9, 12.25, 42.6, 0.6);
+      }
+
+      /* rune pylons chained along the gate causeway */
+      const pylonZ = [34.2, 38.4, 42.4];
+      for (const sx of [-1, 1]) {
+        let prev = null;
+        for (let k = 0; k < pylonZ.length; k++) {
+          const z = pylonZ[k], x = sx * (6.4 - k * 0.25);
+          const gY = Math.max(9.4, Math.round(islandH(x, z)));
+          V.box(x, gY + 0.55, z, 2.0, 1.1, 2.0, BASALT);
+          V.box(x, gY + 1.25, z, 2.25, 0.3, 2.25, GOLD);
+          for (let s = 0; s < 4; s++) {
+            V.box(x, gY + 2.0 + s * 1.75, z, 1.35 - s * 0.1, 1.78, 1.35 - s * 0.1, OBS_FACET[(s + k) % 6], {});
+          }
+          V.box(x, gY + 9.15, z, 2.05, 0.34, 2.05, GOLD);
+          V.box(x, gY + 9.95, z, 1.35, 1.35, 1.35, OBS_FACET[3], { rot: [0, 45, 0] });
+          V.box(x, gY + 10.0, z + 0.72, 0.5, 0.5, 0.2, k % 2 ? CYAN_G : "#ffb238", { rot: [0, 0, 45], glow: 2.1 });
+          V.box(x - sx * 0.72, gY + 10.0, z, 0.2, 0.5, 0.5, k % 2 ? CYAN_G : "#ffb238", { rot: [0, 0, 45], glow: 1.9 });
+          const topY = gY + 11.4;
+          V.box(x, topY + 0.2, z, 0.9, 1.1, 0.9, k % 2 ? "#8f6cff" : "#ff9a2e", { rot: [0, 45, 0], glow: 2.0 });
+          V.box(x, topY + 0.95, z, 0.42, 0.7, 0.42, VOID_HOT, { rot: [0, 45, 0], glow: 2.3 });
+          if (prev) {
+            V.rope(prev[0], prev[1], prev[2], x, topY - 1.2, z, 1.1, 0.2, "#3a3448", { segments: 7 });
+            const mz = (prev[2] + z) / 2, mx = (prev[0] + x) / 2;
+            V.box(mx, (prev[1] + topY - 1.2) / 2 - 1.15, mz, 0.62, 1.0, 0.62, "#ffb238", { rot: [0, 45, 0], glow: 2.05 });
+            V.box(mx, (prev[1] + topY - 1.2) / 2 - 0.45, mz, 0.8, 0.24, 0.8, GOLD);
+          }
+          prev = [x, topY - 1.2, z];
+        }
+      }
+
+      /* ruined watchpost on the crag's western shoulder */
+      {
+        const wx = -12.2, wz = 82.0;
+        const gy = Math.round(cragH(wx, wz) * 2) / 2;
+        V.box(wx, gy + 0.45, wz, 4.6, 0.9, 4.6, OBS_FACET[1]);
+        V.box(wx, gy + 0.95, wz, 5.0, 0.25, 5.0, GOLD);
+        for (const [dx, dz, h] of [[-1.8, -1.8, 4.6], [1.8, -1.8, 5.8], [-1.8, 1.8, 5.2], [1.8, 1.8, 2.4]]) {
+          V.box(wx + dx, gy + 1.1 + h / 2, wz + dz, 0.95, h, 0.95, OBS_FACET[2]);
+          V.box(wx + dx, gy + 1.25 + h, wz + dz, 1.15, 0.26, 1.15, GOLD);
+        }
+        V.box(wx, gy + 6.6, wz, 5.4, 0.4, 5.4, OBS_FACET[4]);
+        V.box(wx, gy + 7.1, wz, 4.2, 0.5, 4.2, OBS_FACET[0]);
+        V.box(wx, gy + 7.65, wz, 2.8, 0.55, 2.8, OBS_FACET[3]);
+        V.box(wx, gy + 8.3, wz, 1.2, 0.8, 1.2, "#8f6cff", { rot: [0, 45, 0], glow: 1.9 });
+        V.box(-1.2 + wx, gy + 1.25, wz + 1.3, 1.0, 1.0, 1.0, "#3a2e3c", { rot: [0, 18, 0] });
+        addFlame(wx, gy + 4.6, wz, 0.75);
+        V.box(wx, gy + 4.55, wz, 1.15, 0.22, 1.15, "#ff7a1e", { glow: 1.9, rot: [0, 45, 0] });
+      }
+    }
+
+    /* =================================================== 13. VOLCANO & DISTANT PEAKS */
+    {
+      const vx = -46, vz = -68, vh = 46, vr = 33;
+      const levels = 17, lh = vh / levels;
+      const vcols = "#1c161d #241c23 #2b2229 #151015 #322830";
+      for (let k = 0; k < levels; k++) {
+        const u = (k + 0.5) / levels;
+        const rr = vr * Math.pow(1 - u, 0.9) + 2.6;
+        const n = Math.max(8, Math.round(2 * Math.PI * rr / (rr * 0.52 + 3.5)));
+        const bw = 2 * Math.PI * rr / n * 1.3;
+        const y = 0.4 + (k + 0.5) * lh;
+        for (let i = 0; i < n; i++) {
+          const a = (i + 0.5) / n * 360 + (k % 2) * 180 / n;
+          const ar = a * DEG;
+          const jr = rr * (1 + 0.08 * Math.sin(i * 2.3 + k * 1.1));
+          V.box(vx + Math.sin(ar) * jr, y, vz + Math.cos(ar) * jr, bw, lh * 1.05, Math.max(3.2, rr * 0.52), vcols, { rot: [0, a, 0] });
+        }
+      }
+      // crater rim, molten lake & eruption glow
+      ring(vx, vh + 1.0, vz, 8.6, 10, 5.8, 2.4, 3.4, "#231a21", {});
+      ring(vx, vh + 0.7, vz, 6.4, 10, 4.4, 0.7, 3.0, LAVA_MID, { glow: 1.85 });
+      V.box(vx, vh + 1.1, vz, 8.2, 0.7, 8.2, LAVA_HOT, { glow: 2.15 });
+      V.box(vx, vh + 1.45, vz, 4.2, 0.5, 4.2, LAVA_CORE, { glow: 2.45 });
+      // glowing lava falls down the flank facing the citadel
+      const coneY = (u) => 0.4 + u * vh;
+      const coneR = (u) => vr * Math.pow(1 - u, 0.9) + 2.6;
+      for (const [angOff, startU, w] of [[1.05, 0.98, 2.0], [1.62, 0.9, 1.5], [0.7, 0.72, 1.3]]) {
+        const steps = Math.round((startU - 0.02) * 22);
+        for (let s = 0; s < steps; s++) {
+          const u = startU - (s / steps) * (startU - 0.02);
+          const a = angOff + 0.16 * Math.sin(s * 0.8 + angOff * 5);
+          const rr = coneR(u) + 1.6;
+          const col = s % 4 === 0 ? LAVA_CORE : (s % 4 === 1 ? LAVA_HOT : (s % 4 === 2 ? LAVA_MID : LAVA_HOT));
+          V.box(vx + Math.sin(a) * rr, coneY(u) + 0.7, vz + Math.cos(a) * rr, w + 0.5 * Math.sin(s * 1.3), 0.8, 2.6, col, { rot: [0, a / DEG, 0], glow: 1.8 + (s % 2) * 0.3 });
+        }
+      }
+      this.vents.push({ x: vx, y: vh + 2.0, z: vz, rise: 36, count: 46, s0: 1.5, s1: 4.4, col: "#3c2b40 #4a344c #32263a #563e50", speed: 0.05, driftX: 24, driftZ: 5, glow: 0.02 });
+      // embers from the crater
+      for (let i = 0; i < 34; i++) {
+        const h = V.dyn(vx + V.rand(-5, 5), vh + 3, vz + V.rand(-5, 5), V.rand(0.45, 0.95), V.rand(0.45, 0.95), V.rand(0.45, 0.95),
+          V.rand(0, 1) > 0.5 ? "#ffb238" : (V.rand(0, 1) > 0.5 ? "#ff6a1a" : "#ffe27a"), { glow: 2.1 });
+        this.embers.push({ h, x: vx + V.rand(-4.5, 4.5), y: vh + 2.5, z: vz + V.rand(-4.5, 4.5), s: V.rand(0.4, 0.85), rise: V.rand(26, 44), sp: V.rand(0.045, 0.085), ph: V.rand(0, 1), amp: V.rand(2, 5), wx: V.rand(-3, 5), wz: V.rand(-2, 4) });
+      }
+
+      // distant ridge peaks
+      const farPeaks = [
+        [-96, -30, 27, 27], [-88, -88, 39, 30], [-20, -108, 33, 34], [47, -92, 43, 32],
+        [80, -62, 35, 29], [102, -24, 24, 25], [28, -110, 26, 28], [-70, -112, 44, 34],
+        [-128, -62, 34, 30], [124, -74, 31, 28], [6, -138, 44, 40], [-118, 16, 20, 22], [132, 6, 22, 24],
+      ];
+      for (const [x, z, h, r] of farPeaks) peak(x, z, h, r, FAR_ROCK, { jag: 0.11 });
+      // glowing lava rivulets on the nearest far peak
+      for (let s = 0; s < 9; s++) {
+        const f = s / 9;
+        V.box(47 + (f - 0.5) * 10, 43 * (1 - f) + 3 + 0.8, -92 + f * 14, 2.0, 1.2, 2.4, s % 2 ? LAVA_MID : LAVA_HOT, { glow: 1.6 });
+      }
+
+      // sea stacks framing the lava sea
+      peak(-68, 24, 15, 9, "#1e1820 #272028 #30262e", { jag: 0.2 });
+      peak(-80, 46, 10, 8, "#1e1820 #272028 #30262e", { jag: 0.2 });
+      peak(-58, 58, 7, 6, "#1e1820 #272028 #30262e", { jag: 0.2 });
+      peak(60, 50, 12, 9, "#1e1820 #272028 #30262e", { jag: 0.2 });
+      peak(78, 44, 15, 9, "#1e1820 #272028 #30262e", { jag: 0.2 });
+      peak(53, 72, 8, 7, "#1e1820 #272028 #30262e", { jag: 0.2 });
+      peak(-36, 84, 6, 7, "#1e1820 #272028 #30262e", { jag: 0.22 });
+      peak(-45, 30, 11, 9, "#1e1820 #272028 #30262e", { jag: 0.22 });
+      peak(-56, 36, 6, 6, "#1e1820 #272028 #30262e", { jag: 0.22 });
+      shards(-45, 10.2, 30, 3.0, 8, { glow: CYAN_G });
+      crystal(-43.4, 10.8, 31.0, 1.9, CYAN_G);
+      crystal(-56, 5.6, 36, 1.5, VOID);
+      shards(-68, 14.2, 24, 3.0, 7, { glow: VOID });
+      shards(60, 11.2, 50, 2.8, 7, {});
+      shards(71, 14.2, 31, 2.6, 6, { glow: LAVA_HOT });
+      shards(78, 13.2, 44, 2.4, 6, { glow: LAVA_HOT });
+      shards(-80, 9.2, 46, 2.4, 6, {});
+      crystal(-58, 6.8, 58, 2.0, CYAN_G);
+    }
+
+    /* =================================================== 14. LAVA SEA BUBBLES / EMBERS */
+    for (let i = 0; i < 22; i++) {
+      let x, z;
+      if (i < 9) { x = V.rand(-40, 40); z = V.rand(66, 110); }
+      else if (i < 15) { x = V.rand(-95, -34); z = V.rand(4, 84); }
+      else { x = V.rand(46, 100); z = V.rand(-8, 90); }
+      if (cragH(x, z) > 1 || islandH(x, z) > 1) continue;
+      if (Math.abs(x) < 9 && z > 44 && z < 66) continue;     // bridge
+      const col = i % 3 === 0 ? LAVA_HOT : (i % 3 === 1 ? LAVA_MID : "#ff9a2e");
+      const h = V.dyn(x, 0.2, z, 1.2, 0.3, 1.2, col, { glow: 1.9, rot: [0, 45, 0] });
+      this.bubbles.push({ h, x, z, ph: V.rand(0, 6.28), s: V.rand(0.75, 1.5), col });
+    }
+
+    // rising cinders around the citadel and bridge (wind-blown)
+    for (let i = 0; i < 66; i++) {
+      const x = V.rand(-46, 46), z = V.rand(-30, 74);
+      const y = V.rand(2, 26);
+      const h = V.dyn(x, y, z, V.rand(0.22, 0.48), V.rand(0.22, 0.48), V.rand(0.22, 0.48),
+        V.pick(["#ffb238", "#ff6a1a", "#ffe27a", "#ff8a2a"]), { glow: 2.0 });
+      this.embers.push({ h, x, y: 0, z, s: V.rand(0.24, 0.5), rise: V.rand(34, 58), sp: V.rand(0.035, 0.07), ph: V.rand(0, 1), amp: V.rand(1.5, 4.5), wx: V.rand(3, 10), wz: V.rand(-5, 5), base: y });
+    }
+    // forge / brazier embers
+    const emberSources = [[29.7, 39.6, 15.8, 9], [37.2, 37.4, 17.4, 7], [42.85, 13.4, 19.8, 11]];
+    for (const [ex, ey, ez, cnt] of emberSources) {
+      for (let i = 0; i < cnt; i++) {
+        const h = V.dyn(ex, ey, ez, 0.42, 0.42, 0.42, V.pick(["#ffb238", "#ff8a2a", "#ffe27a"]), { glow: 2.1 });
+        this.embers.push({ h, x: ex + V.rand(-1.2, 1.2), y: ey, z: ez + V.rand(-1.2, 1.2), s: V.rand(0.3, 0.62), rise: V.rand(10, 20), sp: V.rand(0.14, 0.24), ph: V.rand(0, 1), amp: V.rand(0.8, 2.2), wx: V.rand(0.5, 3), wz: V.rand(-1, 1) });
+      }
+    }
+
+    /* =================================================== 15. DRAGON / LAVA WYRM */
+    {
+      // body group (local +X = forward)
+      const bg = V.group({ x: 0, y: 47, z: 30, dynamic: true });
+      const bd = (px, py, pz, w, h, d, col, opts = {}) => V.box(px, py, pz, w, h, d, col, Object.assign({ group: bg }, opts));
+      const bodyCol = "#2c2545", hiCol = "#443a6c";
+      bd(0, 0, 0, 5.0, 2.0, 2.5, bodyCol);
+      bd(0.3, 0.55, 0, 4.2, 0.72, 2.0, hiCol);
+      bd(2.1, 0.1, 0, 2.1, 2.35, 2.75, bodyCol);
+      bd(2.2, -0.95, 0, 1.7, 0.5, 1.7, "#ff7a1e", { glow: 1.25 });
+      // neck segments
+      V.line(3.2, 0.65, 0, 4.6, 1.35, 0, 1.3, bodyCol, { group: bg });
+      V.line(4.6, 1.35, 0, 5.9, 2.05, 0, 1.12, bodyCol, { group: bg });
+      bd(4.2, 1.55, 0, 0.9, 0.55, 1.3, hiCol);
+      // head
+      bd(6.55, 2.2, 0, 2.4, 1.35, 1.7, bodyCol);
+      bd(6.4, 2.85, 0, 1.5, 0.38, 1.2, hiCol);
+      bd(7.95, 2.02, 0, 1.5, 0.82, 1.05, bodyCol);
+      bd(8.55, 1.72, 0, 0.65, 0.34, 0.8, "#ffb238", { glow: 1.5 });
+      bd(7.05, 2.36, 0.86, 0.52, 0.28, 0.12, "#ffd35a", { glow: 2.4 });
+      bd(7.05, 2.36, -0.86, 0.52, 0.28, 0.12, "#ffd35a", { glow: 2.4 });
+      V.line(6.1, 2.85, 0.45, 5.15, 4.3, 0.95, 0.36, GOLD, { group: bg });
+      V.line(6.1, 2.85, -0.45, 5.15, 4.3, -0.95, 0.36, GOLD, { group: bg });
+      V.line(8.05, 2.4, 0.42, 7.75, 3.45, 0.72, 0.26, GOLD, { group: bg });
+      V.line(8.05, 2.4, -0.42, 7.75, 3.45, -0.72, 0.26, GOLD, { group: bg });
+      // dorsal spines / furnace ridge
+      for (let i = 0; i < 5; i++) {
+        const px = -1.6 + i * 1.05;
+        V.line(px, 0.95, 0, px - 0.45, 1.95 - Math.abs(i - 2) * 0.16, 0, 0.38, i % 2 ? "#ff7a1e" : "#ffb238", { group: bg, glow: 1.5 });
+      }
+      // belly glow plates
+      for (const px of [-1.2, 0.3, 1.8]) bd(px, -1.02, 0, 1.0, 0.34, 1.7, "#ff7a1e", { glow: 1.15 });
+      // tucked legs + claws
+      for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
+        bd(sx > 0 ? 1.7 : -1.6, -1.25, sz * 1.25, 1.5, 1.0, 1.0, bodyCol);
+        bd(sx > 0 ? 1.9 : -1.4, -1.72, sz * 1.45, 0.9, 0.34, 0.85, GOLD);
+      }
+      // tail
+      V.line(-2.4, 0.0, 0, -4.5, 0.45, 0.2, 1.35, bodyCol, { group: bg });
+      V.line(-4.5, 0.45, 0.2, -6.3, -0.1, 0.55, 1.0, bodyCol, { group: bg });
+      V.line(-6.3, -0.1, 0.55, -7.9, -0.85, 1.05, 0.72, bodyCol, { group: bg });
+      V.line(-7.9, -0.85, 1.05, -9.0, -1.35, 1.5, 0.46, bodyCol, { group: bg });
+      bd(-9.35, -1.4, 1.65, 1.5, 0.36, 1.05, "#ff7a1e", { glow: 1.6, rot: [0, 24, 0] });
+      bd(-9.8, -1.3, 1.85, 0.45, 1.25, 0.8, "#ffb238", { glow: 1.9, rot: [0, 24, 0] });
+      V.box(-3.2, 1.2, 0, 0.5, 0.7, 0.5, "#ff8a2a", { group: bg, glow: 1.5, rot: [0, 0, 30] });
+
+      // wings (separate dynamic groups so they can flap)
+      const mkWing = (side) => {
+        const g = V.group({ x: 0, y: 0, z: 0, dynamic: true });
+        const z = side;
+        const wl = (x1, y1, z1, x2, y2, z2, th, col, glow) => V.line(x1, y1, z1 * z, x2, y2, z2 * z, th, col, { group: g, glow });
+        const wb = (px, py, pz, w, h, d, col, opts = {}) => V.box(px, py, pz * z, w, h, d, col, Object.assign({ group: g }, opts));
+        wl(0.2, 0, 0.3, -1.0, 0.8, 4.6, 0.46, "#332b50", 0);
+        wl(-1.0, 0.8, 4.6, -2.6, 0.45, 9.4, 0.34, "#332b50", 0);
+        wl(-0.2, 0.05, 0.5, -2.9, 0.28, 5.2, 0.24, "#5a4d88", 0);
+        wl(-1.2, 0.7, 4.8, -4.5, 0.15, 8.6, 0.22, "#5a4d88", 0);
+        wb(-1.0, 0.16, 2.5, 2.7, 0.16, 4.2, "#7a1c30");
+        wb(-2.05, 0.3, 6.0, 2.7, 0.15, 3.3, "#8a2138");
+        wb(-2.7, 0.36, 8.6, 1.7, 0.14, 2.1, "#641525");
+        wb(-1.15, 0.26, 2.5, 0.24, 0.2, 3.6, "#ff6a1a", { glow: 1.35 });
+        wb(-2.5, 0.4, 6.4, 0.22, 0.2, 2.7, "#ff8a2a", { glow: 1.45 });
+        wb(-1.9, 0.5, 5.2, 1.8, 0.2, 0.24, "#ff6a1a", { glow: 1.3 });
+        wb(-2.95, 0.44, 9.85, 0.42, 0.32, 1.05, "#f2b84b");
+        return g;
+      };
+      const wlG = mkWing(1), wrG = mkWing(-1);
+      this.dragon = { bg, wlG, wrG };
+      // a couple of ambient embers around the wyrm's orbit
+      for (let i = 0; i < 12; i++) {
+        const h = V.dyn(0, 47, 30, 0.42, 0.42, 0.42, V.pick(["#ffb238", "#ff6a1a", "#ffe27a"]), { glow: 2.0 });
+        this.embers.push({ h, orbit: true, ph: i / 12 * TAU, rad: V.rand(0.6, 2.0), dy: V.rand(-2.5, 2.5), s: V.rand(0.28, 0.6), lag: V.rand(0.05, 0.5) });
+      }
+    }
+
+    /* =================================================== 16. MISC PLAZA DETAILS */
+    // crystal lamp posts along the plaza edges
+    for (const [lx, lz] of [[-11.6, 19.2], [11.6, 19.2], [-21.6, 15.4], [21.2, 15.2], [-21.2, -3.6], [21.0, -4.2], [-7.4, -21.0], [7.4, -21.0], [-21.4, 18.2], [21.0, 18.2]]) {
+      V.box(lx, Y0 + 0.45, lz, 1.1, 0.9, 1.1, OBS_FACET[1]);
+      V.box(lx, Y0 + 1.0, lz, 1.35, 0.26, 1.35, GOLD);
+      V.box(lx, Y0 + 2.3, lz, 0.55, 2.5, 0.55, OBS_FACET[4]);
+      V.box(lx, Y0 + 3.65, lz, 0.8, 0.26, 0.8, GOLD);
+      V.box(lx, Y0 + 4.3, lz, 0.8, 1.0, 0.8, (Math.round(lx) & 1) ? "#ff9a2e" : "#9b7bff", { rot: [0, 45, 0], glow: 1.95 });
+      V.box(lx, Y0 + 4.95, lz, 0.38, 0.62, 0.38, VOID_HOT, { rot: [0, 45, 0], glow: 2.25 });
+    }
+    // short rune obelisks marking the four plaza corners
+    for (const [ox_, oz_] of [[-21.0, 21.0], [21.4, 21.4], [-20.6, -20.6], [20.6, -20.4]]) {
+      const gy = Y0;
+      V.box(ox_, gy + 0.5, oz_, 1.9, 1.0, 1.9, BASALT);
+      V.box(ox_, gy + 1.12, oz_, 2.1, 0.26, 2.1, GOLD);
+      V.box(ox_, gy + 2.6, oz_, 1.25, 3.0, 1.25, OBS_FACET[2]);
+      V.box(ox_, gy + 4.1, oz_, 1.45, 0.28, 1.45, GOLD);
+      V.box(ox_ + 0.7, gy + 3.0, oz_, 0.2, 0.8, 0.4, LAVA_HOT, { rot: [0, 0, 45], glow: 1.9 });
+      V.box(ox_, gy + 5.0, oz_, 0.85, 1.1, 0.85, "#8f6cff", { rot: [0, 45, 0], glow: 2.0 });
+      V.box(ox_, gy + 5.7, oz_, 0.4, 0.7, 0.4, VOID_HOT, { rot: [0, 45, 0], glow: 2.3 });
+    }
+    // obsidian crystal garden pockets at the keep's back corners
+    crystal(-10.8, Y0, -13.0, 1.8, CYAN_G);
+    crystal(10.6, Y0, -12.8, 1.7, VOID);
+    crystal(-21.5, Y0, -6.5, 1.3, VOID);
+    crystal(21.0, Y0, -7.5, 1.4, CYAN_G);
+    // little chain booth / well in the west court
+    V.box(-12.4, Y0 + 0.9, 14.2, 2.4, 1.8, 2.4, OBS_FACET[1]);
+    V.box(-12.4, Y0 + 1.9, 14.2, 2.8, 0.3, 2.8, GOLD);
+    V.box(-12.4, Y0 + 2.2, 14.2, 1.6, 0.4, 1.6, LAVA_HOT, { glow: 1.9 });
+    addFlame(-12.4, Y0 + 2.3, 14.2, 0.7);
+    // hanging chains from keep buttresses to the upper tier (draped with lanterns)
+    for (const a of [90, 180, 270]) {
+      const ar = a * DEG, sx = Math.sin(ar), cz = Math.cos(ar);
+      const x1 = KX + sx * 13.7, z1 = KZ + cz * 13.7;
+      const x2 = KX + sx * 9.3, z2 = KZ + cz * 9.3;
+      V.rope(x1, 25.0, z1, x2, 34.4, z2, 0.9, 0.24, "#3a3448", { segments: 7 });
+      const mx = (x1 + x2) / 2, mz = (z1 + z2) / 2;
+      V.box(mx, 29.2, mz, 0.72, 1.1, 0.72, "#ffb238", { glow: 2.05, rot: [0, 45, 0] });
+      V.box(mx, 29.95, mz, 0.9, 0.24, 0.9, GOLD);
+    }
+
+    /* =================================================== 17. DYNAMIC POOLS */
+    for (const v of this.vents) {
+      for (let i = 0; i < v.count; i++) {
+        const h = V.dyn(v.x, v.y, v.z, v.s0, v.s0, v.s0, v.col, { glow: v.glow || 0 });
+        this.smoke.push({
+          h, v, i, ph: (i / v.count + i * 0.137) % 1,
+          jx: Math.sin(i * 2.3 + v.x) * v.s0 * 0.8,
+          jz: Math.cos(i * 1.7 + v.z) * v.s0 * 0.8,
+          dph: i * 1.31,
+        });
+      }
+    }
+      for (const ff of this.falls) {
+      ff.handles = [];
+      for (let i = 0; i < ff.count; i++) {
+        const h = V.dyn(ff.x, ff.yTop, ff.z, 1.2, ff.wy, 1.0, i % 4 === 0 ? LAVA_HOT : (i % 4 === 1 ? LAVA_MID : (i % 4 === 2 ? LAVA_DEEP : LAVA_MID)), { glow: 1.75 });
+        ff.handles.push(h);
+      }
+    }
+  },
+
+  /* ==================================================================== UPDATE */
+  update(V, t) {
+    const TAU_ = Math.PI * 2;
+
+    /* banners: gentle wind sway + roll */
+    for (const b of this.banners) {
+      const roll = 3.4 * Math.sin(t * 1.65 + b.ph) + 1.2 * Math.sin(t * 3.4 + b.ph * 2.1);
+      const sway = 2.2 * Math.sin(t * 2.3 + b.ph * 1.7);
+      b.g.set({ rot: [sway, b.rotY, roll] });
+    }
+
+    /* brazier / torch flames */
+    for (const f of this.flames) {
+      const k = 0.84 + 0.2 * Math.sin(t * 9.3 + f.ph) + 0.1 * Math.sin(t * 15.7 + f.ph * 2.3);
+      const ho = 1.05 * f.s * k;
+      f.outer.set({
+        y: f.yb + ho / 2,
+        w: 0.62 * f.s * (1.12 - 0.2 * k),
+        h: ho,
+        d: 0.62 * f.s * (1.12 - 0.2 * k),
+        glow: 1.65 + 0.45 * k,
+      });
+      const hi = 0.66 * f.s * (0.8 + 0.25 * Math.sin(t * 11.1 + f.ph * 1.6 + 1.2));
+      f.inner.set({
+        x: f.x + 0.05 * f.s * Math.sin(t * 6.1 + f.ph),
+        y: f.yb + hi / 2 + 0.02,
+        z: f.z + 0.05 * f.s * Math.cos(t * 5.3 + f.ph * 1.3),
+        w: 0.3 * f.s,
+        h: hi,
+        d: 0.3 * f.s,
+        glow: 2.05 + 0.3 * Math.sin(t * 12.7 + f.ph),
+      });
+    }
+
+    /* rising embers & cinders */
+    for (const e of this.embers) {
+      if (e.orbit) {
+        const a = 0.32 * (t - e.lag) - 0.04;
+        const R = 36;
+        const bx = KX + Math.cos(a) * R, bz = KZ + Math.sin(a) * R * 0.92;
+        const by = 51.2 + 2.2 * Math.sin(t * 0.62 + 0.8 - e.lag * 0.5);
+        e.h.set({
+          x: bx + Math.cos(a) * e.rad + Math.sin(t * 3 + e.ph) * 0.5,
+          y: by + e.dy + Math.sin(t * 2.2 + e.ph) * 0.7,
+          z: bz + Math.sin(a) * e.rad * 0.92 + Math.cos(t * 2.6 + e.ph) * 0.5,
+          w: e.s, h: e.s, d: e.s,
+          glow: 1.8 + 0.6 * Math.sin(t * 7 + e.ph * 3),
+        });
+        continue;
+      }
+      const life = ((t * e.sp + e.ph) % 1 + 1) % 1;
+      const fade = 1 - 0.55 * life;
+      e.h.set({
+        x: e.x + Math.sin(t * 0.8 + e.ph * 9) * e.amp * life + life * e.wx,
+        y: e.y + life * e.rise,
+        z: e.z + Math.cos(t * 0.7 + e.ph * 7) * e.amp * 0.7 * life + life * e.wz,
+        w: e.s * fade, h: e.s * fade, d: e.s * fade,
+        glow: 1.75 + 0.55 * Math.sin(t * 7.3 + e.ph * 21),
+      });
+    }
+
+    /* volcano & forge & steam smoke columns */
+    for (const s of this.smoke) {
+      const v = s.v;
+      const life = ((t * v.speed + s.ph) % 1 + 1) % 1;
+      const sz = v.s0 + (v.s1 - v.s0) * Math.pow(life, 0.75);
+      const env = life > 0.82 ? (1 - (life - 0.82) / 0.18) : 1;
+      const sway = Math.sin(t * 0.35 + s.dph) * (1.2 + life * 3.0);
+      const drift = v.driftX === undefined ? 7.5 : v.driftX;
+      s.h.set({
+        x: v.x + s.jx * (0.45 + life * 1.7) + sway * 1.6 + life * drift,
+        y: v.y + life * v.rise,
+        z: v.z + s.jz * (0.45 + life * 1.7) + Math.cos(t * 0.3 + s.dph * 1.4) * (1.0 + life * 2.8) + life * (v.driftZ === undefined ? 2.0 : v.driftZ),
+        w: sz * env * 1.08, h: sz * env * 0.86, d: sz * env * 1.02,
+      });
+    }
+
+    /* lava fall streaks */
+    for (const ff of this.falls) {
+      for (let i = 0; i < ff.count; i++) {
+        const h = ff.handles[i];
+        const life = ((t * ff.speed + i / ff.count) % 1 + 1) % 1;
+        const yy = ff.yTop - life * (ff.yTop - ff.yBot);
+        const wob = Math.sin(t * 4.2 + i * 2.1) * 0.16;
+        const col = (Math.floor(t * 3.1 + i * 0.37) % 4 === 0) ? LAVA_HOT : (((i + Math.floor(t * 2.3)) % 4 === 1) ? LAVA_MID : ((i + Math.floor(t * 1.7)) % 4 === 2 ? LAVA_DEEP : LAVA_MID));
+        h.set({
+          x: ff.x + wob + 0.35 * Math.sin(life * 5 + i),
+          y: yy,
+          z: ff.z + Math.cos(t * 3.7 + i * 1.7) * 0.14,
+          w: (ff.w + (i % 3) * 0.3) * (0.85 + 0.2 * Math.sin(t * 5 + i)),
+          h: ff.wy * (0.75 + 0.35 * Math.sin(t * 6.3 + i * 1.9)),
+          d: ff.d * (0.72 + 0.25 * Math.sin(t * 4.7 + i * 2.7)),
+          color: col,
+          glow: 1.65 + 0.3 * Math.sin(t * 8 + i),
+        });
+      }
+    }
+
+    /* lava sea bubbles */
+    for (const b of this.bubbles) {
+      const puls = 0.5 + 0.5 * Math.sin(t * 1.5 + b.ph);
+      const s = (0.35 + 0.95 * puls) * b.s;
+      b.h.set({
+        w: s, d: s * (0.9 + 0.2 * Math.sin(b.ph)),
+        h: 0.22 + 0.42 * puls,
+        y: 0.14 + 0.16 * puls,
+        glow: 1.55 + 0.7 * puls,
+        rot: [0, t * 20 + b.ph * 40, 0],
+      });
+    }
+
+    /* beacon crystal core pulse + orbiting shards */
+    if (this.coreH) {
+      const k = 0.78 + 0.24 * Math.sin(t * 1.9);
+      this.coreH.set({
+        w: 0.58 * k, h: 2.9 + 0.6 * Math.sin(t * 1.5 + 0.6), d: 0.58 * k,
+        glow: 1.35 + 0.35 * Math.sin(t * 2.3),
+        rot: [0, t * 30 + 45, 0],
+      });
+    }
+    for (let i = 0; i < this.orbShards.length; i++) {
+      const o = this.orbShards[i];
+      const a = t * 0.55 + i * TAU_ / this.orbShards.length;
+      const R = 2.95 + 0.25 * Math.sin(t * 0.9 + i);
+      o.h.set({
+        x: KX + Math.cos(a) * R,
+        y: 67.4 + Math.sin(t * 0.8 + i * 1.9) * 1.2,
+        z: KZ + Math.sin(a) * R,
+        w: 0.68, h: 1.4, d: 0.68,
+        rot: [t * 35 + i * 40, t * 55 + i * 30, 0],
+        glow: 1.8 + 0.5 * Math.sin(t * 3.1 + i * 1.4),
+      });
+    }
+
+    /* rotating beacon light beams */
+    if (this.beamA) this.beamA.set({ rot: [0, 25 + t * 17, 5.5 * Math.sin(t * 0.5)] });
+    if (this.beamB) this.beamB.set({ rot: [7 * Math.sin(t * 0.4), 105 - t * 13, 0] });
+
+    /* observatory armillary rings + orb */
+    if (this.armA) this.armA.set({ rot: [64, t * 24, 32] });
+    if (this.armB) this.armB.set({ rot: [-38, -t * 31 + 40, -19] });
+    if (this.orbCore) {
+      const k = 1 + 0.12 * Math.sin(t * 2.6);
+      this.orbCore.set({ w: 1.7 * k, h: 1.7 * k, d: 1.7 * k, glow: 1.95 + 0.5 * Math.sin(t * 3.2), rot: [0, t * 40 + 45, 0] });
+    }
+
+    /* the obsidian wyrm circling the great keep */
+    if (this.dragon) {
+      const R = 36, omega = 0.32, a = 0.32 * t - 0.04;
+      const bx = KX + Math.cos(a) * R, bz = KZ + Math.sin(a) * R * 0.92;
+      const by = 51.2 + 2.2 * Math.sin(t * 0.62 + 0.8);
+      const vxw = -Math.sin(a) * R * omega, vzw = Math.cos(a) * R * 0.92 * omega;
+      const ryDeg = Math.atan2(-vzw, vxw) / (Math.PI / 180);
+      const bank = -11 + 3.5 * Math.sin(t * 0.9);
+      const pitch = 4 * Math.sin(t * 1.1) + 2.5 * Math.cos(t * 0.62 + 0.8);
+      this.dragon.bg.set({ x: bx, y: by, z: bz, rot: [pitch, ryDeg, bank] });
+      const ry = ryDeg * Math.PI / 180;
+      const cs = Math.cos(ry), sn = Math.sin(ry);
+      const midFlap = 9 + 21 * Math.sin(t * 4.4);
+      const placeWing = (g, ox, oy, oz, side) => {
+        const wx = bx + ox * cs + oz * sn;
+        const wz = bz - ox * sn + oz * cs;
+          g.set({ x: wx, y: by + oy, z: wz, rot: [-side * midFlap * (2 / 3), ryDeg, bank * 0.55] });
+      };
+      placeWing(this.dragon.wlG, 0.6, 0.95, 1.0, 1);
+      placeWing(this.dragon.wrG, 0.6, 0.95, -1.0, -1);
+    }
+  },
+});
+})();
+
+/* Orbit / pan / zoom controls, viewpoint buttons and HUD for the voxel worlds. */
+(() => {
+'use strict';
+const world = window.world;
+if (!world) return;
+const canvas = document.getElementById('stage');
+const body = document.body;
+const capture = world.state().capture || location.search.includes('capture');
+
+/* Subtitle + per-scene viewpoint buttons */
+const sub = document.getElementById('hudSub');
+if (sub) sub.textContent = world.meta.subtitle || '';
+const actions = document.getElementById('actions');
+const autoBtn = document.getElementById('btnAuto');
+const hideBtn = document.getElementById('btnHide');
+const viewButtons = [];
+if (actions && autoBtn) {
+  const cams = [world.hero, ...world.shots];
+  const labels = ['Hero', ...(world.meta.shotLabels || []).slice(1)];
+  if (labels.length < cams.length) labels.push(...['Vista', 'Detail', 'Aerial'].slice(0, cams.length - labels.length));
+  cams.forEach((cam, i) => {
+    if (i > 0 && !world.shots[i - 1]) return;
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'pill';
+    b.innerHTML = `<span class="k">${i + 1}</span>${labels[i] || 'View ' + (i + 1)}`;
+    b.title = `Jump to camera ${i + 1} (${labels[i] || ''})`;
+    b.addEventListener('click', () => {
+      world.goTo(cam);
+      setActiveView(i);
+      b.blur();
+    });
+    actions.insertBefore(b, autoBtn);
+    viewButtons.push(b);
+  });
+}
+function setActiveView(i) {
+  viewButtons.forEach((b, j) => b.classList.toggle('on', j === i));
+}
+function refreshButtons() {
+  const st = world.state();
+  if (autoBtn) autoBtn.classList.toggle('on', !!st.autoOrbit);
+}
+refreshButtons();
+setActiveView(0);
+
+const desktopHint = document.querySelector('.hint .desktop');
+const mobileHint = document.querySelector('.hint .mobile');
+if (desktopHint && mobileHint && (matchMedia('(pointer: coarse)').matches || innerWidth < 760)) {
+  desktopHint.style.display = 'none';
+  mobileHint.style.display = 'inline';
+}
+
+if (autoBtn) {
+  autoBtn.addEventListener('click', () => {
+    world.setAutoOrbit(!world.state().autoOrbit);
+    refreshButtons();
+    autoBtn.blur();
+  });
+}
+function toggleHud() {
+  body.classList.toggle('hide-hud');
+}
+if (hideBtn) {
+  hideBtn.addEventListener('click', () => { toggleHud(); hideBtn.blur(); });
+}
+
+/* ---------------- pointer controls ---------------- */
+const pointers = new Map();
+let drag = null;
+let pinch = null;
+let viewTouched = false;
+
+function localPoint(e) {
+  const r = canvas.getBoundingClientRect();
+  return { x: e.clientX - r.left, y: e.clientY - r.top };
+}
+function touchGesture() {
+  const pts = [...pointers.values()];
+  if (pts.length < 2) return null;
+  const a = pts[0], b = pts[1];
+  return {
+    dist: Math.hypot(a.x - b.x, a.y - b.y),
+    mx: (a.x + b.x) / 2,
+    my: (a.y + b.y) / 2,
+  };
+}
+function stopAuto() {
+  if (world.state().autoOrbit) {
+    world.setAutoOrbit(false);
+    refreshButtons();
+  }
+}
+
+canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+canvas.addEventListener('pointerdown', (e) => {
+  const p = localPoint(e);
+  pointers.set(e.pointerId, p);
+  try { canvas.setPointerCapture(e.pointerId); } catch (_) {}
+  canvas.focus({ preventScroll: true });
+  stopAuto();
+  if (!viewTouched) { setActiveView(-1); viewTouched = true; }
+  if (pointers.size === 1) {
+    const panMode = e.button === 2 || e.button === 1 || e.shiftKey;
+    drag = { mode: panMode ? 'pan' : 'orbit', x: p.x, y: p.y };
+    pinch = null;
+  } else if (pointers.size === 2) {
+    drag = null;
+    pinch = touchGesture();
+  }
+});
+canvas.addEventListener('pointermove', (e) => {
+  if (!pointers.has(e.pointerId)) return;
+  const p = localPoint(e);
+  const prev = pointers.get(e.pointerId);
+  pointers.set(e.pointerId, p);
+  if (pointers.size === 1 && drag) {
+    const dx = p.x - drag.x, dy = p.y - drag.y;
+    drag.x = p.x; drag.y = p.y;
+    if (drag.mode === 'pan') world.pan(dx, dy);
+    else world.orbit(dx, dy);
+  } else if (pointers.size === 2) {
+    const g = touchGesture();
+    if (g && pinch) {
+      if (g.dist > 1 && pinch.dist > 1) world.zoom(pinch.dist / g.dist);
+      world.pan(g.mx - pinch.mx, g.my - pinch.my);
+    }
+    pinch = g;
+  }
+});
+function endPointer(e) {
+  pointers.delete(e.pointerId);
+  try { canvas.releasePointerCapture(e.pointerId); } catch (_) {}
+  if (pointers.size === 1) {
+    const only = [...pointers.values()][0];
+    drag = { mode: 'orbit', x: only.x, y: only.y };
+    pinch = null;
+  } else if (pointers.size === 0) {
+    drag = null; pinch = null;
+  }
+}
+canvas.addEventListener('pointerup', endPointer);
+canvas.addEventListener('pointercancel', endPointer);
+canvas.addEventListener('wheel', (e) => {
+  e.preventDefault();
+  stopAuto();
+  if (!viewTouched) { setActiveView(-1); viewTouched = true; }
+  world.zoom(Math.exp(e.deltaY * 0.0013));
+}, { passive: false });
+canvas.addEventListener('dblclick', () => {
+  world.reset();
+  setActiveView(0);
+  viewTouched = false;
+});
+
+/* ---------------- keyboard ---------------- */
+window.addEventListener('keydown', (e) => {
+  if (e.metaKey || e.ctrlKey || e.altKey) return;
+  const k = e.code;
+  if (k === 'Space') {
+    e.preventDefault();
+    world.setPlaying(!world.state().live);
+  } else if (k === 'KeyH') {
+    e.preventDefault();
+    toggleHud();
+  } else if (k === 'KeyO') {
+    e.preventDefault();
+    world.setAutoOrbit(!world.state().autoOrbit);
+    refreshButtons();
+  } else if (k === 'KeyR' || k === 'Home') {
+    e.preventDefault();
+    world.reset();
+    setActiveView(0);
+    viewTouched = false;
+  } else if (k === 'ArrowLeft' || k === 'ArrowRight') {
+    e.preventDefault();
+    stopAuto();
+    setActiveView(-1); viewTouched = true;
+    world.orbit(k === 'ArrowLeft' ? -44 : 44, 0);
+  } else if (k === 'ArrowUp' || k === 'ArrowDown') {
+    e.preventDefault();
+    stopAuto();
+    setActiveView(-1); viewTouched = true;
+    world.zoom(k === 'ArrowUp' ? 0.88 : 1.14);
+  } else if (k === 'Digit1' || k === 'Digit2' || k === 'Digit3' || k === 'Digit4') {
+    const i = Number(k.slice(-1)) - 1;
+    const cams = [world.hero, ...world.shots];
+    if (cams[i]) {
+      world.goTo(cams[i]);
+      setActiveView(i);
+      viewTouched = false;
+    }
+  }
+});
+
+/* keep HUD button states in sync if the engine changes anything */
+setInterval(refreshButtons, 500);
+})();
+
+</script>
+</body>
+</html>

@@ -1,13 +1,13 @@
 """Prepare a clean, logged N-world benchmark run with configurable parallelism and mode.
 
-Default: 16 worlds, 16 parallel agents, scratch mode.
+Default: 16 worlds, 16 parallel agents, scratch mode, creative prompts.
 
 Examples:
   python3 tools/prepare_run.py my-run --model "Model Name"
   python3 tools/prepare_run.py classic-8 --model "Model Name" --worlds 8 --parallel 8
   python3 tools/prepare_run.py rig-16p --model "DeepSeek v4.1 Flash" --hardware "4x DGX Spark" \\
       --worlds 16 --parallel 16 --mode fixed-engine --max-passes 4
-  python3 tools/prepare_run.py creative-16 --model "Model Name" --prompt-style creative
+  python3 tools/prepare_run.py standard-16 --model "Model Name" --prompt-style standard
   python3 tools/prepare_run.py custom --model "Model Name" --select 1,2,9,14 --parallel 4
 """
 
@@ -151,6 +151,7 @@ def prepare(
     hardware="",
     worlds_count=catalog.DEFAULT_WORLDS,
     select=None,
+    seeds=None,
     parallel=None,
     mode="scratch",
     prompt_style=catalog.DEFAULT_PROMPT_STYLE,
@@ -169,7 +170,7 @@ def prepare(
         raise ValueError(f"Prompt style must be one of {catalog.VALID_PROMPT_STYLES}, got {prompt_style!r}")
 
     cat = catalog.load_catalog(ROOT)
-    selected = catalog.select_worlds(cat["worlds"], count=worlds_count, select=select)
+    selected = catalog.select_worlds(cat["worlds"], count=worlds_count, select=select, allow_duplicates=True, seeds=seeds)
     n = len(selected)
     parallel_agents = n if parallel is None else int(parallel)
     if parallel_agents < 1:
@@ -202,14 +203,10 @@ def prepare(
     for w in selected:
         world_dir = dest / w["id"]
         world_dir.mkdir(parents=True, exist_ok=True)
-        existing_prompt = ROOT / w["id"] / "prompt.md"
-        if prompt_style == "standard" and existing_prompt.is_file():
-            shutil.copyfile(existing_prompt, world_dir / "prompt.md")
-        else:
-            (world_dir / "prompt.md").write_text(
-                catalog.prompt_markdown(w, prompt_style=prompt_style),
-                encoding="utf-8",
-            )
+        (world_dir / "prompt.md").write_text(
+            catalog.prompt_markdown(w, prompt_style=prompt_style),
+            encoding="utf-8",
+        )
 
     resolved_defaults = catalog.resolve_model_defaults(model)
     sampling_cfg = {
@@ -243,6 +240,25 @@ def prepare(
         "worlds": [w["id"] for w in selected],
         "record_source": True,
     }
+    has_custom_specs = any(
+        (w.get("base_id") and w["base_id"] != w["id"]) or w.get("seed") is not None
+        for w in selected
+    )
+    if has_custom_specs:
+        run_cfg["world_specs"] = [
+            {
+                k: v
+                for k, v in {
+                    "id": w["id"],
+                    "base_id": w.get("base_id") or w["id"],
+                    "title": w["title"],
+                    "variant": w.get("variant"),
+                    "seed": w.get("seed"),
+                }.items()
+                if v is not None
+            }
+            for w in selected
+        ]
     if budget:
         run_cfg["budget"] = budget
 
@@ -286,7 +302,7 @@ def main():
         "--prompt-style",
         choices=catalog.VALID_PROMPT_STYLES,
         default=catalog.DEFAULT_PROMPT_STYLE,
-        help="Prompt style: standard (default detailed prompts) or creative (open-ended theme prompts)",
+        help="Prompt style: creative (default open-ended theme prompts) or standard (canonical detailed prompts)",
     )
     parser.add_argument("--temperature", type=float, default=None, help="Optional sampling temperature override (defaults to model recommendation)")
     parser.add_argument("--top-p", type=float, default=None, help="Optional sampling top_p override")

@@ -1,0 +1,51 @@
+{
+  "generated_at": "2026-12-18T12:01:37Z",
+  "runs": [
+    {
+      "id": "deepseek-v4.1-flash-24w",
+      "label": "DeepSeek v4.1 Flash (1214)",
+      "path": "examples/deepseek-v4.1-flash-24w",
+      "hardware": "",
+      "mode": "fixed-engine",
+      "prompt_style": "creative",
+      "world_count": 24,
+      "parallel_agents": 24,
+      "worlds": [
+        "medieval-castle",
+        "mediterranean-harbor",
+        "floating-sky-island",
+        "pirate-cove",
+        "jungle-temple",
+        "treehouse-village",
+        "cyberpunk-alley",
+        "alpine-village",
+        "venetian-canal",
+        "botanical-conservatory",
+        "coral-reef-galleon",
+        "desert-oasis",
+        "japanese-onsen",
+        "grand-pier-carnival",
+        "dwarven-forge",
+        "arctic-aurora-outpost",
+        "orbital-space-station",
+        "steampunk-clocktower",
+        "solarpunk-terraces",
+        "sakura-train-crossing",
+        "ancient-library",
+        "volcanic-citadel",
+        "moroccan-souk",
+        "bioluminescent-cavern"
+      ],
+      "has_stats": true,
+      "has_contact_sheet": true,
+      "contact_sheet": "contact-sheet.webp",
+      "has_highlight_reel": false,
+      "rendered_voxels": 566493,
+      "output_tokens": 3754666,
+      "parallel_tok_s": 352.85,
+      "duration_label": "2h 57m",
+      "is_root": false,
+      "is_example": true
+    }
+  ]
+}

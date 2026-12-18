@@ -21,3 +21,7 @@ runs/
 .captures/
 comparisons/
 releases/
+
+# Committed playable examples (override root generated-output ignores)
+!examples/
+!examples/**
