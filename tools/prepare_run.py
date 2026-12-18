@@ -1,0 +1,334 @@
+"""Prepare a clean, logged N-world benchmark run with configurable parallelism and mode.
+
+Default: 16 worlds, 16 parallel agents, scratch mode.
+
+Examples:
+  python3 tools/prepare_run.py my-run --model "Model Name"
+  python3 tools/prepare_run.py classic-8 --model "Model Name" --worlds 8 --parallel 8
+  python3 tools/prepare_run.py rig-16p --model "DeepSeek v4.1 Flash" --hardware "4x DGX Spark" \\
+      --worlds 16 --parallel 16 --mode fixed-engine --max-passes 4
+  python3 tools/prepare_run.py creative-16 --model "Model Name" --prompt-style creative
+  python3 tools/prepare_run.py custom --model "Model Name" --select 1,2,9,14 --parallel 4
+"""
+
+import argparse
+import json
+import re
+import shutil
+from pathlib import Path
+
+import catalog
+
+ROOT = catalog.ROOT
+
+SHARED_FILES = [
+    "AGENTS.md",
+    "README.md",
+    "index.html",
+    "worlds.json",
+    ".gitignore",
+    "tools/catalog.py",
+    "tools/build_log.py",
+    "tools/agent_events.py",
+    "tools/browserlib.py",
+    "tools/verify.py",
+    "tools/stats.py",
+    "tools/sheet.py",
+    "tools/film.py",
+    "tools/film_overlay.js",
+    "tools/check_media.py",
+    "tools/judge.py",
+    "tools/arena.py",
+    "tools/arena.html",
+    "traces/.gitignore",
+]
+
+FIXED_ENGINE_FILES = [
+    "src/frame.html",
+    "src/engine.js",
+    "src/controls.js",
+    "docs/SCENE_GUIDE.md",
+    "tools/build.py",
+    "tools/capture.py",
+    "tools/preview.py",
+]
+
+
+def build_start_md(world_list, parallel_agents, mode, budget, prompt_style=catalog.DEFAULT_PROMPT_STYLE):
+    n = len(world_list)
+    ids_line = ", ".join(w["id"] for w in world_list)
+    prompt_style_notes = {
+        "standard": "Standard detailed benchmark prompts from `worlds.json`.",
+        "creative": (
+            "Open-ended theme-only creative prompts (`prompt_creative` in `worlds.json`) — "
+            "each agent has full artistic freedom over composition, mood, time of day, and world-building details."
+        ),
+    }[prompt_style]
+    mode_notes = {
+        "scratch": (
+            "Each world is built from scratch as a fully self-contained `<world-id>/index.html`. "
+            "No shared engine is pre-supplied; all parallel agents can begin immediately at t=0."
+        ),
+        "studio": (
+            "A lead agent designs and verifies a shared renderer/engine under `src/`, then "
+            f"{parallel_agents} parallel scene-author agents build each world and assemble standalone HTML files."
+        ),
+        "fixed-engine": (
+            "A pinned reference renderer (`src/frame.html`, `src/engine.js`, `src/controls.js`) and "
+            "`docs/SCENE_GUIDE.md` are pre-supplied so all "
+            f"{parallel_agents} parallel agents can start authoring `src/<world-id>.js` immediately at t=0 "
+            "with zero serial warm-up. Do not modify `src/engine.js`, `src/controls.js`, or `src/frame.html`."
+        ),
+    }[mode]
+
+    budget_lines = []
+    if budget.get("max_passes"):
+        budget_lines.append(f"- Max review passes per world: **{budget['max_passes']}**")
+    if budget.get("max_minutes"):
+        budget_lines.append(f"- Max wall-clock budget: **{budget['max_minutes']} minutes**")
+    if budget.get("max_output_tokens_per_world"):
+        budget_lines.append(f"- Max output tokens per world: **{budget['max_output_tokens_per_world']:,}**")
+    budget_section = (
+        "\n## Budget Constraints\n\n" + "\n".join(budget_lines) + "\n"
+        if budget_lines
+        else ""
+    )
+
+    return f"""# Fresh {n}-World Voxel Benchmark Run
+
+Read `AGENTS.md` and complete the full benchmark here. Use only this folder as your project. Do not modify `worlds.json`, `index.html`, or any `<world-id>/prompt.md`.
+
+## Run Configuration (`tools/run.json`)
+
+- **Worlds ({n})**: {ids_line}
+- **Parallel agents**: `{parallel_agents}` concurrent scene-authoring agents
+- **Mode**: `{mode}` — {mode_notes}
+- **Prompt style**: `{prompt_style}` — {prompt_style_notes}
+{budget_section}
+## Mandatory Parallel Agent Execution
+
+**Do NOT build these {n} worlds sequentially in a single agent loop.** Act as the coordinator and spawn **{parallel_agents} parallel worker agents** (one per world, up to `{parallel_agents}` in flight concurrently):
+
+1. {"Start all parallel workers immediately at `t = 0`." if mode in ("scratch", "fixed-engine") else "Build and verify the shared engine under `src/` first, then immediately spawn all parallel scene-author workers together."}
+2. Assign each worker strictly one world ID (`<world-id>`). Each worker may ONLY write `{"<world-id>/index.html" if mode == "scratch" else "src/<world-id>.js"}` and `.captures/agents/<world-id>/`.
+3. Each worker must read `<world-id>/prompt.md`, build and visually verify its world (`python3 tools/verify.py <world-id>`), and write `.captures/agents/<world-id>/timing.json` (`started_at`, `finished_at`, `iterations`).
+4. Wait for all {n} workers to complete, then run `python3 tools/stats.py`, `python3 tools/sheet.py`, `python3 tools/film.py`, and `python3 tools/verify.py --gallery`.
+
+## Recording the Run
+
+The run configuration and model label live in `tools/run.json`. Replace `SCENE` with the exact world folder ID and `FILE.jpg` with your browser screenshot. Keep previews outside the scene folders (for example in `.captures/`).
+
+1. Before starting each world, run `python3 tools/build_log.py start SCENE` and record a brief design plan:
+   `python3 tools/build_log.py plan SCENE --goal "visual goal" --approach "concrete design choices"`.
+2. After the first render, each meaningful revision, and the final browser check, save a clean 16:9 JPEG and run:
+   `python3 tools/build_log.py snapshot SCENE --preview FILE.jpg --browser-errors N`.
+   Record failed renders before fixing them using `--error "shareable failure description"`.
+3. Inspect the render. Before editing, log `python3 tools/build_log.py critique SCENE --issue "..." --check "..."`.
+4. After each revision, record `python3 tools/build_log.py note SCENE --issue "..." --change "..." --check "..." --result "..." --outcome improved`.
+5. Record per-agent start/finish timestamps and iteration counts in `.captures/agents/SCENE/timing.json` so `tools/stats.py` can compute parallel throughput and concurrency utilization.
+6. Verify every scene with `python3 tools/verify.py`, compile metrics with `python3 tools/stats.py`, generate `contact-sheet.png` (`tools/sheet.py`), record `showcase.mp4` + `highlight-reel.mp4` (`tools/film.py`), and run `python3 tools/build_log.py export`.
+
+Preserve `.captures/` throughout the run. Leave files local.
+"""
+
+
+def parse_select(select_arg):
+    if not select_arg:
+        return None
+    items = []
+    for chunk in select_arg:
+        for part in str(chunk).split(","):
+            part = part.strip()
+            if part:
+                items.append(part)
+    return items or None
+
+
+def prepare(
+    name,
+    model,
+    *,
+    hardware="",
+    worlds_count=catalog.DEFAULT_WORLDS,
+    select=None,
+    parallel=None,
+    mode="scratch",
+    prompt_style=catalog.DEFAULT_PROMPT_STYLE,
+    sampling=None,
+    max_passes=None,
+    max_minutes=None,
+    max_tokens_per_world=None,
+    dest_root=None,
+):
+    if not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_-]{0,79}", name) or name in {"off", "local"}:
+        raise ValueError("Choose a distinct run name using letters, digits, - or _")
+    if mode not in catalog.VALID_MODES:
+        raise ValueError(f"Mode must be one of {catalog.VALID_MODES}, got {mode!r}")
+    prompt_style = (prompt_style or catalog.DEFAULT_PROMPT_STYLE).strip().lower()
+    if prompt_style not in catalog.VALID_PROMPT_STYLES:
+        raise ValueError(f"Prompt style must be one of {catalog.VALID_PROMPT_STYLES}, got {prompt_style!r}")
+
+    cat = catalog.load_catalog(ROOT)
+    selected = catalog.select_worlds(cat["worlds"], count=worlds_count, select=select)
+    n = len(selected)
+    parallel_agents = n if parallel is None else int(parallel)
+    if parallel_agents < 1:
+        raise ValueError("Parallel agent count must be at least 1")
+
+    budget = {}
+    if max_passes is not None:
+        budget["max_passes"] = int(max_passes)
+    if max_minutes is not None:
+        budget["max_minutes"] = int(max_minutes)
+    if max_tokens_per_world is not None:
+        budget["max_output_tokens_per_world"] = int(max_tokens_per_world)
+
+    base = Path(dest_root) if dest_root else ROOT / "runs"
+    dest = base / name
+    dest.mkdir(parents=True, exist_ok=False)
+
+    copy_list = list(SHARED_FILES)
+    if mode == "fixed-engine":
+        copy_list.extend(FIXED_ENGINE_FILES)
+
+    for rel in copy_list:
+        src = ROOT / rel
+        if not src.exists():
+            continue
+        dst = dest / rel
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(src, dst)
+
+    for w in selected:
+        world_dir = dest / w["id"]
+        world_dir.mkdir(parents=True, exist_ok=True)
+        existing_prompt = ROOT / w["id"] / "prompt.md"
+        if prompt_style == "standard" and existing_prompt.is_file():
+            shutil.copyfile(existing_prompt, world_dir / "prompt.md")
+        else:
+            (world_dir / "prompt.md").write_text(
+                catalog.prompt_markdown(w, prompt_style=prompt_style),
+                encoding="utf-8",
+            )
+
+    resolved_defaults = catalog.resolve_model_defaults(model)
+    sampling_cfg = {
+        "preset": resolved_defaults["id"],
+        "temperature": resolved_defaults["temperature"],
+        "top_p": resolved_defaults["top_p"],
+        "top_k": resolved_defaults["top_k"],
+        "thinking": resolved_defaults["thinking"],
+        "effort": resolved_defaults["effort"],
+        "source": "auto-default",
+        "note": resolved_defaults["note"],
+    }
+    if isinstance(sampling, dict) and sampling:
+        for key in ("preset", "temperature", "top_p", "top_k", "thinking", "effort", "provider", "note", "source"):
+            if key in sampling and sampling[key] is not None:
+                sampling_cfg[key] = sampling[key]
+        if "source" not in sampling:
+            sampling_cfg["source"] = "explicit"
+    sampling_cfg = {k: v for k, v in sampling_cfg.items() if v not in (None, "")}
+
+    run_cfg = {
+        "run": name,
+        "model": model,
+        "hardware": hardware,
+        "benchmark": catalog.benchmark_title(n),
+        "mode": mode,
+        "prompt_style": prompt_style,
+        "sampling": sampling_cfg,
+        "world_count": n,
+        "parallel_agents": parallel_agents,
+        "worlds": [w["id"] for w in selected],
+        "record_source": True,
+    }
+    if budget:
+        run_cfg["budget"] = budget
+
+    (dest / "tools" / "run.json").write_text(json.dumps(run_cfg, indent=2) + "\n", encoding="utf-8")
+    (dest / "START.md").write_text(
+        build_start_md(selected, parallel_agents, mode, budget, prompt_style=prompt_style),
+        encoding="utf-8",
+    )
+    return dest
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("run", help="Unique run identifier (letters, digits, - or _)")
+    parser.add_argument("--model", required=True, help="Human-readable model name")
+    parser.add_argument("--hardware", default="", help="Optional hardware label (e.g. '4x DGX Spark')")
+    parser.add_argument(
+        "--worlds",
+        type=int,
+        default=catalog.DEFAULT_WORLDS,
+        help=f"Number of worlds to include from worlds.json (default: {catalog.DEFAULT_WORLDS})",
+    )
+    parser.add_argument(
+        "--select",
+        action="append",
+        help="Explicit world IDs or 1-based catalog numbers (comma-separated or repeated); overrides --worlds",
+    )
+    parser.add_argument(
+        "--parallel",
+        type=int,
+        default=None,
+        help="Number of concurrent scene-authoring agents (default: matches world count, 16 by default)",
+    )
+    parser.add_argument(
+        "--mode",
+        choices=catalog.VALID_MODES,
+        default="scratch",
+        help="Benchmark mode: scratch (default), studio, or fixed-engine",
+    )
+    parser.add_argument(
+        "--prompt-style",
+        choices=catalog.VALID_PROMPT_STYLES,
+        default=catalog.DEFAULT_PROMPT_STYLE,
+        help="Prompt style: standard (default detailed prompts) or creative (open-ended theme prompts)",
+    )
+    parser.add_argument("--temperature", type=float, default=None, help="Optional sampling temperature override (defaults to model recommendation)")
+    parser.add_argument("--top-p", type=float, default=None, help="Optional sampling top_p override")
+    parser.add_argument("--top-k", type=int, default=None, help="Optional sampling top_k override")
+    parser.add_argument("--thinking", default=None, help="Optional thinking level (e.g. for Pi)")
+    parser.add_argument("--max-passes", type=int, default=None, help="Optional review-pass cap per world")
+    parser.add_argument("--max-minutes", type=int, default=None, help="Optional wall-clock budget in minutes")
+    parser.add_argument(
+        "--max-tokens-per-world",
+        type=int,
+        default=None,
+        help="Optional output-token budget per world",
+    )
+    parser.add_argument("--dest", default=None, help="Optional parent directory instead of runs/")
+    args = parser.parse_args()
+    sampling_overrides = {}
+    if args.temperature is not None:
+        sampling_overrides["temperature"] = args.temperature
+    if args.top_p is not None:
+        sampling_overrides["top_p"] = args.top_p
+    if args.top_k is not None:
+        sampling_overrides["top_k"] = args.top_k
+    if args.thinking is not None:
+        sampling_overrides["thinking"] = args.thinking
+
+    dest = prepare(
+        args.run,
+        args.model,
+        hardware=args.hardware,
+        worlds_count=args.worlds,
+        select=parse_select(args.select),
+        parallel=args.parallel,
+        mode=args.mode,
+        prompt_style=args.prompt_style,
+        sampling=sampling_overrides or None,
+        max_passes=args.max_passes,
+        max_minutes=args.max_minutes,
+        max_tokens_per_world=args.max_tokens_per_world,
+        dest_root=args.dest,
+    )
+    print(dest)
+
+
+if __name__ == "__main__":
+    main()

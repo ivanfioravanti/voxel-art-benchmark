@@ -1,0 +1,7 @@
+# Working logs and export bundles stay local. Named runs can be reviewed and committed.
+local.jsonl
+local/
+*.zip
+*.zip.tmp
+private/
+*/revisions/

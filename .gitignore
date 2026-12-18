@@ -1,6 +1,10 @@
 .DS_Store
 **/.DS_Store
 Thumbs.db
+__pycache__/
+*.pyc
+.venv/
+.ruff_cache/
 
 # Generated benchmark outputs (kept untracked in the clean template repo;
 # use `git add -f` or remove these lines if committing a model run on a branch)
@@ -10,3 +14,10 @@ contact-sheet.png
 highlight-reel.mp4
 teaser.mp4
 benchmark-stats.json
+tools/run.json
+
+# Local runs, captures, comparisons, and release staging
+runs/
+.captures/
+comparisons/
+releases/

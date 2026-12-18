@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>8-World Voxel Art Benchmark</title>
+  <title>Voxel Art Benchmark — Gallery &amp; Multi-Run Comparator</title>
   <style>
     :root {
       --bg: #0b0e14;
@@ -13,6 +13,7 @@
       --text: #eef2f9;
       --muted: #93a0b8;
       --accent: #63b3ed;
+      --gold: #f5cd7e;
       --green: #34d399;
       --header-h: 68px;
     }
@@ -35,28 +36,30 @@
       flex-direction: column;
     }
     header {
-      height: var(--header-h);
+      min-height: var(--header-h);
       flex-shrink: 0;
-      padding: 0 24px;
+      padding: 8px 20px;
       display: flex;
       align-items: center;
       justify-content: space-between;
-      gap: 16px;
+      gap: 14px;
       border-bottom: 1px solid var(--border);
-      background: rgba(11, 14, 20, 0.92);
+      background: rgba(11, 14, 20, 0.94);
       backdrop-filter: blur(12px);
       z-index: 10;
     }
     .brand {
       min-width: 0;
+      flex: 1 1 auto;
     }
     .brand-row {
       display: flex;
       align-items: center;
       gap: 10px;
+      flex-wrap: wrap;
     }
     header h1 {
-      font-size: 16px;
+      font-size: 15.5px;
       font-weight: 650;
       letter-spacing: -0.02em;
       white-space: nowrap;
@@ -83,8 +86,22 @@
       border-radius: 50%;
       background: #38bdf8;
     }
+    .mode-pill {
+      display: none;
+      font-size: 10.5px;
+      font-weight: 600;
+      color: #fde68a;
+      background: rgba(245, 205, 126, 0.12);
+      border: 1px solid rgba(245, 205, 126, 0.3);
+      padding: 2px 8px;
+      border-radius: 999px;
+      white-space: nowrap;
+    }
+    .mode-pill.visible {
+      display: inline-flex;
+    }
     header p {
-      font-size: 12px;
+      font-size: 11.5px;
       color: var(--muted);
       margin-top: 2px;
       white-space: nowrap;
@@ -93,18 +110,45 @@
     }
     .header-actions {
       display: flex;
-      gap: 8px;
+      gap: 7px;
       align-items: center;
       flex-shrink: 0;
+      flex-wrap: wrap;
+    }
+    .select-wrap {
+      display: none;
+      align-items: center;
+      gap: 5px;
+      font-size: 11px;
+      color: var(--muted);
+    }
+    .select-wrap.visible {
+      display: inline-flex;
+    }
+    select {
+      appearance: none;
+      border: 1px solid var(--border);
+      background: var(--panel);
+      color: var(--text);
+      padding: 6px 10px;
+      border-radius: 8px;
+      font-size: 11.5px;
+      font-weight: 500;
+      cursor: pointer;
+      max-width: 210px;
+    }
+    select:hover {
+      background: var(--panel-hover);
+      border-color: rgba(255, 255, 255, 0.18);
     }
     .btn {
       appearance: none;
       border: 1px solid var(--border);
       background: var(--panel);
       color: var(--text);
-      padding: 7px 12px;
+      padding: 6px 11px;
       border-radius: 8px;
-      font-size: 12px;
+      font-size: 11.5px;
       font-weight: 500;
       cursor: pointer;
       text-decoration: none;
@@ -115,14 +159,23 @@
       background: var(--panel-hover);
       border-color: rgba(255, 255, 255, 0.18);
     }
+    .btn.active {
+      background: rgba(99, 179, 237, 0.18);
+      border-color: rgba(99, 179, 237, 0.55);
+      color: #dbeafe;
+    }
+    .btn.gold {
+      background: rgba(245, 205, 126, 0.14);
+      border-color: rgba(245, 205, 126, 0.45);
+      color: #fef3c7;
+    }
     .btn.hidden {
       display: none;
     }
 
-    /* Fixed viewport layout — min-width: 0 & min-height: 0 prevent grid blowout so iframe stays dead-center */
     main {
       display: grid;
-      grid-template-columns: 296px minmax(0, 1fr);
+      grid-template-columns: 304px minmax(0, 1fr);
       flex: 1 1 auto;
       min-height: 0;
       width: 100%;
@@ -130,16 +183,16 @@
     }
     aside {
       border-right: 1px solid var(--border);
-      padding: 14px;
+      padding: 12px;
       overflow-y: auto;
       min-height: 0;
       display: flex;
       flex-direction: column;
-      gap: 9px;
+      gap: 8px;
       background: #0d1119;
     }
     .card {
-      padding: 12px 13px;
+      padding: 11px 12px;
       border-radius: 11px;
       background: var(--panel);
       border: 1px solid var(--border);
@@ -160,7 +213,7 @@
       align-items: center;
       justify-content: space-between;
       gap: 8px;
-      margin-bottom: 5px;
+      margin-bottom: 4px;
     }
     .card-title-wrap {
       display: flex;
@@ -195,17 +248,17 @@
     }
     .card-desc {
       font-size: 11.5px;
-      line-height: 1.42;
+      line-height: 1.4;
       color: var(--muted);
     }
     .card-stats {
-      margin-top: 7px;
+      margin-top: 6px;
       display: flex;
       flex-wrap: wrap;
-      gap: 5px;
+      gap: 4px;
     }
     .mini-stat {
-      font-size: 10.5px;
+      font-size: 10px;
       font-weight: 600;
       color: #cbd5e1;
       background: rgba(255, 255, 255, 0.05);
@@ -213,8 +266,12 @@
       padding: 1px 6px;
       border-radius: 5px;
     }
+    .mini-stat.voted {
+      color: #fde68a;
+      border-color: rgba(245, 205, 126, 0.35);
+      background: rgba(245, 205, 126, 0.12);
+    }
 
-    /* Right viewport stage — strictly constrained to remaining viewport */
     .stage {
       display: flex;
       flex-direction: column;
@@ -253,15 +310,72 @@
       flex: 1 1 auto;
       text-align: right;
     }
-    .frame-wrap {
+    .blind-bar {
+      display: none;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 8px 18px;
+      background: rgba(245, 205, 126, 0.08);
+      border-bottom: 1px solid rgba(245, 205, 126, 0.25);
+      font-size: 12px;
+      flex-wrap: wrap;
+    }
+    .blind-bar.visible {
+      display: flex;
+    }
+    .blind-actions {
+      display: flex;
+      gap: 8px;
+      align-items: center;
+    }
+    .frame-grid {
       position: relative;
       flex: 1 1 auto;
       min-width: 0;
       min-height: 0;
       width: 100%;
       height: 100%;
+      display: grid;
+      grid-template-columns: 1fr;
       overflow: hidden;
       background: #06080d;
+    }
+    .frame-grid.compare {
+      grid-template-columns: 1fr 1fr;
+      gap: 2px;
+      background: rgba(255, 255, 255, 0.12);
+    }
+    .frame-wrap {
+      position: relative;
+      min-width: 0;
+      min-height: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: #06080d;
+    }
+    .frame-wrap.hidden {
+      display: none;
+    }
+    .pane-badge {
+      position: absolute;
+      top: 12px;
+      left: 12px;
+      z-index: 6;
+      display: none;
+      padding: 4px 10px;
+      border-radius: 999px;
+      background: rgba(7, 10, 16, 0.78);
+      border: 1px solid rgba(255, 255, 255, 0.22);
+      font-size: 11.5px;
+      font-weight: 600;
+      color: #f8fafc;
+      backdrop-filter: blur(8px);
+      pointer-events: none;
+    }
+    .frame-grid.compare .pane-badge {
+      display: inline-flex;
     }
     iframe {
       position: absolute;
@@ -330,6 +444,10 @@
       .card {
         min-width: 230px;
       }
+      .frame-grid.compare {
+        grid-template-columns: 1fr;
+        grid-template-rows: 1fr 1fr;
+      }
     }
   </style>
 </head>
@@ -337,12 +455,23 @@
   <header>
     <div class="brand">
       <div class="brand-row">
-        <h1>8-World Voxel Art Benchmark</h1>
+        <h1 id="benchTitle">Voxel Art Benchmark</h1>
         <span id="modelPill" class="model-pill"><span class="model-dot"></span><span id="modelName"></span></span>
+        <span id="modePill" class="mode-pill"></span>
       </div>
-      <p id="headerSub">Fixed benchmark viewer — loads each generated single-file voxel scene automatically</p>
+      <p id="headerSub">Interactive N-world gallery — auto-loads active worlds and compares runs side-by-side</p>
     </div>
     <div class="header-actions">
+      <label id="runSelectWrap" class="select-wrap">
+        <span>Run:</span>
+        <select id="runSelect" aria-label="Select primary run"></select>
+      </label>
+      <label id="compareSelectWrap" class="select-wrap">
+        <span>vs:</span>
+        <select id="compareSelect" aria-label="Select comparison run"></select>
+      </label>
+      <button id="compareBtn" class="btn hidden" type="button">Compare</button>
+      <button id="blindBtn" class="btn hidden" type="button">Blind A/B</button>
       <a id="contactSheetBtn" class="btn hidden" href="./contact-sheet.png" target="_blank" rel="noopener">Contact Sheet</a>
       <a id="showcaseBtn" class="btn hidden" href="./medieval-castle/showcase.mp4" target="_blank" rel="noopener">Watch MP4</a>
       <a id="openPromptBtn" class="btn" href="./medieval-castle/prompt.md" target="_blank" rel="noopener">prompt.md</a>
@@ -357,13 +486,36 @@
         <span id="stageTitle"></span>
         <span id="promptPreview" class="prompt-preview"></span>
       </div>
-      <div class="frame-wrap">
-        <iframe id="viewport" title="Voxel Scene Preview"></iframe>
-        <div id="emptyState" class="empty-state">
-          <div class="empty-box">
-            <h2 id="emptyTitle">Scene not generated yet</h2>
-            <p id="emptyDesc">Point your coding agent at <code>AGENTS.md</code> to generate all 8 voxel worlds, verify them in a browser, and render the contact sheet and showcase videos.</p>
-            <code id="emptyPath"></code>
+      <div id="blindBar" class="blind-bar">
+        <span id="blindStatus">Blind A/B mode — sides are randomized per world. Pick the stronger render:</span>
+        <div class="blind-actions">
+          <button id="voteLeftBtn" class="btn" type="button">← Left Wins</button>
+          <button id="voteTieBtn" class="btn" type="button">Tie</button>
+          <button id="voteRightBtn" class="btn" type="button">Right Wins →</button>
+          <button id="revealBtn" class="btn gold" type="button">Reveal &amp; Export</button>
+        </div>
+      </div>
+      <div id="frameGrid" class="frame-grid">
+        <div class="frame-wrap">
+          <span id="leftBadge" class="pane-badge"></span>
+          <iframe id="viewport" title="Voxel Scene Preview"></iframe>
+          <div id="emptyState" class="empty-state">
+            <div class="empty-box">
+              <h2 id="emptyTitle">Scene not generated yet</h2>
+              <p id="emptyDesc">Run <code>python3 tools/prepare_run.py</code> or point your coding agent at <code>AGENTS.md</code> to generate all configured voxel worlds.</p>
+              <code id="emptyPath"></code>
+            </div>
+          </div>
+        </div>
+        <div id="rightWrap" class="frame-wrap hidden">
+          <span id="rightBadge" class="pane-badge"></span>
+          <iframe id="viewportRight" title="Comparison Voxel Scene Preview"></iframe>
+          <div id="emptyRight" class="empty-state">
+            <div class="empty-box">
+              <h2>Not built in comparison run</h2>
+              <p>This world is not present in the selected comparison run.</p>
+              <code id="emptyRightPath"></code>
+            </div>
           </div>
         </div>
       </div>
@@ -371,75 +523,24 @@
   </main>
 
   <script>
-    const SCENES = [
-      {
-        index: "01",
-        id: "medieval-castle",
-        title: "Medieval Castle",
-        tag: "Architecture",
-        desc: "Hillside fortress with moat, drawbridge, courtyard, banners, torches, and surrounding forest.",
-        prompt: "Design and create a very creative, elaborate, and detailed voxel art scene of a medieval castle perched on a scenic hillside with a moat, surrounding forest, and lively details like banners and torches. Make the scene impressive and varied and use colorful voxels. Use whatever libraries to get this done but make sure I can paste it all into a single HTML file."
-      },
-      {
-        index: "02",
-        id: "mediterranean-harbor",
-        title: "Mediterranean Harbor",
-        tag: "Color & Terrain",
-        desc: "Pastel cliffside houses, terracotta roofs, stone staircases, turquoise sea, sailboats, and lighthouse.",
-        prompt: "Design and create a very creative, elaborate, and detailed voxel art scene of a Mediterranean cliffside harbor town with colorful pastel houses, terracotta roofs, stone staircases, a turquoise sea, sailboats, and a lighthouse. Make the scene impressive and varied and use colorful voxels. Use whatever libraries to get this done but make sure I can paste it all into a single HTML file."
-      },
-      {
-        index: "03",
-        id: "floating-sky-island",
-        title: "Floating Sky Island",
-        tag: "True 3D",
-        desc: "Cloud-suspended island with cascading waterfalls, hanging roots, crystals, windmill, and steampunk airship.",
-        prompt: "Design and create a very creative, elaborate, and detailed voxel art scene of a floating sky island suspended among clouds with waterfalls pouring off the edge, hanging roots, ancient towers or windmills, lush trees, and a docked steampunk airship. Make the scene impressive and varied and use colorful voxels. Use whatever libraries to get this done but make sure I can paste it all into a single HTML file."
-      },
-      {
-        index: "04",
-        id: "pirate-cove",
-        title: "Pirate Cove",
-        tag: "Ship & Coast",
-        desc: "Hidden treasure sea cave, palm-lined sandy beach, wooden docks, clifftop fortress, and moored galleon.",
-        prompt: "Design and create a very creative, elaborate, and detailed voxel art scene of a tropical pirate cove with a hidden sea cave, palm-lined sandy beach, wooden docks, a clifftop fortress, and a detailed pirate galleon moored in turquoise waters. Make the scene impressive and varied and use colorful voxels. Use whatever libraries to get this done but make sure I can paste it all into a single HTML file."
-      },
-      {
-        index: "05",
-        id: "jungle-temple",
-        title: "Jungle Temple",
-        tag: "Ruins & Flora",
-        desc: "Overgrown stepped stone pyramid, tropical rainforest, waterfalls, glowing turquoise cenote, and torches.",
-        prompt: "Design and create a very creative, elaborate, and detailed voxel art scene of an overgrown ancient jungle temple and stepped stone pyramid surrounded by dense tropical foliage, waterfalls, a glowing turquoise cenote, hanging vines, and flickering torches. Make the scene impressive and varied and use colorful voxels. Use whatever libraries to get this done but make sure I can paste it all into a single HTML file."
-      },
-      {
-        index: "06",
-        id: "treehouse-village",
-        title: "Treehouse Village",
-        tag: "Organic",
-        desc: "Gnarled giant ancient trees, cozy huts, swaying rope bridges, hanging lanterns, glowing mushrooms, and stream.",
-        prompt: "Design and create a very creative, elaborate, and detailed voxel art scene of a giant treehouse village nestled in an enchanted forest, with gnarled ancient trees, cozy wooden huts, swaying rope bridges, hanging lanterns, glowing mushrooms, and a winding stream. Make the scene impressive and varied and use colorful voxels. Use whatever libraries to get this done but make sure I can paste it all into a single HTML file."
-      },
-      {
-        index: "07",
-        id: "cyberpunk-alley",
-        title: "Cyberpunk Alley",
-        tag: "Neon & Rain",
-        desc: "Stacked rainy neon alley, corner noodle shop, glowing signs, steam vents, wet streets, and hovercars.",
-        prompt: "Design and create a very creative, elaborate, and detailed voxel art scene of a rainy cyberpunk neon alley and street-side noodle shop, with stacked vertical architecture, glowing signs, tangled cables, steam vents, wet reflective streets, and hovering vehicles. Make the scene impressive and varied and use colorful voxels. Use whatever libraries to get this done but make sure I can paste it all into a single HTML file."
-      },
-      {
-        index: "08",
-        id: "alpine-village",
-        title: "Alpine Village",
-        tag: "Dusk & Motion",
-        desc: "Snowy mountain valley at dusk, glowing chalets, chimney smoke, frozen river, and stone viaduct train.",
-        prompt: "Design and create a very creative, elaborate, and detailed voxel art scene of a cozy snowy alpine village at dusk nestled in the mountains, with timber chalets, warm glowing windows, chimney smoke, snow-laden pine trees, a frozen river, and an arched stone bridge with a tiny train. Make the scene impressive and varied and use colorful voxels. Use whatever libraries to get this done but make sure I can paste it all into a single HTML file."
-      }
+    const FALLBACK_SCENES = [
+      { index: "01", id: "medieval-castle", title: "Medieval Castle", tag: "Architecture", desc: "Hillside fortress with moat, drawbridge, courtyard, banners, torches, and surrounding forest.", prompt: "Design and create a very creative, elaborate, and detailed voxel art scene of a medieval castle perched on a scenic hillside with a moat, surrounding forest, and lively details like banners and torches. Make the scene impressive and varied and use colorful voxels. Use whatever libraries to get this done but make sure I can paste it all into a single HTML file." },
+      { index: "02", id: "mediterranean-harbor", title: "Mediterranean Harbor", tag: "Color & Terrain", desc: "Pastel cliffside houses, terracotta roofs, stone staircases, turquoise sea, sailboats, and lighthouse.", prompt: "Design and create a very creative, elaborate, and detailed voxel art scene of a Mediterranean cliffside harbor town with colorful pastel houses, terracotta roofs, stone staircases, a turquoise sea, sailboats, and a lighthouse. Make the scene impressive and varied and use colorful voxels. Use whatever libraries to get this done but make sure I can paste it all into a single HTML file." },
+      { index: "03", id: "floating-sky-island", title: "Floating Sky Island", tag: "True 3D", desc: "Cloud-suspended island with cascading waterfalls, hanging roots, crystals, windmill, and steampunk airship.", prompt: "Design and create a very creative, elaborate, and detailed voxel art scene of a floating sky island suspended among clouds with waterfalls pouring off the edge, hanging roots, ancient towers or windmills, lush trees, and a docked steampunk airship. Make the scene impressive and varied and use colorful voxels. Use whatever libraries to get this done but make sure I can paste it all into a single HTML file." },
+      { index: "04", id: "pirate-cove", title: "Pirate Cove", tag: "Ship & Coast", desc: "Hidden treasure sea cave, palm-lined sandy beach, wooden docks, clifftop fortress, and moored galleon.", prompt: "Design and create a very creative, elaborate, and detailed voxel art scene of a tropical pirate cove with a hidden sea cave, palm-lined sandy beach, wooden docks, a clifftop fortress, and a detailed pirate galleon moored in turquoise waters. Make the scene impressive and varied and use colorful voxels. Use whatever libraries to get this done but make sure I can paste it all into a single HTML file." },
+      { index: "05", id: "jungle-temple", title: "Jungle Temple", tag: "Ruins & Flora", desc: "Overgrown stepped stone pyramid, tropical rainforest, waterfalls, glowing turquoise cenote, and torches.", prompt: "Design and create a very creative, elaborate, and detailed voxel art scene of an overgrown ancient jungle temple and stepped stone pyramid surrounded by dense tropical foliage, waterfalls, a glowing turquoise cenote, hanging vines, and flickering torches. Make the scene impressive and varied and use colorful voxels. Use whatever libraries to get this done but make sure I can paste it all into a single HTML file." },
+      { index: "06", id: "treehouse-village", title: "Treehouse Village", tag: "Organic", desc: "Gnarled giant ancient trees, cozy huts, swaying rope bridges, hanging lanterns, glowing mushrooms, and stream.", prompt: "Design and create a very creative, elaborate, and detailed voxel art scene of a giant treehouse village nestled in an enchanted forest, with gnarled ancient trees, cozy wooden huts, swaying rope bridges, hanging lanterns, glowing mushrooms, and a winding stream. Make the scene impressive and varied and use colorful voxels. Use whatever libraries to get this done but make sure I can paste it all into a single HTML file." },
+      { index: "07", id: "cyberpunk-alley", title: "Cyberpunk Alley", tag: "Neon & Rain", desc: "Stacked rainy neon alley, corner noodle shop, glowing signs, steam vents, wet streets, and hovercars.", prompt: "Design and create a very creative, elaborate, and detailed voxel art scene of a rainy cyberpunk neon alley and street-side noodle shop, with stacked vertical architecture, glowing signs, tangled cables, steam vents, wet reflective streets, and hovering vehicles. Make the scene impressive and varied and use colorful voxels. Use whatever libraries to get this done but make sure I can paste it all into a single HTML file." },
+      { index: "08", id: "alpine-village", title: "Alpine Village", tag: "Dusk & Motion", desc: "Snowy mountain valley at dusk, glowing chalets, chimney smoke, frozen river, and stone viaduct train.", prompt: "Design and create a very creative, elaborate, and detailed voxel art scene of a cozy snowy alpine village at dusk nestled in the mountains, with timber chalets, warm glowing windows, chimney smoke, snow-laden pine trees, a frozen river, and an arched stone bridge with a tiny train. Make the scene impressive and varied and use colorful voxels. Use whatever libraries to get this done but make sure I can paste it all into a single HTML file." }
     ];
 
     const listEl = document.getElementById("sceneList");
     const viewport = document.getElementById("viewport");
+    const viewportRight = document.getElementById("viewportRight");
+    const frameGrid = document.getElementById("frameGrid");
+    const rightWrap = document.getElementById("rightWrap");
+    const leftBadge = document.getElementById("leftBadge");
+    const rightBadge = document.getElementById("rightBadge");
     const stageTitle = document.getElementById("stageTitle");
     const promptPreview = document.getElementById("promptPreview");
     const openTabBtn = document.getElementById("openTabBtn");
@@ -449,11 +550,53 @@
     const emptyState = document.getElementById("emptyState");
     const emptyTitle = document.getElementById("emptyTitle");
     const emptyPath = document.getElementById("emptyPath");
+    const emptyRight = document.getElementById("emptyRight");
+    const emptyRightPath = document.getElementById("emptyRightPath");
+    const benchTitle = document.getElementById("benchTitle");
     const modelPill = document.getElementById("modelPill");
     const modelName = document.getElementById("modelName");
+    const modePill = document.getElementById("modePill");
     const headerSub = document.getElementById("headerSub");
+    const runSelectWrap = document.getElementById("runSelectWrap");
+    const runSelect = document.getElementById("runSelect");
+    const compareSelectWrap = document.getElementById("compareSelectWrap");
+    const compareSelect = document.getElementById("compareSelect");
+    const compareBtn = document.getElementById("compareBtn");
+    const blindBtn = document.getElementById("blindBtn");
+    const blindBar = document.getElementById("blindBar");
+    const blindStatus = document.getElementById("blindStatus");
+    const voteLeftBtn = document.getElementById("voteLeftBtn");
+    const voteTieBtn = document.getElementById("voteTieBtn");
+    const voteRightBtn = document.getElementById("voteRightBtn");
+    const revealBtn = document.getElementById("revealBtn");
 
+    let catalogWorlds = FALLBACK_SCENES;
+    let activeScenes = FALLBACK_SCENES;
+    let runsIndex = [];
+    let primaryRun = { id: "current", label: "Current Run", path: "." };
+    let compareRun = null;
+    let compareMode = false;
+    let blindMode = false;
+    let blindRevealed = false;
+    let blindFlip = {};
+    let blindVotes = {};
     let statsById = {};
+    let currentScene = null;
+
+    function baseUrl(run) {
+      return !run || run.path === "." ? "." : `./${run.path.replace(/^\.?\//, "")}`;
+    }
+
+    async function fetchJson(url) {
+      if (location.protocol === "file:") return null;
+      try {
+        const res = await fetch(url);
+        if (!res.ok) return null;
+        return await res.json();
+      } catch {
+        return null;
+      }
+    }
 
     async function assetExists(url) {
       if (location.protocol === "file:") return true;
@@ -465,16 +608,157 @@
       }
     }
 
+    function updateBlindStatus() {
+      const total = activeScenes.length;
+      const cast = Object.keys(blindVotes).length;
+      if (!blindRevealed) {
+        blindStatus.textContent = `Blind A/B (${cast}/${total} voted) — sides randomized per world.`;
+        return;
+      }
+      let winsA = 0, winsB = 0, ties = 0;
+      for (const [wid, side] of Object.entries(blindVotes)) {
+        if (side === "tie") { ties++; continue; }
+        const flipped = Boolean(blindFlip[wid]);
+        const winnerIsA = (side === "left" && !flipped) || (side === "right" && flipped);
+        if (winnerIsA) winsA++; else winsB++;
+      }
+      blindStatus.textContent = `Revealed (${cast}/${total}): ${primaryRun.label} ${winsA} · ${compareRun ? compareRun.label : "B"} ${winsB} · Ties ${ties}`;
+    }
+
+    async function loadRunStats(run) {
+      statsById = {};
+      const prefix = baseUrl(run);
+      const data = await fetchJson(`${prefix}/benchmark-stats.json`);
+      const runCfg = await fetchJson(`${prefix}/tools/run.json`);
+      const byId = Object.fromEntries(catalogWorlds.map(w => [w.id, w]));
+      const promptStyle = (data && data.prompt_style) || (runCfg && runCfg.prompt_style) || "standard";
+      const pickPrompt = meta => (promptStyle === "creative" && meta.prompt_creative) ? meta.prompt_creative : (meta.prompt || "");
+
+      if (data && Array.isArray(data.scenes) && data.scenes.length) {
+        data.scenes.forEach(s => { statsById[s.id] = s; });
+        activeScenes = data.scenes.map((s, idx) => {
+          const meta = byId[s.id] || {};
+          return {
+            index: s.index || String(idx + 1).padStart(2, "0"),
+            id: s.id,
+            title: s.title || meta.title || s.id,
+            tag: meta.tag || "Voxel",
+            desc: meta.desc || s.subtitle || "",
+            prompt: pickPrompt(meta)
+          };
+        });
+      } else if (runCfg && Array.isArray(runCfg.worlds) && runCfg.worlds.length) {
+        activeScenes = runCfg.worlds.map((wid, idx) => {
+          const meta = byId[wid] || { id: wid, title: wid, tag: "Voxel", desc: "", prompt: "" };
+          return { ...meta, prompt: pickPrompt(meta), index: String(idx + 1).padStart(2, "0") };
+        });
+      } else {
+        activeScenes = catalogWorlds.slice(0, 16);
+      }
+
+      const n = activeScenes.length;
+      benchTitle.textContent = (data && data.benchmark) || `${n}-World Voxel Art Benchmark`;
+      document.title = benchTitle.textContent;
+
+      if (data && data.model && !blindMode) {
+        modelName.textContent = data.model;
+        modelPill.classList.add("visible");
+      } else if (blindMode) {
+        modelName.textContent = "Blind A/B";
+        modelPill.classList.add("visible");
+      } else {
+        modelPill.classList.remove("visible");
+      }
+
+      const mode = (data && data.mode) || (runCfg && runCfg.mode) || "";
+      const par = (data && data.parallel_agents) || (runCfg && runCfg.parallel_agents) || n;
+      const styleSuffix = promptStyle === "creative" ? " · creative" : "";
+      if (mode) {
+        modePill.textContent = `${n}W · ${par}P · ${mode}${styleSuffix}`;
+        modePill.classList.add("visible");
+      } else if (promptStyle === "creative") {
+        modePill.textContent = `${n}W · ${par}P · creative`;
+        modePill.classList.add("visible");
+      } else {
+        modePill.classList.remove("visible");
+      }
+
+      if (data && data.totals && !blindMode) {
+        const t = data.totals;
+        const parts = [
+          `${(t.rendered_voxels || 0).toLocaleString()} voxels`,
+          `${((t.output_tokens || 0) / 1000).toFixed(1)}k output tokens`
+        ];
+        if (t.parallel_tok_s) parts.push(`${Number(t.parallel_tok_s).toFixed(1)} tok/s parallel`);
+        if (t.peak_parallel_tok_s) parts.push(`peak ${Number(t.peak_parallel_tok_s).toFixed(1)} tok/s`);
+        if (t.cache_hit_ratio) parts.push(`KV ${(t.cache_hit_ratio * 100).toFixed(1)}%`);
+        parts.push(`${t.console_errors || 0} console errors`);
+        headerSub.textContent = parts.join(" · ");
+      } else if (blindMode) {
+        headerSub.textContent = "Model labels hidden during blind evaluation";
+      } else {
+        headerSub.textContent = `${n} configured voxel worlds · interactive viewer`;
+      }
+
+      const sheetUrl = `${prefix}/contact-sheet.png`;
+      contactSheetBtn.href = sheetUrl;
+      contactSheetBtn.classList.toggle("hidden", !(await assetExists(sheetUrl)) || blindMode);
+    }
+
+    function renderCards() {
+      listEl.innerHTML = "";
+      activeScenes.forEach(scene => {
+        const st = statsById[scene.id];
+        const card = document.createElement("div");
+        card.className = "card";
+        card.dataset.id = scene.id;
+
+        let statsHtml = "";
+        if (blindMode) {
+          const v = blindVotes[scene.id];
+          if (v) statsHtml = `<div class="card-stats"><span class="mini-stat voted">Voted: ${v}</span></div>`;
+        } else if (st) {
+          const pills = [
+            `<span class="mini-stat">${(st.rendered_voxels || 0).toLocaleString()} vox</span>`,
+            `<span class="mini-stat">${((st.output_tokens || 0) / 1000).toFixed(1)}k tok</span>`
+          ];
+          if (st.duration_label) pills.push(`<span class="mini-stat">${st.duration_label}</span>`);
+          if (st.fps_median) pills.push(`<span class="mini-stat">${st.fps_median} fps</span>`);
+          statsHtml = `<div class="card-stats">${pills.join("")}</div>`;
+        }
+
+        card.innerHTML = `
+          <div class="card-top">
+            <div class="card-title-wrap">
+              <span class="card-num">${scene.index}</span>
+              <span class="card-title">${scene.title}</span>
+            </div>
+            <span class="tag">${scene.tag || "Voxel"}</span>
+          </div>
+          <div class="card-desc">${scene.desc || ""}</div>
+          ${statsHtml}
+        `;
+        card.addEventListener("click", () => selectScene(scene));
+        listEl.appendChild(card);
+      });
+    }
+
     async function selectScene(scene) {
+      currentScene = scene;
       document.querySelectorAll(".card").forEach(el => {
         el.classList.toggle("active", el.dataset.id === scene.id);
       });
 
-      const sceneUrl = `./${scene.id}/index.html`;
-      const videoUrl = `./${scene.id}/showcase.mp4`;
+      const flipped = blindMode && Boolean(blindFlip[scene.id]);
+      const leftRun = flipped && compareRun ? compareRun : primaryRun;
+      const rightRun = flipped && compareRun ? primaryRun : compareRun;
+      const leftPrefix = baseUrl(leftRun);
+      const sceneUrl = `${leftPrefix}/${scene.id}/index.html`;
+      const videoUrl = `${leftPrefix}/${scene.id}/showcase.mp4`;
+
       stageTitle.textContent = `${scene.index} · ${scene.title}`;
-      promptPreview.textContent = scene.prompt;
-      promptPreview.title = scene.prompt;
+      promptPreview.textContent = scene.prompt || "";
+      promptPreview.title = scene.prompt || "";
       openTabBtn.href = sceneUrl;
       openPromptBtn.href = `./${scene.id}/prompt.md`;
       showcaseBtn.href = videoUrl;
@@ -483,7 +767,7 @@
         assetExists(sceneUrl),
         assetExists(videoUrl)
       ]);
-      showcaseBtn.classList.toggle("hidden", !hasVideo);
+      showcaseBtn.classList.toggle("hidden", !hasVideo || blindMode);
 
       if (hasScene) {
         emptyState.classList.remove("visible");
@@ -491,8 +775,28 @@
       } else {
         viewport.src = "about:blank";
         emptyTitle.textContent = `${scene.title} not generated yet`;
-        emptyPath.textContent = `Expected: ${scene.id}/index.html`;
+        emptyPath.textContent = `Expected: ${sceneUrl}`;
         emptyState.classList.add("visible");
+      }
+
+      if (compareMode && rightRun) {
+        frameGrid.classList.add("compare");
+        rightWrap.classList.remove("hidden");
+        leftBadge.textContent = blindMode && !blindRevealed ? "Candidate A (Left)" : leftRun.label;
+        rightBadge.textContent = blindMode && !blindRevealed ? "Candidate B (Right)" : rightRun.label;
+        const rightUrl = `${baseUrl(rightRun)}/${scene.id}/index.html`;
+        if (await assetExists(rightUrl)) {
+          emptyRight.classList.remove("visible");
+          viewportRight.src = rightUrl;
+        } else {
+          viewportRight.src = "about:blank";
+          emptyRightPath.textContent = rightUrl;
+          emptyRight.classList.add("visible");
+        }
+      } else {
+        frameGrid.classList.remove("compare");
+        rightWrap.classList.add("hidden");
+        viewportRight.src = "about:blank";
       }
 
       if (history.replaceState) {
@@ -500,67 +804,117 @@
       }
     }
 
-    function renderCards() {
-      listEl.innerHTML = "";
-      SCENES.forEach(scene => {
-        const st = statsById[scene.id];
-        const card = document.createElement("div");
-        card.className = "card";
-        card.dataset.id = scene.id;
-
-        const statsHtml = st
-          ? `<div class="card-stats">
-               <span class="mini-stat">${st.rendered_voxels.toLocaleString()} voxels</span>
-               <span class="mini-stat">${(st.output_tokens / 1000).toFixed(1)}k tok</span>
-               <span class="mini-stat">${st.duration_label}</span>
-             </div>`
-          : "";
-
-        card.innerHTML = `
-          <div class="card-top">
-            <div class="card-title-wrap">
-              <span class="card-num">${scene.index}</span>
-              <span class="card-title">${scene.title}</span>
-            </div>
-            <span class="tag">${scene.tag}</span>
-          </div>
-          <div class="card-desc">${scene.desc}</div>
-          ${statsHtml}
-        `;
-        card.addEventListener("click", () => selectScene(scene));
-        listEl.appendChild(card);
+    function recordVote(side) {
+      if (!currentScene) return;
+      blindVotes[currentScene.id] = side;
+      renderCards();
+      document.querySelectorAll(".card").forEach(el => {
+        el.classList.toggle("active", el.dataset.id === currentScene.id);
       });
+      updateBlindStatus();
+      const idx = activeScenes.findIndex(s => s.id === currentScene.id);
+      if (idx >= 0 && idx + 1 < activeScenes.length) {
+        selectScene(activeScenes[idx + 1]);
+      }
+    }
+
+    function exportBallot() {
+      blindRevealed = true;
+      updateBlindStatus();
+      if (currentScene) selectScene(currentScene);
+      const payload = {
+        exported_at: new Date().toISOString(),
+        run_a: primaryRun.id,
+        run_b: compareRun ? compareRun.id : null,
+        votes: activeScenes.filter(s => blindVotes[s.id]).map(s => ({
+          world_id: s.id,
+          winner_side: blindVotes[s.id],
+          left_run: blindFlip[s.id] ? compareRun.id : primaryRun.id,
+          right_run: blindFlip[s.id] ? primaryRun.id : compareRun.id
+        }))
+      };
+      const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = `blind-ballot-${primaryRun.id}-vs-${compareRun ? compareRun.id : "b"}.json`;
+      a.click();
+    }
+
+    async function syncCompareUI() {
+      compareBtn.classList.toggle("active", compareMode && !blindMode);
+      blindBtn.classList.toggle("active", blindMode);
+      compareSelectWrap.classList.toggle("visible", compareMode && runsIndex.length > 1);
+      blindBar.classList.toggle("visible", blindMode);
+      await loadRunStats(primaryRun);
+      renderCards();
+      updateBlindStatus();
+      const target = activeScenes.find(s => currentScene && s.id === currentScene.id) || activeScenes[0];
+      if (target) await selectScene(target);
     }
 
     async function init() {
-      // Load optional benchmark-stats.json generated by the agent run
-      if (location.protocol !== "file:") {
-        try {
-          const res = await fetch("./benchmark-stats.json");
-          if (res.ok) {
-            const data = await res.json();
-            if (data.model) {
-              modelName.textContent = data.model;
-              modelPill.classList.add("visible");
-            }
-            if (data.totals) {
-              headerSub.textContent = `${data.totals.rendered_voxels.toLocaleString()} voxels · ${(data.totals.output_tokens / 1000).toFixed(1)}k output tokens · ${data.totals.console_errors} console errors`;
-            }
-            if (Array.isArray(data.scenes)) {
-              data.scenes.forEach(s => { statsById[s.id] = s; });
-            }
-          }
-        } catch {}
+      const cat = await fetchJson("./worlds.json");
+      if (cat && Array.isArray(cat.worlds) && cat.worlds.length) {
+        catalogWorlds = cat.worlds;
+      }
 
-        if (await assetExists("./contact-sheet.png")) {
-          contactSheetBtn.classList.remove("hidden");
+      const idxData = await fetchJson("./runs/index.json");
+      if (idxData && Array.isArray(idxData.runs) && idxData.runs.length) {
+        runsIndex = idxData.runs;
+        primaryRun = runsIndex[0];
+        compareRun = runsIndex[1] || null;
+
+        if (runsIndex.length > 1) {
+          runSelectWrap.classList.add("visible");
+          compareBtn.classList.remove("hidden");
+          blindBtn.classList.remove("hidden");
+          runsIndex.forEach((r, i) => {
+            const label = `${r.label} (${r.world_count}W${r.is_root ? " · active" : ""})`;
+            runSelect.add(new Option(label, String(i)));
+            compareSelect.add(new Option(label, String(i)));
+          });
+          compareSelect.value = "1";
         }
       }
 
+      runSelect.addEventListener("change", async () => {
+        primaryRun = runsIndex[Number(runSelect.value)];
+        await syncCompareUI();
+      });
+      compareSelect.addEventListener("change", async () => {
+        compareRun = runsIndex[Number(compareSelect.value)];
+        blindRevealed = false;
+        blindVotes = {};
+        await syncCompareUI();
+      });
+      compareBtn.addEventListener("click", async () => {
+        if (!compareRun && runsIndex.length > 1) compareRun = runsIndex[1];
+        if (blindMode) { blindMode = false; compareMode = true; }
+        else { compareMode = !compareMode; }
+        await syncCompareUI();
+      });
+      blindBtn.addEventListener("click", async () => {
+        if (!compareRun && runsIndex.length > 1) compareRun = runsIndex[1];
+        blindMode = !blindMode;
+        compareMode = blindMode;
+        blindRevealed = false;
+        if (blindMode) {
+          blindVotes = {};
+          blindFlip = {};
+          activeScenes.forEach(s => { blindFlip[s.id] = Math.random() < 0.5; });
+        }
+        await syncCompareUI();
+      });
+      voteLeftBtn.addEventListener("click", () => recordVote("left"));
+      voteTieBtn.addEventListener("click", () => recordVote("tie"));
+      voteRightBtn.addEventListener("click", () => recordVote("right"));
+      revealBtn.addEventListener("click", exportBallot);
+
+      await loadRunStats(primaryRun);
       renderCards();
       const hashId = location.hash.replace(/^#/, "");
-      const initial = SCENES.find(s => s.id === hashId) || SCENES[0];
-      selectScene(initial);
+      const initial = activeScenes.find(s => s.id === hashId) || activeScenes[0];
+      if (initial) await selectScene(initial);
     }
 
     init();

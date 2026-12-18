@@ -1,0 +1,1733 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Voxel Arena — 24-Agent Live Mission Control</title>
+  <style>
+    :root {
+      --bg: #070a10;
+      --surface: #0d121c;
+      --card: #101622;
+      --card-active: #121b2b;
+      --border: rgba(255, 255, 255, 0.08);
+      --border-hi: rgba(99, 179, 237, 0.42);
+      --text: #eef3fb;
+      --muted: #8b9bb4;
+      --cyan: #38bdf8;
+      --gold: #f5cd7e;
+      --green: #34d399;
+      --red: #fb7185;
+      --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Roboto, sans-serif;
+    }
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: radial-gradient(circle at 12% 0%, #121d33 0%, #070a10 48%);
+      color: var(--text);
+      font-family: var(--sans);
+      -webkit-font-smoothing: antialiased;
+    }
+    body {
+      display: flex;
+      flex-direction: column;
+    }
+
+    /* ---------------- Top Command & Telemetry Header ---------------- */
+    header {
+      flex-shrink: 0;
+      display: flex;
+      align-items: stretch;
+      justify-content: space-between;
+      gap: 16px;
+      padding: 12px 18px;
+      border-bottom: 1px solid var(--border);
+      background: rgba(8, 11, 18, 0.92);
+      backdrop-filter: blur(14px);
+      z-index: 10;
+    }
+
+    /* Top-left GIANT aggregate tok/s hero */
+    .hero-telemetry {
+      display: flex;
+      align-items: center;
+      gap: 18px;
+      min-width: 0;
+    }
+    .tok-hero {
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      padding-right: 18px;
+      border-right: 1px solid var(--border);
+      min-width: 230px;
+    }
+    .tok-eyebrow {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      font-family: var(--mono);
+      font-size: 10.5px;
+      font-weight: 700;
+      letter-spacing: 0.14em;
+      color: var(--muted);
+      text-transform: uppercase;
+    }
+    .live-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: #475569;
+      transition: background 0.2s, box-shadow 0.2s;
+    }
+    .live-dot.on {
+      background: var(--green);
+      box-shadow: 0 0 12px rgba(52, 211, 153, 0.9);
+      animation: pulse 1.4s ease-in-out infinite;
+    }
+    @keyframes pulse {
+      0%, 100% { opacity: 1; transform: scale(1); }
+      50% { opacity: 0.55; transform: scale(0.86); }
+    }
+    .tok-value-row {
+      display: flex;
+      align-items: baseline;
+      gap: 8px;
+      margin-top: 2px;
+    }
+    #aggTokS {
+      font-family: var(--mono);
+      font-size: 46px;
+      font-weight: 800;
+      line-height: 1;
+      letter-spacing: -0.04em;
+      font-variant-numeric: tabular-nums;
+      background: linear-gradient(180deg, #ffffff 15%, #7dd3fc 100%);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+    }
+    .tok-unit {
+      font-family: var(--mono);
+      font-size: 13px;
+      font-weight: 700;
+      color: var(--cyan);
+      letter-spacing: 0.06em;
+    }
+
+    .spark-wrap {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    #sparkline {
+      width: 170px;
+      height: 44px;
+      display: block;
+      background: rgba(255, 255, 255, 0.02);
+      border: 1px solid var(--border);
+      border-radius: 7px;
+    }
+    .kpi-strip {
+      display: grid;
+      grid-template-columns: repeat(3, auto);
+      gap: 6px 14px;
+    }
+    .kpi {
+      display: flex;
+      flex-direction: column;
+    }
+    .kpi-label {
+      font-family: var(--mono);
+      font-size: 9.5px;
+      letter-spacing: 0.1em;
+      color: var(--muted);
+      text-transform: uppercase;
+    }
+    .kpi-val {
+      font-family: var(--mono);
+      font-size: 14px;
+      font-weight: 700;
+      font-variant-numeric: tabular-nums;
+      color: var(--text);
+    }
+    .kpi-val.gold { color: var(--gold); }
+    .kpi-val.green { color: var(--green); }
+
+    /* Top-right Launch Controls */
+    .controls {
+      display: flex;
+      flex-direction: column;
+      align-items: flex-end;
+      justify-content: center;
+      gap: 7px;
+      min-width: 0;
+    }
+    .ctrl-row {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      flex-wrap: wrap;
+      justify-content: flex-end;
+    }
+    .field {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 4px 8px;
+      font-size: 11.5px;
+      color: var(--muted);
+    }
+    .field label {
+      font-family: var(--mono);
+      font-size: 10px;
+      text-transform: uppercase;
+      letter-spacing: 0.07em;
+    }
+    .field input, .field select {
+      background: transparent;
+      border: none;
+      color: var(--text);
+      font-size: 12px;
+      font-family: var(--sans);
+      font-weight: 600;
+      outline: none;
+    }
+    .field select option { background: #0f1522; color: var(--text); }
+    .field input[type="number"] {
+      width: 44px;
+      font-family: var(--mono);
+      text-align: center;
+    }
+    .field input[type="text"] {
+      width: 148px;
+    }
+    .presets {
+      display: inline-flex;
+      gap: 3px;
+    }
+    .preset-btn {
+      appearance: none;
+      border: 1px solid var(--border);
+      background: rgba(255, 255, 255, 0.03);
+      color: var(--muted);
+      font-family: var(--mono);
+      font-size: 10.5px;
+      font-weight: 700;
+      padding: 3px 6px;
+      border-radius: 5px;
+      cursor: pointer;
+    }
+    .preset-btn:hover, .preset-btn.active {
+      background: rgba(56, 189, 248, 0.16);
+      border-color: rgba(56, 189, 248, 0.5);
+      color: #e0f2fe;
+    }
+    .btn {
+      appearance: none;
+      border: 1px solid var(--border);
+      background: var(--card);
+      color: var(--text);
+      padding: 7px 13px;
+      border-radius: 8px;
+      font-size: 12px;
+      font-weight: 650;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: transform 0.1s, background 0.15s, border-color 0.15s;
+    }
+    .btn:hover { background: #182234; border-color: rgba(255, 255, 255, 0.22); }
+    .btn:active { transform: translateY(1px); }
+    .btn.primary {
+      background: linear-gradient(135deg, #0284c7, #2563eb);
+      border-color: rgba(125, 211, 252, 0.55);
+      color: #fff;
+      box-shadow: 0 0 20px rgba(56, 189, 248, 0.25);
+    }
+    .btn.primary:hover { filter: brightness(1.08); }
+    .btn.danger {
+      background: rgba(251, 113, 133, 0.14);
+      border-color: rgba(251, 113, 133, 0.45);
+      color: #fecdd3;
+    }
+    .btn.danger:hover { background: rgba(251, 113, 133, 0.24); }
+    .btn.ghost {
+      padding: 6px 9px;
+      font-size: 11px;
+      color: var(--muted);
+    }
+
+    .mode-hints {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 6px 14px;
+      font-size: 11px;
+      line-height: 1.35;
+      color: var(--muted);
+      padding: 1px 2px 0;
+    }
+    .mode-hint-item {
+      display: inline-flex;
+      align-items: baseline;
+      gap: 6px;
+    }
+    .mode-hint-tag {
+      font-family: var(--mono);
+      font-size: 9.5px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--cyan);
+      background: rgba(56, 189, 248, 0.1);
+      border: 1px solid rgba(56, 189, 248, 0.24);
+      padding: 1px 5px;
+      border-radius: 4px;
+      white-space: nowrap;
+    }
+    .mode-hint-tag.prompt-tag {
+      color: var(--gold);
+      background: rgba(245, 205, 126, 0.1);
+      border-color: rgba(245, 205, 126, 0.28);
+    }
+    .hint-toggle-btn {
+      appearance: none;
+      border: 1px solid var(--border);
+      background: rgba(255, 255, 255, 0.03);
+      color: var(--muted);
+      font-family: var(--mono);
+      font-size: 10px;
+      padding: 1px 7px;
+      border-radius: 5px;
+      cursor: pointer;
+      margin-left: auto;
+    }
+    .hint-toggle-btn:hover {
+      color: var(--text);
+      border-color: rgba(255, 255, 255, 0.22);
+    }
+    #modeGuideBar {
+      display: none;
+      padding: 8px 16px 10px;
+      border-bottom: 1px solid var(--border);
+      background: rgba(12, 17, 29, 0.94);
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 10px 18px;
+      font-size: 11.5px;
+      color: var(--muted);
+    }
+    #modeGuideBar.open { display: grid; }
+    .guide-col h4 {
+      margin: 0 0 5px;
+      font-family: var(--mono);
+      font-size: 10px;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: var(--text);
+    }
+    .guide-list {
+      margin: 0;
+      padding: 0;
+      list-style: none;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+    .guide-list li strong {
+      font-family: var(--mono);
+      font-size: 10.5px;
+      color: #e0f2fe;
+    }
+    .guide-col.prompts-col .guide-list li strong {
+      color: var(--gold);
+    }
+    @media (max-width: 900px) {
+      #modeGuideBar.open { grid-template-columns: 1fr; }
+    }
+
+    /* Pi & Agy provider bars (shown when Agent === pi or agy) */
+    #piBar, #agyBar {
+      display: none;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 7px 18px;
+      background: rgba(14, 22, 36, 0.96);
+      border-bottom: 1px solid rgba(56, 189, 248, 0.22);
+      flex-wrap: wrap;
+    }
+    #piBar.open, #agyBar.open { display: flex; }
+    .pi-meta {
+      font-family: var(--mono);
+      font-size: 11px;
+      color: var(--muted);
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .pi-meta strong { color: var(--cyan); }
+    .pi-fields {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .pi-fields input[type="number"] {
+      width: 56px;
+      font-family: var(--mono);
+      text-align: center;
+    }
+    #piDefaultsNote {
+      width: 100%;
+      font-size: 11px;
+      color: var(--muted);
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding-top: 2px;
+    }
+    #piDefaultsNote strong { color: #e0f2fe; font-weight: 600; }
+    #piDefaultsNote.warn { color: var(--amber); }
+    #piDefaultsNote.warn strong { color: var(--amber); }
+
+    /* Post-production pipeline bar (build -> verify -> capture -> stats -> sheet -> film) */
+    #postprocBar {
+      display: none;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 7px 18px;
+      background: rgba(12, 22, 24, 0.96);
+      border-bottom: 1px solid rgba(52, 211, 153, 0.25);
+      flex-wrap: wrap;
+    }
+    #postprocBar.open { display: flex; }
+    #postprocBar.error {
+      background: rgba(28, 12, 18, 0.96);
+      border-bottom-color: rgba(251, 113, 133, 0.35);
+    }
+    .pp-left {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      min-width: 0;
+      flex: 1 1 auto;
+    }
+    .pp-steps {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      flex-shrink: 0;
+    }
+    .pp-pill {
+      font-family: var(--mono);
+      font-size: 9.5px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      padding: 2px 6px;
+      border-radius: 999px;
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      color: var(--muted);
+    }
+    .pp-pill.running {
+      color: #7dd3fc;
+      border-color: rgba(56, 189, 248, 0.5);
+      background: rgba(56, 189, 248, 0.14);
+    }
+    .pp-pill.done {
+      color: #6ee7b7;
+      border-color: rgba(52, 211, 153, 0.5);
+      background: rgba(52, 211, 153, 0.14);
+    }
+    .pp-pill.error {
+      color: #fda4af;
+      border-color: rgba(251, 113, 133, 0.5);
+      background: rgba(251, 113, 133, 0.14);
+    }
+    .pp-log {
+      font-family: var(--mono);
+      font-size: 11px;
+      color: #cbd5e1;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      min-width: 0;
+    }
+    .pp-links {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-shrink: 0;
+    }
+    .pp-link {
+      font-family: var(--mono);
+      font-size: 11px;
+      font-weight: 650;
+      color: #fef3c7;
+      background: rgba(245, 205, 126, 0.14);
+      border: 1px solid rgba(245, 205, 126, 0.42);
+      padding: 4px 9px;
+      border-radius: 7px;
+      text-decoration: none;
+    }
+    .pp-link:hover { background: rgba(245, 205, 126, 0.24); }
+
+    /* Optional advanced bar */
+    #advancedBar {
+      display: none;
+      align-items: center;
+      justify-content: flex-end;
+      gap: 8px;
+      padding: 7px 18px;
+      background: rgba(12, 16, 26, 0.96);
+      border-bottom: 1px solid var(--border);
+      flex-wrap: wrap;
+    }
+    #advancedBar.open { display: flex; }
+    #customCmdInput { width: 320px; font-family: var(--mono); font-size: 11px; }
+
+    /* ---------------- Adaptive 1..24 Pane Mosaic ---------------- */
+    main {
+      flex: 1 1 auto;
+      min-height: 0;
+      padding: 10px 12px 12px;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+    }
+    #grid {
+      flex: 1 1 auto;
+      min-height: 0;
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      grid-template-rows: repeat(4, minmax(0, 1fr));
+      gap: 8px;
+    }
+    #grid.compact { gap: 6px; }
+    #grid.compact .pane-head { padding: 4px 7px; gap: 4px; }
+    #grid.compact .pane-title { font-size: 10.5px; }
+    #grid.compact .pane-metrics { font-size: 9.5px; gap: 5px; }
+    #grid.compact .pane-stream { padding: 5px 7px; font-size: 9.5px; }
+    #grid.compact .pane-foot { padding: 3px 7px; font-size: 9.5px; }
+
+    .pane {
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
+      min-height: 0;
+      border-radius: 10px;
+      background: var(--card);
+      border: 1px solid var(--border);
+      overflow: hidden;
+      cursor: pointer;
+      transition: border-color 0.2s, box-shadow 0.2s, background 0.2s;
+    }
+    .pane:hover {
+      border-color: rgba(255, 255, 255, 0.22);
+    }
+    .pane.coding {
+      background: var(--card-active);
+      border-color: rgba(56, 189, 248, 0.34);
+      box-shadow: inset 0 1px 0 rgba(125, 211, 252, 0.14);
+    }
+    .pane.done {
+      border-color: rgba(52, 211, 153, 0.36);
+    }
+    .pane.error {
+      border-color: rgba(251, 113, 133, 0.45);
+    }
+
+    .pane-head {
+      flex-shrink: 0;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      padding: 6px 9px;
+      background: rgba(6, 9, 15, 0.65);
+      border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+    }
+    .pane-title-wrap {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      min-width: 0;
+    }
+    .pane-idx {
+      font-family: var(--mono);
+      font-size: 10px;
+      font-weight: 700;
+      color: var(--cyan);
+      background: rgba(56, 189, 248, 0.12);
+      padding: 1px 5px;
+      border-radius: 4px;
+      flex-shrink: 0;
+    }
+    .pane-title {
+      font-size: 11.5px;
+      font-weight: 650;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .pane-metrics {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      flex-shrink: 0;
+      font-family: var(--mono);
+      font-size: 10.5px;
+      font-variant-numeric: tabular-nums;
+    }
+    .pane-rate {
+      color: var(--gold);
+      font-weight: 700;
+    }
+    .pane-toks {
+      color: var(--muted);
+    }
+    .badge {
+      font-family: var(--mono);
+      font-size: 9px;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      padding: 1.5px 5px;
+      border-radius: 999px;
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      color: var(--muted);
+    }
+    .badge.coding {
+      color: #7dd3fc;
+      border-color: rgba(56, 189, 248, 0.45);
+      background: rgba(56, 189, 248, 0.12);
+    }
+    .badge.done {
+      color: #6ee7b7;
+      border-color: rgba(52, 211, 153, 0.45);
+      background: rgba(52, 211, 153, 0.12);
+    }
+    .badge.error {
+      color: #fda4af;
+      border-color: rgba(251, 113, 133, 0.45);
+      background: rgba(251, 113, 133, 0.12);
+    }
+
+    .pane-stream {
+      flex: 1 1 auto;
+      min-height: 0;
+      overflow-y: auto;
+      padding: 6px 8px;
+      font-family: var(--mono);
+      font-size: 10.5px;
+      line-height: 1.38;
+      color: #cbd5e1;
+      white-space: pre-wrap;
+      word-break: break-word;
+      scrollbar-width: thin;
+      scrollbar-color: rgba(255, 255, 255, 0.14) transparent;
+    }
+    .log-line { margin-bottom: 1.5px; }
+    .log-line.cmd { color: #7dd3fc; }
+    .log-line.tool { color: #fde68a; }
+    .log-line.ok { color: #6ee7b7; }
+    .log-line.comment { color: #94a3b8; }
+    .log-line.err { color: #fda4af; }
+
+    .pane-bar {
+      height: 2.5px;
+      flex-shrink: 0;
+      background: rgba(255, 255, 255, 0.05);
+      overflow: hidden;
+    }
+    .pane-bar-fill {
+      height: 100%;
+      width: 0%;
+      background: linear-gradient(90deg, var(--cyan), var(--gold));
+      transition: width 0.25s ease;
+    }
+    .pane.done .pane-bar-fill { width: 100%; background: var(--green); }
+
+    /* ---------------- Expanded Pane Modal ---------------- */
+    #modalBackdrop {
+      position: fixed;
+      inset: 0;
+      display: none;
+      align-items: center;
+      justify-content: center;
+      background: rgba(3, 6, 12, 0.78);
+      backdrop-filter: blur(8px);
+      z-index: 50;
+      padding: 28px;
+    }
+    #modalBackdrop.open { display: flex; }
+    .modal {
+      width: min(1120px, 100%);
+      height: min(760px, 100%);
+      background: #0c111b;
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      border-radius: 14px;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      box-shadow: 0 24px 80px rgba(0, 0, 0, 0.7);
+    }
+    .modal-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 12px 16px;
+      border-bottom: 1px solid var(--border);
+      background: rgba(7, 10, 16, 0.9);
+      gap: 12px;
+    }
+    .modal-body {
+      flex: 1 1 auto;
+      min-height: 0;
+      position: relative;
+      display: flex;
+      flex-direction: column;
+    }
+    #modalStream {
+      flex: 1 1 auto;
+      overflow-y: auto;
+      padding: 14px 18px;
+      font-family: var(--mono);
+      font-size: 12px;
+      line-height: 1.5;
+    }
+    #modalPreview {
+      display: none;
+      width: 100%;
+      height: 100%;
+      border: none;
+      background: #06080d;
+    }
+    .modal.preview-mode #modalStream { display: none; }
+    .modal.preview-mode #modalPreview { display: block; }
+
+    @media (max-width: 1180px) {
+      header { flex-direction: column; align-items: stretch; }
+      .controls { align-items: flex-start; }
+      .ctrl-row { justify-content: flex-start; }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="hero-telemetry">
+      <div class="tok-hero">
+        <div class="tok-eyebrow">
+          <span id="liveDot" class="live-dot"></span>
+          <span>AGGREGATED THROUGHPUT</span>
+        </div>
+        <div class="tok-value-row">
+          <span id="aggTokS">0.0</span>
+          <span class="tok-unit">TOK/S</span>
+        </div>
+      </div>
+
+      <div class="spark-wrap">
+        <svg id="sparkline" viewBox="0 0 170 44" preserveAspectRatio="none">
+          <defs>
+            <linearGradient id="sparkGrad" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stop-color="#38bdf8" stop-opacity="0.45" />
+              <stop offset="100%" stop-color="#38bdf8" stop-opacity="0.0" />
+            </linearGradient>
+          </defs>
+          <path id="sparkArea" fill="url(#sparkGrad)" d="" />
+          <path id="sparkLine" fill="none" stroke="#38bdf8" stroke-width="1.8" d="" />
+        </svg>
+      </div>
+
+      <div class="kpi-strip">
+        <div class="kpi">
+          <span class="kpi-label">Peak</span>
+          <span id="kpiPeak" class="kpi-val gold">0.0 tok/s</span>
+        </div>
+        <div class="kpi">
+          <span class="kpi-label">Agents</span>
+          <span id="kpiAgents" class="kpi-val">0 / 16</span>
+        </div>
+        <div class="kpi">
+          <span class="kpi-label">Output Tokens</span>
+          <span id="kpiTokens" class="kpi-val">0</span>
+        </div>
+        <div class="kpi">
+          <span class="kpi-label">Mean Rate</span>
+          <span id="kpiMean" class="kpi-val">0.0 tok/s</span>
+        </div>
+        <div class="kpi">
+          <span class="kpi-label">KV Cache Hit</span>
+          <span id="kpiCache" class="kpi-val">0.0%</span>
+        </div>
+        <div class="kpi">
+          <span class="kpi-label">Wall / Done</span>
+          <span id="kpiWall" class="kpi-val green">0s · 0/16</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="controls">
+      <div class="ctrl-row">
+        <div class="field">
+          <label for="agentCount">Agents</label>
+          <input id="agentCount" type="number" min="1" max="24" value="16" />
+          <div class="presets">
+            <button class="preset-btn" data-n="1" type="button">1</button>
+            <button class="preset-btn" data-n="2" type="button">2</button>
+            <button class="preset-btn" data-n="4" type="button">4</button>
+            <button class="preset-btn" data-n="8" type="button">8</button>
+            <button class="preset-btn" data-n="12" type="button">12</button>
+            <button class="preset-btn active" data-n="16" type="button">16</button>
+            <button class="preset-btn" data-n="24" type="button">24</button>
+          </div>
+        </div>
+        <div class="field">
+          <label for="backendSelect">Agent</label>
+          <select id="backendSelect">
+            <option value="demo">demo (live simulator)</option>
+            <option value="agy">agy (Antigravity CLI)</option>
+            <option value="codex">codex (Codex CLI)</option>
+            <option value="pi">pi (Pi CLI)</option>
+            <option value="claude">claude (Claude Code)</option>
+            <option value="custom">custom command</option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="modeSelect">Mode</label>
+          <select id="modeSelect">
+            <option value="fixed-engine">fixed-engine</option>
+            <option value="scratch">scratch</option>
+            <option value="studio">studio</option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="promptStyleSelect">Prompts</label>
+          <select id="promptStyleSelect" title="Standard detailed prompts vs. open-ended Creative theme prompts">
+            <option value="standard">standard</option>
+            <option value="creative">creative</option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="modelInput">Model</label>
+          <input id="modelInput" type="text" placeholder="e.g. DeepSeek v4.1 Flash" value="16x Parallel Cluster" />
+        </div>
+        <button id="advToggleBtn" class="btn ghost" type="button">Options ▾</button>
+        <button id="launchBtn" class="btn primary" type="button">Launch 16 Agents</button>
+        <button id="stopBtn" class="btn danger" type="button">Stop All</button>
+        <button id="finalizeBtn" class="btn ghost" type="button" title="Build contact-sheet.png, benchmark-stats.json, showcase MP4s &amp; highlight-reel.mp4">Finalize</button>
+        <button id="clearBtn" class="btn ghost" type="button">Clear All</button>
+      </div>
+      <div class="mode-hints" aria-live="polite">
+        <span class="mode-hint-item">
+          <span id="modeHintBadge" class="mode-hint-tag">fixed-engine</span>
+          <span id="modeHintText">Locked reference renderer; all agents start at t=0 authoring scene JS only.</span>
+        </span>
+        <span class="mode-hint-item">
+          <span id="promptHintBadge" class="mode-hint-tag prompt-tag">standard prompts</span>
+          <span id="promptHintText">Detailed benchmark prompts with specific props &amp; mood to test faithful execution.</span>
+        </span>
+        <button id="modeGuideBtn" class="hint-toggle-btn" type="button" title="Compare all engine modes and prompt styles">? Guide</button>
+      </div>
+    </div>
+  </header>
+
+  <div id="modeGuideBar">
+    <div class="guide-col">
+      <h4>Engine Modes (how code &amp; renderer are built)</h4>
+      <ul class="guide-list">
+        <li><strong>fixed-engine</strong> — Pre-supplied locked reference renderer (<code>src/engine.js</code>). Zero warm-up; agents write scene JS only. Best for pure spatial art &amp; parallel throughput comparisons.</li>
+        <li><strong>scratch</strong> — No shared engine. Each agent builds a fully self-contained single-file HTML renderer + scene from zero at t=0. Best for end-to-end coding &amp; shader skill.</li>
+        <li><strong>studio</strong> — Two-phase pipeline: lead agent designs a shared renderer first, then parallel workers build scenes on top of it. Best for testing system architecture &amp; consistent style.</li>
+      </ul>
+    </div>
+    <div class="guide-col prompts-col">
+      <h4>Prompt Styles (orthogonal to Engine Mode)</h4>
+      <ul class="guide-list">
+        <li><strong>standard</strong> — Canonical 3-sentence prompts naming specific architectural elements, props, and mood. Tests faithful checklist execution &amp; craft.</li>
+        <li><strong>creative</strong> — Same 24 themes with prop checklists &amp; fixed lighting removed, plus an open artistic invitation. Tests originality, composition, mood &amp; world-building.</li>
+      </ul>
+    </div>
+  </div>
+
+  <div id="agyBar">
+    <div id="agySourceMeta" class="pi-meta"><strong>Antigravity CLI (agy)</strong> — loading available models…</div>
+    <div class="pi-fields">
+      <div class="field">
+        <label for="agyModelSelect">Agy Model</label>
+        <select id="agyModelSelect"></select>
+      </div>
+      <div class="field">
+        <label for="agyEffortSelect">Reasoning</label>
+        <select id="agyEffortSelect">
+          <option value="">default</option>
+        </select>
+      </div>
+      <button id="agyReloadBtn" class="btn ghost" type="button">↻ Reload agy models</button>
+    </div>
+  </div>
+
+  <div id="piBar">
+    <div id="piSourceMeta" class="pi-meta"><strong>Pi models.json</strong> — checking ~/.pi/agent/models.json…</div>
+    <div class="pi-fields">
+      <div class="field">
+        <label for="piProviderSelect">Provider</label>
+        <select id="piProviderSelect">
+          <option value="">auto (default)</option>
+        </select>
+      </div>
+      <div class="field">
+        <label for="piModelSelect">Pi Model</label>
+        <select id="piModelSelect">
+          <option value="">custom / use Model box</option>
+        </select>
+      </div>
+      <div class="field">
+        <label for="piThinkingSelect">Thinking</label>
+        <select id="piThinkingSelect">
+          <option value="">default</option>
+          <option value="off">off</option>
+          <option value="minimal">minimal</option>
+          <option value="low">low</option>
+          <option value="medium">medium</option>
+          <option value="high">high</option>
+          <option value="xhigh">xhigh</option>
+          <option value="max">max</option>
+        </select>
+      </div>
+      <div class="field" title="Sampling temperature (auto-selected from model defaults; avoid 0)">
+        <label for="piTempInput">Temp</label>
+        <input id="piTempInput" type="number" min="0" max="2" step="0.05" placeholder="auto" />
+      </div>
+      <div class="field" title="Nucleus sampling top_p (auto-selected from model defaults)">
+        <label for="piTopPInput">Top-P</label>
+        <input id="piTopPInput" type="number" min="0" max="1" step="0.01" placeholder="auto" />
+      </div>
+      <div class="field" title="Top-K sampling (optional; auto-selected when model recommends it)">
+        <label for="piTopKInput">Top-K</label>
+        <input id="piTopKInput" type="number" min="0" max="1000" step="1" placeholder="—" />
+      </div>
+      <button id="piResetDefaultsBtn" class="btn ghost" type="button" title="Restore recommended defaults for the selected model">↺ Defaults</button>
+      <button id="piReloadBtn" class="btn ghost" type="button">↻ Reload models.json</button>
+    </div>
+    <div id="piDefaultsNote"></div>
+  </div>
+
+  <div id="advancedBar">
+    <div class="field">
+      <label for="worldsInput">Worlds</label>
+      <input id="worldsInput" type="text" placeholder="e.g. 7 or 1,7 (optional)" />
+    </div>
+    <div class="field">
+      <label for="hardwareInput">Hardware</label>
+      <input id="hardwareInput" type="text" placeholder="e.g. 4x DGX Spark" />
+    </div>
+    <div class="field">
+      <label for="runNameInput">Run ID</label>
+      <input id="runNameInput" type="text" placeholder="auto-generated" />
+    </div>
+    <div class="field">
+      <label for="maxPassesInput">Max Passes</label>
+      <input id="maxPassesInput" type="number" min="1" max="20" placeholder="—" />
+    </div>
+    <div class="field">
+      <label for="customCmdInput">Custom Cmd</label>
+      <input id="customCmdInput" type="text" placeholder="my-agent --model {model} -p {prompt}" />
+    </div>
+    <div class="field">
+      <input id="autoFinalizeInput" type="checkbox" checked />
+      <label for="autoFinalizeInput">Auto Sheet + MP4s</label>
+    </div>
+  </div>
+
+  <div id="postprocBar">
+    <div class="pp-left">
+      <div id="ppSteps" class="pp-steps"></div>
+      <div id="ppLog" class="pp-log"></div>
+    </div>
+    <div id="ppLinks" class="pp-links"></div>
+  </div>
+
+  <main>
+    <div id="grid"></div>
+  </main>
+
+  <div id="modalBackdrop">
+    <div id="modalBox" class="modal">
+      <div class="modal-head">
+        <div>
+          <strong id="modalTitle">World</strong>
+          <span id="modalMeta" style="margin-left:10px; font-family:var(--mono); font-size:11.5px; color:var(--muted);"></span>
+        </div>
+        <div style="display:flex; gap:8px; align-items:center;">
+          <button id="modalTabStream" class="btn active" type="button">Live Stream</button>
+          <button id="modalTabPreview" class="btn" type="button">3D Preview</button>
+          <button id="modalStopBtn" class="btn danger" type="button">Stop Agent</button>
+          <button id="modalCloseBtn" class="btn" type="button">Close</button>
+        </div>
+      </div>
+      <div class="modal-body">
+        <div id="modalStream"></div>
+        <iframe id="modalPreview" title="Live 3D Preview"></iframe>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const grid = document.getElementById("grid");
+    const aggTokSEl = document.getElementById("aggTokS");
+    const liveDot = document.getElementById("liveDot");
+    const kpiPeak = document.getElementById("kpiPeak");
+    const kpiAgents = document.getElementById("kpiAgents");
+    const kpiTokens = document.getElementById("kpiTokens");
+    const kpiMean = document.getElementById("kpiMean");
+    const kpiCache = document.getElementById("kpiCache");
+    const kpiWall = document.getElementById("kpiWall");
+    const sparkLine = document.getElementById("sparkLine");
+    const sparkArea = document.getElementById("sparkArea");
+
+    const agentCountInput = document.getElementById("agentCount");
+    const backendSelect = document.getElementById("backendSelect");
+    const modeSelect = document.getElementById("modeSelect");
+    const promptStyleSelect = document.getElementById("promptStyleSelect");
+    const modeHintBadge = document.getElementById("modeHintBadge");
+    const modeHintText = document.getElementById("modeHintText");
+    const promptHintBadge = document.getElementById("promptHintBadge");
+    const promptHintText = document.getElementById("promptHintText");
+    const modeGuideBtn = document.getElementById("modeGuideBtn");
+    const modeGuideBar = document.getElementById("modeGuideBar");
+    const modelInput = document.getElementById("modelInput");
+    const worldsInput = document.getElementById("worldsInput");
+    const hardwareInput = document.getElementById("hardwareInput");
+    const runNameInput = document.getElementById("runNameInput");
+    const maxPassesInput = document.getElementById("maxPassesInput");
+    const customCmdInput = document.getElementById("customCmdInput");
+    const advToggleBtn = document.getElementById("advToggleBtn");
+    const advancedBar = document.getElementById("advancedBar");
+    const agyBar = document.getElementById("agyBar");
+    const agySourceMeta = document.getElementById("agySourceMeta");
+    const agyModelSelect = document.getElementById("agyModelSelect");
+    const agyEffortSelect = document.getElementById("agyEffortSelect");
+    const agyReloadBtn = document.getElementById("agyReloadBtn");
+    const piBar = document.getElementById("piBar");
+    const piSourceMeta = document.getElementById("piSourceMeta");
+    const piProviderSelect = document.getElementById("piProviderSelect");
+    const piModelSelect = document.getElementById("piModelSelect");
+    const piThinkingSelect = document.getElementById("piThinkingSelect");
+    const piTempInput = document.getElementById("piTempInput");
+    const piTopPInput = document.getElementById("piTopPInput");
+    const piTopKInput = document.getElementById("piTopKInput");
+    const piResetDefaultsBtn = document.getElementById("piResetDefaultsBtn");
+    const piDefaultsNote = document.getElementById("piDefaultsNote");
+    const piReloadBtn = document.getElementById("piReloadBtn");
+    const launchBtn = document.getElementById("launchBtn");
+    const stopBtn = document.getElementById("stopBtn");
+    const finalizeBtn = document.getElementById("finalizeBtn");
+    const clearBtn = document.getElementById("clearBtn");
+    const autoFinalizeInput = document.getElementById("autoFinalizeInput");
+    const postprocBar = document.getElementById("postprocBar");
+    const ppSteps = document.getElementById("ppSteps");
+    const ppLog = document.getElementById("ppLog");
+    const ppLinks = document.getElementById("ppLinks");
+
+    const modalBackdrop = document.getElementById("modalBackdrop");
+    const modalBox = document.getElementById("modalBox");
+    const modalTitle = document.getElementById("modalTitle");
+    const modalMeta = document.getElementById("modalMeta");
+    const modalStream = document.getElementById("modalStream");
+    const modalPreview = document.getElementById("modalPreview");
+    const modalTabStream = document.getElementById("modalTabStream");
+    const modalTabPreview = document.getElementById("modalTabPreview");
+    const modalStopBtn = document.getElementById("modalStopBtn");
+    const modalCloseBtn = document.getElementById("modalCloseBtn");
+
+    let catalogWorlds = [];
+    let maxAgents = 24;
+    let modelDefaultsRegistry = [];
+    let fallbackModelDefault = { id: "default", label: "Default", temperature: 0.7, top_p: 0.95, top_k: null, thinking: "", note: "General voxel-benchmark default (temp=0.7, top_p=0.95)" };
+    let piSamplingManual = false;
+    let piModelsData = { found: false, path: null, providers: [] };
+    let agyModelsData = { installed: false, source: "builtin", models: [], efforts: [] };
+    let paneNodes = {};
+    let logStore = {};
+    let lastState = null;
+    let previewingDraft = false;
+    let activeModalId = null;
+
+    function gridDims(n) {
+      if (n <= 1) return [1, 1];
+      if (n === 2) return [2, 1];
+      if (n <= 4) return [2, 2];
+      if (n <= 6) return [3, 2];
+      if (n <= 8) return [4, 2];
+      if (n === 9) return [3, 3];
+      if (n <= 12) return [4, 3];
+      if (n <= 16) return [4, 4];
+      if (n <= 20) return [5, 4];
+      return [6, 4];
+    }
+
+    function fmtTok(n) {
+      if (n >= 1_000_000) return (n / 1_000_000).toFixed(2) + "M";
+      if (n >= 1000) return (n / 1000).toFixed(1) + "k";
+      return String(n || 0);
+    }
+
+    function fmtWall(s) {
+      s = Math.round(s || 0);
+      const m = Math.floor(s / 60), sec = s % 60;
+      return m ? `${m}m ${String(sec).padStart(2, "0")}s` : `${sec}s`;
+    }
+
+    function classifyLine(line) {
+      if (line.startsWith("$ ")) return "cmd";
+      if (line.startsWith("[tool]")) return "tool";
+      if (line.startsWith("[verify]") || line.startsWith("[preview]") || line.startsWith("[done]")) return "ok";
+      if (line.startsWith("[error]")) return "err";
+      if (line.trim().startsWith("//")) return "comment";
+      return "";
+    }
+
+    function makeLogEl(line) {
+      const div = document.createElement("div");
+      div.className = "log-line " + classifyLine(line);
+      div.textContent = line;
+      return div;
+    }
+
+    function updateSparkline(history) {
+      if (!history || history.length < 2) {
+        sparkLine.setAttribute("d", "");
+        sparkArea.setAttribute("d", "");
+        return;
+      }
+      const w = 170, h = 44, pad = 4;
+      const maxV = Math.max(10, ...history.map(p => p.tok_s || 0));
+      const pts = history.map((p, i) => {
+        const x = (i / (history.length - 1)) * w;
+        const y = h - pad - ((p.tok_s || 0) / maxV) * (h - pad * 2);
+        return [x.toFixed(1), y.toFixed(1)];
+      });
+      const d = "M " + pts.map(p => p.join(" ")).join(" L ");
+      sparkLine.setAttribute("d", d);
+      sparkArea.setAttribute("d", `${d} L ${w} ${h} L 0 ${h} Z`);
+    }
+
+    function buildPanes(agents) {
+      const n = agents.length || Number(agentCountInput.value) || 16;
+      const [cols, rows] = gridDims(n);
+      grid.classList.toggle("compact", cols >= 5);
+      grid.style.gridTemplateColumns = `repeat(${cols}, minmax(0, 1fr))`;
+      grid.style.gridTemplateRows = `repeat(${rows}, minmax(0, 1fr))`;
+      grid.innerHTML = "";
+      paneNodes = {};
+
+      const list = agents.length ? agents : catalogWorlds.slice(0, n).map((w, i) => ({
+        id: w.id,
+        index: String(i + 1).padStart(2, "0"),
+        title: w.title,
+        status: "queued",
+        tok_s: 0,
+        output_tokens: 0,
+        logs: [`// Ready to launch ${w.title} (${w.id})`]
+      }));
+
+      list.forEach(a => {
+        logStore[a.id] = Array.isArray(a.logs) ? a.logs.slice() : [];
+        const pane = document.createElement("section");
+        pane.className = `pane ${a.status || "queued"}`;
+        pane.dataset.id = a.id;
+        pane.innerHTML = `
+          <div class="pane-head">
+            <div class="pane-title-wrap">
+              <span class="pane-idx">${a.index}</span>
+              <span class="pane-title">${a.title}</span>
+            </div>
+            <div class="pane-metrics">
+              <span class="pane-rate">${(a.tok_s || 0).toFixed(1)} t/s</span>
+              <span class="pane-toks">${fmtTok(a.output_tokens || 0)}</span>
+              <span class="badge ${a.status || "queued"}">${a.status || "queued"}</span>
+            </div>
+          </div>
+          <div class="pane-stream"></div>
+          <div class="pane-bar"><div class="pane-bar-fill"></div></div>
+        `;
+        const streamEl = pane.querySelector(".pane-stream");
+        logStore[a.id].forEach(ln => streamEl.appendChild(makeLogEl(ln)));
+        streamEl.scrollTop = streamEl.scrollHeight;
+        pane.addEventListener("click", () => openModal(a.id));
+        grid.appendChild(pane);
+        paneNodes[a.id] = {
+          pane,
+          rate: pane.querySelector(".pane-rate"),
+          toks: pane.querySelector(".pane-toks"),
+          badge: pane.querySelector(".badge"),
+          stream: streamEl,
+          fill: pane.querySelector(".pane-bar-fill"),
+        };
+      });
+    }
+
+    function updateAgentCard(a) {
+      const node = paneNodes[a.id];
+      if (!node) return;
+      node.pane.className = `pane ${a.status || "queued"}`;
+      node.rate.textContent = `${(a.tok_s || 0).toFixed(1)} t/s`;
+      node.toks.textContent = fmtTok(a.output_tokens || 0);
+      node.badge.className = `badge ${a.status || "queued"}`;
+      node.badge.textContent = a.status || "queued";
+      if (a.status === "coding") {
+        const pct = Math.min(100, Math.max(8, (a.tok_s || 0) * 2.4));
+        node.fill.style.width = `${pct.toFixed(0)}%`;
+      } else if (a.status === "done") {
+        node.fill.style.width = "100%";
+      } else {
+        node.fill.style.width = "0%";
+      }
+      if (activeModalId === a.id) {
+        modalMeta.textContent = `${a.status.toUpperCase()} · ${(a.tok_s || 0).toFixed(1)} tok/s · ${(a.output_tokens || 0).toLocaleString()} tokens · ${fmtWall(a.elapsed_s)}`;
+      }
+    }
+
+    function renderPostproc(pp) {
+      if (!pp || pp.status === "idle") {
+        postprocBar.classList.remove("open", "error");
+        return;
+      }
+      postprocBar.classList.add("open");
+      postprocBar.classList.toggle("error", pp.status === "error");
+      ppSteps.innerHTML = "";
+      (pp.steps || []).forEach(st => {
+        const span = document.createElement("span");
+        span.className = `pp-pill ${st.status || ""}`;
+        span.textContent = st.elapsed_s ? `${st.name} ${st.elapsed_s}s` : st.name;
+        ppSteps.appendChild(span);
+      });
+      ppLog.textContent = pp.log || pp.error || "";
+      const art = pp.artifacts || {};
+      const links = [];
+      if (art.contact_sheet) links.push(`<a class="pp-link" href="/preview/contact-sheet.png" target="_blank" rel="noopener">Contact Sheet ↗</a>`);
+      if (art.highlight_reel) links.push(`<a class="pp-link" href="/preview/highlight-reel.mp4" target="_blank" rel="noopener">Highlight Reel MP4 ↗</a>`);
+      if (art.stats) links.push(`<a class="pp-link" href="/preview/benchmark-stats.json" target="_blank" rel="noopener">Stats JSON ↗</a>`);
+      ppLinks.innerHTML = links.join("");
+    }
+
+    function applyTick(state) {
+      lastState = state;
+      renderPostproc(state.postproc);
+      if (state.running) previewingDraft = false;
+      if (previewingDraft && !state.running) return;
+      aggTokSEl.textContent = Number(state.agg_tok_s || 0).toFixed(1);
+      liveDot.classList.toggle("on", Boolean(state.running && state.active_agents > 0));
+      kpiPeak.textContent = `${Number(state.peak_tok_s || 0).toFixed(1)} tok/s`;
+      const totalN = state.world_count || Number(agentCountInput.value) || 16;
+      kpiAgents.textContent = `${state.active_agents || 0} / ${totalN}`;
+      kpiTokens.textContent = Number(state.total_output_tokens || 0).toLocaleString();
+      kpiMean.textContent = `${Number(state.mean_tok_s || 0).toFixed(1)} tok/s`;
+      kpiCache.textContent = `${((state.cache_hit_ratio || 0) * 100).toFixed(1)}%`;
+      kpiWall.textContent = `${fmtWall(state.elapsed_s)} · ${state.done_agents || 0}/${totalN}`;
+      updateSparkline(state.history);
+      if (Array.isArray(state.agents) && state.agents.length) {
+        const keys = Object.keys(paneNodes);
+        if (state.running && (keys.length !== state.agents.length || state.agents.some(a => !paneNodes[a.id]))) {
+          buildPanes(state.agents);
+        } else {
+          state.agents.forEach(updateAgentCard);
+        }
+      }
+    }
+
+    function appendChunk(id, lines) {
+      const node = paneNodes[id];
+      if (!node || !Array.isArray(lines)) return;
+      logStore[id] = logStore[id] || [];
+      lines.forEach(ln => {
+        logStore[id].push(ln);
+        if (logStore[id].length > 260) logStore[id].shift();
+        node.stream.appendChild(makeLogEl(ln));
+        while (node.stream.childNodes.length > 140) {
+          node.stream.removeChild(node.stream.firstChild);
+        }
+        if (activeModalId === id) {
+          modalStream.appendChild(makeLogEl(ln));
+          modalStream.scrollTop = modalStream.scrollHeight;
+        }
+      });
+      node.stream.scrollTop = node.stream.scrollHeight;
+    }
+
+    function openModal(id) {
+      activeModalId = id;
+      const agent = lastState && lastState.agents ? lastState.agents.find(a => a.id === id) : null;
+      const world = catalogWorlds.find(w => w.id === id);
+      modalTitle.textContent = `${agent ? agent.index : ""} · ${agent ? agent.title : (world ? world.title : id)}`;
+      modalMeta.textContent = agent
+        ? `${agent.status.toUpperCase()} · ${(agent.tok_s || 0).toFixed(1)} tok/s · ${(agent.output_tokens || 0).toLocaleString()} tokens`
+        : "READY";
+      modalStream.innerHTML = "";
+      (logStore[id] || []).forEach(ln => modalStream.appendChild(makeLogEl(ln)));
+      modalStream.scrollTop = modalStream.scrollHeight;
+      modalBox.classList.remove("preview-mode");
+      modalTabStream.classList.add("active");
+      modalTabPreview.classList.remove("active");
+      modalPreview.src = "about:blank";
+      modalBackdrop.classList.add("open");
+    }
+
+    function closeModal() {
+      activeModalId = null;
+      modalPreview.src = "about:blank";
+      modalBackdrop.classList.remove("open");
+    }
+
+    function syncCountControls(val) {
+      const n = Math.max(1, Math.min(maxAgents, Number(val) || 16));
+      agentCountInput.value = String(n);
+      launchBtn.textContent = `Launch ${n} Agent${n === 1 ? "" : "s"}`;
+      document.querySelectorAll(".preset-btn").forEach(b => {
+        b.classList.toggle("active", Number(b.dataset.n) === n);
+      });
+      if (!lastState || !lastState.running) {
+        previewingDraft = true;
+        buildPanes([]);
+        kpiAgents.textContent = `0 / ${n}`;
+        kpiWall.textContent = `0s · 0/${n}`;
+      }
+    }
+
+    function renderPiModelsForProvider(providerId) {
+      const prevModel = piModelSelect.value;
+      piModelSelect.innerHTML = "";
+      const providers = piModelsData.providers || [];
+      const chosen = providers.find(p => p.id === providerId);
+      const models = chosen
+        ? chosen.models || []
+        : providers.flatMap(p => (p.models || []).map(m => ({ ...m, _provider: p.id })));
+
+      if (!models.length) {
+        piModelSelect.add(new Option("type model in Model box", ""));
+        return;
+      }
+
+      piModelSelect.add(new Option("— select model —", ""));
+      models.forEach(m => {
+        const ctx = m.contextWindow ? ` · ${Math.round(m.contextWindow / 1000)}k` : "";
+        const rsn = m.reasoning ? " · reasoning" : "";
+        const prefix = !chosen && m._provider ? `${m._provider}/` : "";
+        const label = `${prefix}${m.name && m.name !== m.id ? `${m.name} (${m.id})` : m.id}${ctx}${rsn}`;
+        piModelSelect.add(new Option(label, m.id));
+      });
+
+      if (prevModel && models.some(m => m.id === prevModel)) {
+        piModelSelect.value = prevModel;
+      } else if (chosen && models.length) {
+        piModelSelect.value = models[0].id;
+        modelInput.value = models[0].id;
+      }
+      applyPiModelDefaults({ force: false });
+    }
+
+    function findSelectedPiModel() {
+      const providers = piModelsData.providers || [];
+      const chosen = providers.find(p => p.id === piProviderSelect.value);
+      const list = chosen
+        ? (chosen.models || [])
+        : providers.flatMap(p => p.models || []);
+      const target = piModelSelect.value || modelInput.value.trim();
+      return list.find(m => m.id === target) || null;
+    }
+
+    function resolveModelDefaultsClient(modelName, piModelObj = null) {
+      if (piModelObj && piModelObj.defaults) return piModelObj.defaults;
+      const low = String(modelName || "").trim().toLowerCase();
+      for (const preset of modelDefaultsRegistry) {
+        if ((preset.patterns || []).some(p => low.includes(p))) return preset;
+      }
+      return fallbackModelDefault;
+    }
+
+    function updatePiDefaultsNote(preset = null) {
+      const activePreset = preset || resolveModelDefaultsClient(piModelSelect.value || modelInput.value.trim(), findSelectedPiModel());
+      const rawT = piTempInput.value.trim();
+      const tNum = rawT === "" ? null : Number(rawT);
+      if (tNum !== null && !Number.isNaN(tNum) && tNum === 0) {
+        piDefaultsNote.className = "warn";
+        piDefaultsNote.innerHTML = `<strong>⚠ temp=0 is not recommended</strong> for this voxel benchmark (hurts variety &amp; can trigger reasoning loops). Click <strong>↺ Defaults</strong> for ${activePreset.label} (${activePreset.note}).`;
+        return;
+      }
+      piDefaultsNote.className = "";
+      const tag = piSamplingManual ? "Custom override" : `Auto-selected ${activePreset.label} defaults`;
+      piDefaultsNote.innerHTML = `<strong>${tag}</strong> — ${activePreset.note || ""}`;
+    }
+
+    function applyPiModelDefaults({ force = false } = {}) {
+      const piObj = findSelectedPiModel();
+      const name = (piModelSelect.value || modelInput.value || "").trim();
+      const preset = resolveModelDefaultsClient(name, piObj);
+      if (force) piSamplingManual = false;
+      if (!piSamplingManual) {
+        piTempInput.value = preset.temperature != null ? String(preset.temperature) : "";
+        piTopPInput.value = preset.top_p != null ? String(preset.top_p) : "";
+        piTopKInput.value = preset.top_k != null ? String(preset.top_k) : "";
+        if (preset.thinking) {
+          piThinkingSelect.value = preset.thinking;
+        }
+      }
+      updatePiDefaultsNote(preset);
+    }
+
+    function applyPiModelsConfig(data) {
+      piModelsData = data || { found: false, path: null, providers: [] };
+      const prevProvider = piProviderSelect.value;
+      piProviderSelect.innerHTML = "";
+      piProviderSelect.add(new Option("auto (default)", ""));
+      const providers = piModelsData.providers || [];
+      providers.forEach(p => {
+        const count = (p.models || []).length;
+        const label = `${p.id}${p.name && p.name !== p.id ? ` — ${p.name}` : ""} (${count})`;
+        piProviderSelect.add(new Option(label, p.id));
+      });
+
+      if (piModelsData.error) {
+        piSourceMeta.innerHTML = `<strong>Pi models.json</strong> — parse error in ${piModelsData.path}: ${piModelsData.error}`;
+      } else if (piModelsData.found) {
+        const totalModels = providers.reduce((sum, p) => sum + (p.models || []).length, 0);
+        piSourceMeta.innerHTML = `<strong>Pi models.json</strong> · ${providers.length} provider${providers.length === 1 ? "" : "s"}, ${totalModels} model${totalModels === 1 ? "" : "s"} · <span>${piModelsData.path}</span>`;
+      } else {
+        piSourceMeta.innerHTML = `<strong>Pi models.json</strong> — not found (checked ~/.pi/agent/models.json &amp; ./models.json; pass --pi-models PATH)`;
+      }
+
+      if (prevProvider && providers.some(p => p.id === prevProvider)) {
+        piProviderSelect.value = prevProvider;
+      } else if (providers.length && backendSelect.value === "pi") {
+        piProviderSelect.value = providers[0].id;
+      }
+      renderPiModelsForProvider(piProviderSelect.value);
+    }
+
+    function resolveAgySelectedSlug() {
+      const models = agyModelsData.models || [];
+      const chosen = models.find(m => m.id === agyModelSelect.value);
+      if (!chosen) return agyModelSelect.value || "";
+      const eff = agyEffortSelect.value;
+      if (eff && chosen.effort_slugs && chosen.effort_slugs[eff]) {
+        return chosen.effort_slugs[eff];
+      }
+      return chosen.default_slug || chosen.id;
+    }
+
+    function renderAgyEffortsForModel(modelId) {
+      const prevEff = agyEffortSelect.value;
+      agyEffortSelect.innerHTML = "";
+      const models = agyModelsData.models || [];
+      const chosen = models.find(m => m.id === modelId);
+      const efforts = chosen && chosen.efforts && chosen.efforts.length
+        ? chosen.efforts
+        : (chosen ? [] : (agyModelsData.efforts || ["low", "medium", "high", "xhigh"]));
+
+      if (!efforts.length) {
+        agyEffortSelect.add(new Option("default", ""));
+      } else {
+        efforts.forEach(e => {
+          agyEffortSelect.add(new Option(e, e));
+        });
+      }
+
+      if (prevEff && efforts.includes(prevEff)) {
+        agyEffortSelect.value = prevEff;
+      } else if (efforts.includes("high")) {
+        agyEffortSelect.value = "high";
+      } else if (efforts.length) {
+        agyEffortSelect.value = efforts[0];
+      } else {
+        agyEffortSelect.value = "";
+      }
+      if (backendSelect.value === "agy") {
+        modelInput.value = resolveAgySelectedSlug();
+      }
+    }
+
+    function applyAgyModelsConfig(data) {
+      agyModelsData = data || { installed: false, source: "builtin", models: [], efforts: [] };
+      const prevModel = agyModelSelect.value;
+      agyModelSelect.innerHTML = "";
+      const models = agyModelsData.models || [];
+      models.forEach(m => {
+        const effTxt = m.efforts && m.efforts.length ? ` (${m.efforts.join("/")})` : "";
+        agyModelSelect.add(new Option(`${m.name}${effTxt}`, m.id));
+      });
+      agySourceMeta.innerHTML = `<strong>Antigravity CLI (agy)</strong> · ${models.length} models · source: <span>${agyModelsData.source || "builtin"}</span>`;
+
+      if (prevModel && models.some(m => m.id === prevModel)) {
+        agyModelSelect.value = prevModel;
+      } else if (models.length) {
+        agyModelSelect.value = models[0].id;
+      }
+      renderAgyEffortsForModel(agyModelSelect.value);
+    }
+
+    const MODE_DESCRIPTIONS = {
+      "fixed-engine": "Locked reference renderer (src/engine.js); all agents start at t=0 authoring scene JS only.",
+      "scratch": "No shared engine; each agent builds a self-contained single-file HTML renderer + scene from zero at t=0.",
+      "studio": "Lead agent builds a shared renderer first, then parallel agents author worlds on top of it.",
+    };
+    const PROMPT_STYLE_DESCRIPTIONS = {
+      "standard": "Detailed benchmark prompts with specific props & mood to test faithful execution.",
+      "creative": "Theme + open artistic invitation (no prop checklists or fixed lighting) to test originality & world-building.",
+    };
+
+    function syncModeAndPromptHints() {
+      const m = modeSelect.value || "fixed-engine";
+      const p = promptStyleSelect.value || "standard";
+      modeHintBadge.textContent = m;
+      modeHintText.textContent = MODE_DESCRIPTIONS[m] || "";
+      promptHintBadge.textContent = `${p} prompts`;
+      promptHintText.textContent = PROMPT_STYLE_DESCRIPTIONS[p] || "";
+    }
+
+    function syncBackendUI() {
+      const b = backendSelect.value;
+      piBar.classList.toggle("open", b === "pi");
+      agyBar.classList.toggle("open", b === "agy");
+      if (b === "custom") advancedBar.classList.add("open");
+      if (b === "pi") {
+        if (piModelsData.providers && piModelsData.providers.length && !piProviderSelect.value) {
+          piProviderSelect.value = piModelsData.providers[0].id;
+          renderPiModelsForProvider(piProviderSelect.value);
+        } else {
+          applyPiModelDefaults({ force: false });
+        }
+      }
+      if (b === "agy" && agyModelSelect.value) {
+        renderAgyEffortsForModel(agyModelSelect.value);
+      }
+    }
+
+    async function launchRun() {
+      const count = Math.max(1, Math.min(maxAgents, Number(agentCountInput.value) || 16));
+      const payload = {
+        count,
+        backend: backendSelect.value,
+        mode: modeSelect.value,
+        prompt_style: promptStyleSelect.value,
+        model: modelInput.value.trim(),
+        provider: backendSelect.value === "pi" ? piProviderSelect.value : "",
+        thinking: backendSelect.value === "pi" ? piThinkingSelect.value : "",
+        temperature: backendSelect.value === "pi" && piTempInput.value.trim() !== "" ? Number(piTempInput.value) : null,
+        top_p: backendSelect.value === "pi" && piTopPInput.value.trim() !== "" ? Number(piTopPInput.value) : null,
+        top_k: backendSelect.value === "pi" && piTopKInput.value.trim() !== "" ? Number(piTopKInput.value) : null,
+        effort: backendSelect.value === "agy" ? agyEffortSelect.value : "",
+        worlds: worldsInput.value.trim() || null,
+        hardware: hardwareInput.value.trim(),
+        run_name: runNameInput.value.trim(),
+        max_passes: maxPassesInput.value ? Number(maxPassesInput.value) : null,
+        custom_cmd: customCmdInput.value.trim(),
+        auto_finalize: autoFinalizeInput.checked,
+      };
+      const res = await fetch("/api/start", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        alert(data.error || "Failed to launch agents");
+        return;
+      }
+      previewingDraft = false;
+      buildPanes(data.agents || []);
+      applyTick(data);
+    }
+
+    async function stopRun(worldId = null) {
+      await fetch("/api/stop", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(worldId ? { world_id: worldId } : {}),
+      });
+    }
+
+    function clearPanesUI(worldId = null) {
+      const ids = worldId ? [worldId] : Object.keys(paneNodes);
+      ids.forEach(id => {
+        logStore[id] = [];
+        if (paneNodes[id] && paneNodes[id].stream) {
+          paneNodes[id].stream.innerHTML = "";
+        }
+        if (activeModalId === id) {
+          modalStream.innerHTML = "";
+        }
+      });
+    }
+
+    async function finalizeRun() {
+      const res = await fetch("/api/finalize", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ include_film: true }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        alert(data.error || "Failed to start post-production");
+        return;
+      }
+      renderPostproc(data);
+    }
+
+    async function clearAll(worldId = null) {
+      clearPanesUI(worldId);
+      await fetch("/api/clear", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(worldId ? { world_id: worldId } : {}),
+      });
+    }
+
+    function connectSSE() {
+      const es = new EventSource("/api/stream");
+      es.addEventListener("state", ev => {
+        const st = JSON.parse(ev.data);
+        if (st.running) previewingDraft = false;
+        if (previewingDraft && !st.running) return;
+        buildPanes(st.agents || []);
+        applyTick(st);
+      });
+      es.addEventListener("tick", ev => {
+        applyTick(JSON.parse(ev.data));
+      });
+      es.addEventListener("agent", ev => {
+        updateAgentCard(JSON.parse(ev.data));
+      });
+      es.addEventListener("chunk", ev => {
+        const msg = JSON.parse(ev.data);
+        appendChunk(msg.id, msg.lines);
+      });
+      es.addEventListener("clear", ev => {
+        const msg = JSON.parse(ev.data);
+        clearPanesUI(msg.id || null);
+      });
+    }
+
+    async function init() {
+      const cfg = await (await fetch("/api/config")).json();
+      catalogWorlds = cfg.worlds || [];
+      maxAgents = Number(cfg.max_agents) || 24;
+      modelDefaultsRegistry = cfg.model_defaults || [];
+      if (cfg.fallback_default) fallbackModelDefault = cfg.fallback_default;
+      agentCountInput.max = String(maxAgents);
+
+      // Mark unavailable CLIs clearly in dropdown
+      const avail = cfg.backends || {};
+      Array.from(backendSelect.options).forEach(opt => {
+        if (avail[opt.value] === false) {
+          opt.textContent += " (not on PATH)";
+        }
+      });
+
+      document.querySelectorAll(".preset-btn").forEach(btn => {
+        btn.addEventListener("click", () => syncCountControls(btn.dataset.n));
+      });
+      agentCountInput.addEventListener("change", () => syncCountControls(agentCountInput.value));
+      advToggleBtn.addEventListener("click", () => advancedBar.classList.toggle("open"));
+      modeGuideBtn.addEventListener("click", () => {
+        const open = modeGuideBar.classList.toggle("open");
+        modeGuideBtn.textContent = open ? "✕ Hide Guide" : "? Guide";
+      });
+      modeSelect.addEventListener("change", syncModeAndPromptHints);
+      promptStyleSelect.addEventListener("change", syncModeAndPromptHints);
+      backendSelect.addEventListener("change", syncBackendUI);
+      piProviderSelect.addEventListener("change", () => {
+        piSamplingManual = false;
+        renderPiModelsForProvider(piProviderSelect.value);
+      });
+      piModelSelect.addEventListener("change", () => {
+        if (piModelSelect.value) modelInput.value = piModelSelect.value;
+        piSamplingManual = false;
+        applyPiModelDefaults({ force: true });
+      });
+      modelInput.addEventListener("change", () => {
+        if (backendSelect.value === "pi") {
+          applyPiModelDefaults({ force: false });
+        }
+      });
+      [piTempInput, piTopPInput, piTopKInput, piThinkingSelect].forEach(el => {
+        el.addEventListener("input", () => {
+          piSamplingManual = true;
+          updatePiDefaultsNote();
+        });
+        el.addEventListener("change", () => {
+          piSamplingManual = true;
+          updatePiDefaultsNote();
+        });
+      });
+      piResetDefaultsBtn.addEventListener("click", () => {
+        applyPiModelDefaults({ force: true });
+      });
+      piReloadBtn.addEventListener("click", async () => {
+        const fresh = await (await fetch("/api/pi-models")).json();
+        applyPiModelsConfig(fresh);
+      });
+      agyModelSelect.addEventListener("change", () => {
+        renderAgyEffortsForModel(agyModelSelect.value);
+      });
+      agyEffortSelect.addEventListener("change", () => {
+        if (backendSelect.value === "agy") {
+          modelInput.value = resolveAgySelectedSlug();
+        }
+      });
+      agyReloadBtn.addEventListener("click", async () => {
+        const fresh = await (await fetch("/api/agy-models")).json();
+        applyAgyModelsConfig(fresh);
+      });
+      applyPiModelsConfig(cfg.pi_models);
+      applyAgyModelsConfig(cfg.agy_models);
+      syncBackendUI();
+      launchBtn.addEventListener("click", launchRun);
+      stopBtn.addEventListener("click", () => stopRun());
+      finalizeBtn.addEventListener("click", finalizeRun);
+      clearBtn.addEventListener("click", () => clearAll());
+
+      modalCloseBtn.addEventListener("click", closeModal);
+      modalBackdrop.addEventListener("click", ev => { if (ev.target === modalBackdrop) closeModal(); });
+      modalStopBtn.addEventListener("click", () => { if (activeModalId) stopRun(activeModalId); });
+      modalTabStream.addEventListener("click", () => {
+        modalBox.classList.remove("preview-mode");
+        modalTabStream.classList.add("active");
+        modalTabPreview.classList.remove("active");
+      });
+      modalTabPreview.addEventListener("click", () => {
+        if (!activeModalId) return;
+        modalBox.classList.add("preview-mode");
+        modalTabPreview.classList.add("active");
+        modalTabStream.classList.remove("active");
+        modalPreview.src = `/preview/${activeModalId}/index.html`;
+      });
+
+      if (cfg.state && cfg.state.mode) {
+        modeSelect.value = cfg.state.mode;
+      }
+      if (cfg.state && cfg.state.prompt_style) {
+        promptStyleSelect.value = cfg.state.prompt_style;
+      }
+      syncModeAndPromptHints();
+      if (cfg.state && cfg.state.agents && cfg.state.agents.length) {
+        syncCountControls(cfg.state.agents.length);
+        buildPanes(cfg.state.agents);
+        applyTick(cfg.state);
+      } else {
+        syncCountControls(cfg.default_agents || 16);
+      }
+      connectSSE();
+    }
+
+    init();
+  </script>
+</body>
+</html>

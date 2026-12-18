@@ -1,0 +1,86 @@
+"""Assemble authored voxel scenes into self-contained single-file HTML worlds."""
+
+import sys
+import time
+from pathlib import Path
+
+import build_log
+import catalog
+
+ROOT = Path(__file__).resolve().parents[1]
+root = ROOT  # Legacy alias used by prepare_run.py and test_build_log.py
+SRC = ROOT / "src"
+RUN = catalog.load_run_config(ROOT)
+WORLDS = catalog.world_tuples(ROOT)
+worlds = [(wid, title) for _, wid, title in WORLDS]
+
+
+def _resolve_src_dir(base_root):
+    candidate = Path(base_root) / "src"
+    if (candidate / "frame.html").is_file():
+        return candidate
+    return SRC
+
+
+def _active_world_tuples(base_root):
+    if Path(base_root) == ROOT:
+        return catalog.world_tuples(ROOT)
+    # In isolated test/temp directories, discover worlds from worlds.json/run.json or existing prompt.md dirs
+    found = catalog.world_tuples(base_root)
+    if found:
+        return found
+    return [(f"{i:02d}", wid, title) for i, (wid, title) in enumerate(worlds, 1)]
+
+
+def build(only=None, quiet=False):
+    base_root = Path(root)
+    src_dir = _resolve_src_dir(base_root)
+    world_list = _active_world_tuples(base_root)
+    if not world_list:
+        raise ValueError("No worlds configured to build")
+    template = (src_dir / "frame.html").read_text(encoding="utf-8")
+    engine = (src_dir / "engine.js").read_text(encoding="utf-8")
+    controls = (src_dir / "controls.js").read_text(encoding="utf-8")
+    run_cfg = catalog.load_run_config(base_root) or RUN
+    built = []
+    for index, name, title in world_list:
+        if only and name not in only:
+            continue
+        art_path = src_dir / f"{name}.js"
+        if not art_path.is_file():
+            art_path = SRC / f"{name}.js"
+        if not art_path.is_file():
+            if not quiet:
+                print(f"  skip {name}: src/{name}.js not written yet")
+            continue
+        t0 = time.time()
+        art = art_path.read_text(encoding="utf-8")
+        html = (
+            template.replace("%%TITLE%%", title)
+            .replace("%%INDEX%%", index)
+            .replace("%%ENGINE%%", engine)
+            .replace("%%ART%%", art)
+            .replace("%%CONTROLS%%", controls)
+        )
+        out_dir = base_root / name
+        out_dir.mkdir(exist_ok=True)
+        target = out_dir / "index.html"
+        before = target.read_bytes() if target.is_file() else None
+        after = html.encode("utf-8")
+        with build_log.step("build", name) as fields:
+            target.write_bytes(after)
+            if fields is not None and (base_root / name / "prompt.md").is_file():
+                fields.update(build_log.build_details(name, before, after))
+        built.append(name)
+        if not quiet:
+            print(f"  built {name}: {len(after):,} bytes in {time.time()-t0:.2f}s")
+    if not quiet:
+        model_label = run_cfg.get("model", "unknown model")
+        print(f"Built {len(built)}/{len(world_list)} worlds for {model_label}")
+    return built
+
+
+if __name__ == "__main__":
+    args = [a for a in sys.argv[1:] if not a.startswith("-")]
+    only = set(args) or None
+    build(only)
