@@ -179,11 +179,14 @@ class TelemetrySheetFilmTests(unittest.TestCase):
         t8 = film.reel_timing(8)
         t16 = film.reel_timing(16)
         t24 = film.reel_timing(24)
-        self.assertEqual(t8["total_frames"], 960)
-        self.assertAlmostEqual(t8["reel_seconds"], 32.0)
-        self.assertGreater(t16["reel_seconds"], 36.0)
-        self.assertLess(t16["reel_seconds"], 45.0)
-        self.assertGreater(t24["reel_seconds"], 48.0)
+        self.assertEqual(t8["seg_frames"], 90)
+        self.assertAlmostEqual(t8["seg_seconds"], 3.0)
+        self.assertEqual(t8["total_frames"], 840)
+        self.assertAlmostEqual(t8["reel_seconds"], 28.0)
+        self.assertAlmostEqual(t16["seg_seconds"], 3.0)
+        self.assertAlmostEqual(t16["reel_seconds"], 52.0)
+        self.assertAlmostEqual(t24["seg_seconds"], 3.0)
+        self.assertAlmostEqual(t24["reel_seconds"], 76.0)
 
 
 class BlindJudgeTests(unittest.TestCase):

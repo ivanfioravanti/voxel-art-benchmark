@@ -29,6 +29,7 @@ FFPROBE = shutil.which("ffprobe") or "ffprobe"
 FPS = 30
 SCENE_SECONDS = 14
 SCENE_FRAMES = FPS * SCENE_SECONDS
+REEL_SCENE_SECONDS = 3.0
 W, H = 1920, 1080
 
 FFMPEG_ARGS = [
@@ -51,16 +52,11 @@ def video_tags():
     return {w["id"]: w.get("video_tag", "VOXEL STUDY") for w in catalog.load_catalog(ROOT).get("worlds", [])}
 
 
-def reel_timing(world_count):
-    """Compute intro, per-world cut, outro, and total frames cleanly for any N worlds."""
+def reel_timing(world_count, seg_seconds=REEL_SCENE_SECONDS):
+    """Compute intro, per-world cut (3.0s per world), outro, and total frames cleanly for any N worlds."""
     intro_frames = int(2.5 * FPS)
     outro_frames = int(1.5 * FPS)
-    if world_count <= 8:
-        seg_frames = int(3.5 * FPS)  # 105 frames -> 32s exact for 8 worlds
-    elif world_count <= 16:
-        seg_frames = int(2.25 * FPS)  # ~67 frames -> ~40s for 16 worlds
-    else:
-        seg_frames = int(2.0 * FPS)  # 60 frames -> ~52s for 24 worlds
+    seg_frames = max(1, int(round(seg_seconds * FPS)))  # 90 frames (3.0s) per world
     total_frames = intro_frames + world_count * seg_frames + outro_frames
     return {
         "intro_frames": intro_frames,
