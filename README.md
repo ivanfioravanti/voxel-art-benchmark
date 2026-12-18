@@ -4,6 +4,19 @@ An open-ended visual, spatial, parallel-throughput, and autonomous-execution ben
 
 Originally launched with 8 worlds, the benchmark now defaults to **16 worlds built by 16 parallel agents** and scales cleanly to **any `--worlds N` (1–24 in [`worlds.json`](./worlds.json)) and `--parallel K` concurrency** — while keeping the original 8 worlds intact as Tier 1 for apples-to-apples comparisons with earlier runs.
 
+## Live Mission Control & 3D World Previews
+
+<!-- Paste your GitHub video URL (drag & drop releases/mission-control-demo.mp4 into GitHub's editor) on the line below to render an inline video player -->
+
+![24-Agent Mission Control Dashboard](./docs/images/mission-control-dashboard.webp)
+*Live Mission Control Web UI (`./start.sh`) running 24 parallel coding agents simultaneously with real-time aggregated throughput, sparkline, KV-cache hit rate, and live streaming logs.*
+
+| Botanical Conservatory (`10`) | Steampunk Clocktower (`18`) | Grand Observatory Library (`21`) |
+|---|---|---|
+| ![Botanical Conservatory 3D Preview](./docs/images/preview-botanical-conservatory.webp) | ![Steampunk Clocktower 3D Preview](./docs/images/preview-steampunk-clocktower.webp) | ![Grand Observatory Library 3D Preview](./docs/images/preview-grand-observatory-library.webp) |
+
+---
+
 ## Why This Benchmark?
 
 - **Maximum creative freedom:** Every world has a short 3-sentence `prompt.md`, with an optional `--prompt-style creative` mode (`prompt_creative` across all 24 worlds) that strips itemized prop lists down to theme + open artistic invitation to test originality and world-building.
