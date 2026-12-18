@@ -6,9 +6,8 @@ Originally launched with 8 worlds, the benchmark now defaults to **16 worlds bui
 
 ## Live Mission Control & 3D World Previews
 
-<!-- Paste your GitHub video URL (drag & drop releases/mission-control-demo.mp4 into GitHub's editor) on the line below to render an inline video player -->
+https://github.com/user-attachments/assets/85538b2f-770f-4cf8-b5a3-097f439f63bf
 
-![24-Agent Mission Control Dashboard](./docs/images/mission-control-dashboard.webp)
 *Live Mission Control Web UI (`./start.sh`) running 24 parallel coding agents simultaneously with real-time aggregated throughput, sparkline, KV-cache hit rate, and live streaming logs.*
 
 | Botanical Conservatory (`10`) | Steampunk Clocktower (`18`) | Grand Observatory Library (`21`) |
