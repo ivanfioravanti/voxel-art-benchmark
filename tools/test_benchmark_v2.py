@@ -1349,6 +1349,123 @@ class MultiSessionArenaTests(unittest.TestCase):
         finally:
             mgr.close()
 
+    def test_studio_mode_two_phase_orchestration_and_failure_handling(self):
+        import threading
+        import time
+        from unittest import mock
+
+        # 1. prepare_run copies studio build/preview/capture tools without pre-supplying reference engine.js
+        with tempfile.TemporaryDirectory() as tmp:
+            dest = prepare_run.prepare(
+                "studio-4w",
+                "StudioModel",
+                worlds_count=4,
+                parallel=2,
+                mode="studio",
+                dest_root=tmp,
+            )
+            self.assertTrue((dest / "tools" / "build.py").is_file())
+            self.assertTrue((dest / "tools" / "preview.py").is_file())
+            self.assertTrue((dest / "tools" / "capture.py").is_file())
+            self.assertTrue((dest / "src").is_dir())
+            self.assertTrue((dest / "docs").is_dir())
+            self.assertFalse((dest / "src" / "engine.js").exists())
+            self.assertFalse((dest / "src" / "frame.html").exists())
+            self.assertFalse((dest / "docs" / "SCENE_GUIDE.md").exists())
+
+            # Studio engine prompt names all 4 required shared files + anti-flickering
+            cat = catalog.load_catalog()
+            ep = arena.build_studio_engine_prompt(cat["worlds"][:4], prompt_style="creative", model="StudioModel", effort="high")
+            for req_file in arena.STUDIO_ENGINE_FILES:
+                self.assertIn(req_file, ep)
+            self.assertIn("flickering", ep.lower())
+
+        # 2. Two-phase execution: Phase 0 Lead Engine finishes BEFORE any Phase 1 scene starts
+        mgr = arena.ArenaManager()
+        events_order = []
+        ev_lock = threading.Lock()
+        lead_gate = threading.Event()
+
+        def fake_studio_demo(slot, slot_idx):
+            with ev_lock:
+                events_order.append(("start", slot.id, slot.role))
+            if slot.role == "engine":
+                lead_gate.wait(timeout=3.0)
+            else:
+                time.sleep(0.08)
+            with slot.lock:
+                if mgr.stop_event.is_set() or slot.status == "stopped":
+                    return
+                slot.status = "done"
+                slot.exit_code = 0
+                slot.finished_at = arena.utc_now()
+                slot.finished_mono = time.monotonic()
+            with ev_lock:
+                events_order.append(("done", slot.id, slot.role))
+
+        try:
+            with mock.patch.object(mgr, "_run_demo_slot", side_effect=fake_studio_demo):
+                snap0 = mgr.start_run({"count": 3, "parallel": 2, "backend": "demo", "mode": "studio", "model": "StudioCluster"})
+                self.assertEqual(snap0["mode"], "studio")
+                self.assertEqual(snap0["phase"], "engine")
+                self.assertEqual(snap0["world_count"], 3)
+                self.assertEqual(snap0["agents"][0]["id"], arena.STUDIO_ENGINE_ID)
+                self.assertEqual(snap0["agents"][0]["role"], "engine")
+
+                time.sleep(0.15)
+                # While Phase 0 is still running, zero scene workers have started
+                with ev_lock:
+                    scene_starts = [e for e in events_order if e[2] != "engine"]
+                self.assertEqual(scene_starts, [])
+                self.assertEqual(mgr.aggregate_snapshot()["phase"], "engine")
+
+                # Release Phase 0 -> Phase 1 scene workers run and finish cleanly
+                lead_gate.set()
+                deadline = time.monotonic() + 5.0
+                while time.monotonic() < deadline:
+                    st = mgr.aggregate_snapshot(include_logs=False)
+                    if not st["running"]:
+                        break
+                    time.sleep(0.03)
+
+                final = mgr.aggregate_snapshot(include_logs=False)
+                self.assertFalse(final["running"])
+                self.assertEqual(final["phase"], "done")
+                self.assertEqual(final["world_count"], 3)
+                self.assertEqual(final["done_agents"], 3)
+                self.assertEqual(final["error_agents"], 0)
+                # Verify engine completed strictly before any scene started
+                done_engine_idx = events_order.index(("done", arena.STUDIO_ENGINE_ID, "engine"))
+                first_scene_idx = next(i for i, e in enumerate(events_order) if e[2] == "scene")
+                self.assertLess(done_engine_idx, first_scene_idx)
+
+            # 3. If Phase 0 Lead Engine fails, scene workers are NOT started and are cleanly marked error
+            events_fail = []
+
+            def fake_fail_lead(slot, slot_idx):
+                events_fail.append(slot.id)
+                if slot.role == "engine":
+                    with slot.lock:
+                        slot.status = "error"
+                        slot.error = "missing src/engine.js"
+                        slot.finished_at = arena.utc_now()
+                        slot.finished_mono = time.monotonic()
+
+            with mock.patch.object(mgr, "_run_demo_slot", side_effect=fake_fail_lead):
+                mgr.start_run({"count": 2, "backend": "demo", "mode": "studio"})
+                deadline = time.monotonic() + 3.0
+                while time.monotonic() < deadline:
+                    if not mgr.aggregate_snapshot()["running"]:
+                        break
+                    time.sleep(0.03)
+                fail_snap = mgr.aggregate_snapshot()
+                self.assertFalse(fail_snap["running"])
+                self.assertEqual(events_fail, [arena.STUDIO_ENGINE_ID])
+                scene_statuses = [a["status"] for a in fail_snap["agents"] if a["role"] != "engine"]
+                self.assertEqual(scene_statuses, ["error", "error"])
+        finally:
+            mgr.close()
+
 
 if __name__ == "__main__":
     unittest.main()

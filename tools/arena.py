@@ -41,6 +41,8 @@ DEFAULT_AGENTS = 24
 DEFAULT_PARALLEL = 8
 DEFAULT_MAX_PASSES = catalog.DEFAULT_MAX_PASSES
 MAX_SESSIONS = 12
+STUDIO_ENGINE_ID = "__studio_engine__"
+STUDIO_ENGINE_FILES = ("src/engine.js", "src/controls.js", "src/frame.html", "docs/SCENE_GUIDE.md")
 ARENA_HTML = Path(__file__).resolve().parent / "arena.html"
 ROLLING_WINDOW_S = 15.0
 PEAK_WARMUP_S = 5.0
@@ -66,6 +68,19 @@ DEMO_SNIPPETS = [
     "[tool] run_command .venv/bin/python tools/verify.py {world}",
     "[verify] PASS · 46,840 voxels · 60.0 fps (p95 16.7ms) · 0 errors · 20 checks",
     "[tool] write_file .captures/agents/{world}/timing.json",
+]
+
+DEMO_STUDIO_SNIPPETS = [
+    "// Phase 0 (Studio): Designing shared instanced WebGL 2 voxel renderer",
+    "const VS = '#version 300 es\\nlayout(location=0) in vec3 aPos; ...';",
+    "[tool] write_file src/engine.js (28,640 bytes)",
+    "// Adding orbit/pan/zoom camera rig, HUD toggle (H / ?capture), and shot switcher",
+    "[tool] write_file src/controls.js (6,120 bytes)",
+    "// Writing standalone HTML template with %%TITLE%%, %%INDEX%%, %%MODEL_BADGE%%, %%ENGINE%%, %%ART%%, %%CONTROLS%%",
+    "[tool] write_file src/frame.html (4,280 bytes)",
+    "// Documenting shared scene API & anti-flickering guidelines for parallel workers",
+    "[tool] write_file docs/SCENE_GUIDE.md (7,840 bytes)",
+    "[done] Shared Studio engine verified · spawning parallel scene-author workers",
 ]
 
 
@@ -201,6 +216,43 @@ def detect_backends():
     }
 
 
+def build_studio_engine_prompt(
+    worlds,
+    prompt_style=catalog.DEFAULT_PROMPT_STYLE,
+    model="",
+    effort="",
+):
+    world_summary = ", ".join(f"{w['id']} ({w['title']})" for w in (worlds or [])[:24])
+    model_str = str(model or "").strip()
+    effort_str = str(effort or "").strip()
+    badge_desc = (
+        f"model `{model_str}` and effort `{effort_str}`"
+        if (model_str and effort_str)
+        else (f"model `{model_str}`" if model_str else "the model name and effort level from `tools/run.json`")
+    )
+    creative_note = (
+        " This run uses Creative prompt mode: make the engine expressive and versatile across diverse lighting moods, times of day, biomes, and palettes."
+        if prompt_style == "creative"
+        else ""
+    )
+    return (
+        f"You are the Phase 0 Lead Engine Architect in Studio mode for the Voxel Art Benchmark ({len(worlds or [])} worlds: {world_summary}). "
+        f"Read `AGENTS.md` and `tools/build.py`. Your sole job in Phase 0 is to design and build a clean, reusable, self-contained shared voxel rendering engine "
+        f"from scratch so parallel scene-author agents can build every world on top of it in Phase 1.{creative_note} "
+        f"Create ALL FOUR shared files:\n"
+        f"1. `src/engine.js` — Your custom voxel renderer (e.g. WebGL 2 instanced cuboids, Three.js, or WebGPU) with lighting, shadows, sky/atmosphere, glow/emissives, "
+        f"water/particles/animation, deterministic seeded RNG, and strong anti-flickering craft (back-face culling, smooth shadow filtering/polygonOffset, clean depth precision, no z-fighting). "
+        f"Expose `window.world` (and `window.__VOXEL_BENCH__`) with `ready: true`, `count`, `hero`, `shots`, `meta`, `settings`, `state()`, `setTime(t)`, `setCamera(cam)`, "
+        f"`goTo(cam, immediate)`, `reset()`, `setAutoOrbit(v)`, `setPlaying(v)`, `orbit(dx, dy)`, `zoom(f)`, `pan(dx, dy)`, `renderAt(t, cam)`, `present(t, cam)`, `capture(t, cam, mime, quality)`, `webglError()`, and `canvas` so `tools/preview.py`, `tools/verify.py`, `tools/capture.py`, and `tools/film.py` work seamlessly.\n"
+        f"2. `src/controls.js` — Interactive orbit/zoom/pan controls, shot buttons, `?capture` query param & `H` key HUD toggle, `O` auto-orbit, `Space` pause.\n"
+        f"3. `src/frame.html` — Single-file HTML template containing the exact placeholders `%%TITLE%%`, `%%INDEX%%`, `%%MODEL_BADGE%%`, `%%ENGINE%%`, `%%ART%%`, and `%%CONTROLS%%` "
+        f"(used by `tools/build.py`) and rendering `%%MODEL_BADGE%%` as a small, unobtrusive, visible badge for {badge_desc}.\n"
+        f"4. `docs/SCENE_GUIDE.md` — Clear, concise API guide + minimal working example so Phase 1 scene-author agents know exactly how to author `src/<world-id>.js`.\n"
+        f"Do NOT author any individual world files (`src/<world-id>.js` or `<world-id>/index.html`) and do NOT edit `tools/*`, `index.html`, `worlds.json`, or any `prompt.md`. "
+        f"Verify `src/engine.js` and `src/controls.js` have zero syntax errors and confirm all four files are complete before finishing."
+    )
+
+
 def build_worker_prompt(
     world,
     mode,
@@ -237,7 +289,7 @@ def build_worker_prompt(
     )
     model_str = str(model or "").strip()
     effort_str = str(effort or "").strip()
-    if mode == "fixed-engine":
+    if mode in ("fixed-engine", "studio"):
         if model_str and effort_str:
             badge_note = (
                 f" The shared `src/frame.html` template automatically displays a small visible badge with the model name (`{model_str}`) "
@@ -576,6 +628,7 @@ class AgentSlot:
         self.index = world["index"]
         self.title = world["title"]
         self.tag = world.get("tag", "Voxel")
+        self.role = world.get("role") or "scene"  # scene | engine
         self.status = "queued"  # queued | coding | done | error | stopped
         self.started_at = None
         self.finished_at = None
@@ -831,6 +884,7 @@ class AgentSlot:
                 "index": self.index,
                 "title": self.title,
                 "tag": self.tag,
+                "role": self.role,
                 "status": self.status,
                 "started_at": self.started_at,
                 "finished_at": self.finished_at,
@@ -887,6 +941,7 @@ class ArenaManager:
         self.max_passes = DEFAULT_MAX_PASSES
         self.parallel_agents = DEFAULT_PARALLEL
         self.auto_finalize = True
+        self.phase = "idle"  # idle | engine | scenes | done
         self.running = False
         self.stop_event = threading.Event()
         self.started_at = None
@@ -1003,12 +1058,13 @@ class ArenaManager:
         total_cache = sum(a["cache_read_tokens"] for a in agent_dicts)
         total_prompt = total_in + total_cache
         cache_hit = round(total_cache / total_prompt, 4) if total_prompt else 0.0
+        scene_dicts = [a for a in agent_dicts if a.get("role") != "engine"]
         active = sum(1 for a in agent_dicts if a["status"] == "coding")
         queued = sum(1 for a in agent_dicts if a["status"] == "queued")
-        done = sum(1 for a in agent_dicts if a["status"] == "done")
+        done = sum(1 for a in scene_dicts if a["status"] == "done")
         errors = sum(1 for a in agent_dicts if a["status"] == "error")
         mean_tok_s = round(total_out / elapsed, 1) if elapsed > 0.5 else 0.0
-        world_count = len(agent_dicts)
+        world_count = len(scene_dicts)
         effective_parallel = min(parallel_agents, world_count) if world_count else parallel_agents
 
         return {
@@ -1022,6 +1078,7 @@ class ArenaManager:
             "hardware": hardware,
             "backend": backend,
             "mode": mode,
+            "phase": self.phase,
             "prompt_style": prompt_style,
             "sampling": sampling,
             "max_passes": self.max_passes,
@@ -1058,6 +1115,7 @@ class ArenaManager:
             "thinking": snap["thinking"],
             "backend": snap["backend"],
             "mode": snap["mode"],
+            "phase": snap["phase"],
             "prompt_style": snap["prompt_style"],
             "running": snap["running"],
             "world_count": snap["world_count"],
@@ -1202,23 +1260,44 @@ class ArenaManager:
             tl_dir = run_dir / ".captures" / "run"
             tl_dir.mkdir(parents=True, exist_ok=True)
             now_iso = utc_now()
+            tl_payload = (
+                {
+                    "benchmark_started_at": now_iso,
+                    "shared_engine_started_at": now_iso,
+                    "shared_engine_ready_at": None,
+                    "scene_agents_spawned_at": None,
+                }
+                if mode == "studio"
+                else {
+                    "benchmark_started_at": now_iso,
+                    "shared_engine_started_at": now_iso,
+                    "shared_engine_ready_at": now_iso,
+                    "scene_agents_spawned_at": now_iso,
+                }
+            )
             (tl_dir / "timeline.json").write_text(
-                json.dumps(
-                    {
-                        "benchmark_started_at": now_iso,
-                        "shared_engine_started_at": now_iso,
-                        "shared_engine_ready_at": now_iso,
-                        "scene_agents_spawned_at": now_iso,
-                    },
-                    indent=2,
-                )
-                + "\n",
+                json.dumps(tl_payload, indent=2) + "\n",
                 encoding="utf-8",
             )
         else:
             run_dir = self.root
 
-        slots = [AgentSlot(w) for w in selected]
+        scene_slots = [AgentSlot(w) for w in selected]
+        lead_slot = None
+        if mode == "studio":
+            lead_slot = AgentSlot(
+                {
+                    "id": STUDIO_ENGINE_ID,
+                    "base_id": STUDIO_ENGINE_ID,
+                    "index": "00",
+                    "title": "Lead Engine Architect",
+                    "tag": "Phase 0 · Shared Engine",
+                    "role": "engine",
+                }
+            )
+            slots = [lead_slot] + scene_slots
+        else:
+            slots = scene_slots
         with self.lock:
             self.run_id = run_name
             self.run_dir = run_dir
@@ -1228,6 +1307,7 @@ class ArenaManager:
             self.hardware = hardware
             self.backend = backend
             self.mode = mode
+            self.phase = "engine" if mode == "studio" else "scenes"
             self.prompt_style = prompt_style
             self.sampling = sampling_cfg
             self.max_passes = max_passes
@@ -1249,15 +1329,74 @@ class ArenaManager:
 
         self.broadcast("state", self.aggregate_snapshot(include_logs=True))
 
-        work_q = queue.Queue()
-        for idx, slot in enumerate(slots):
-            work_q.put((idx, slot))
+        if mode == "studio" and lead_slot is not None:
+            for sc in scene_slots:
+                self._append_log(sc, "// Waiting for Phase 0 Lead Engine Architect (src/engine.js, src/controls.js, src/frame.html, docs/SCENE_GUIDE.md)…")
+            t = threading.Thread(
+                target=self._run_studio_pipeline,
+                args=(lead_slot, scene_slots, parallel_agents, run_stop_event),
+                daemon=True,
+            )
+            t.start()
+        else:
+            self._spawn_scene_workers(scene_slots, parallel_agents, run_stop_event)
 
-        for _ in range(parallel_agents):
+        return self.aggregate_snapshot(include_logs=False)
+
+    def _spawn_scene_workers(self, scene_slots, parallel_agents, run_stop_event):
+        work_q = queue.Queue()
+        for idx, slot in enumerate(scene_slots):
+            work_q.put((idx, slot))
+        for _ in range(max(1, min(parallel_agents, len(scene_slots)))):
             t = threading.Thread(target=self._worker_loop, args=(work_q, run_stop_event), daemon=True)
             t.start()
 
-        return self.aggregate_snapshot(include_logs=False)
+    def _update_studio_timeline_ready(self, ready_iso):
+        if self.backend == "demo" or not self.run_dir:
+            return
+        tl_path = Path(self.run_dir) / ".captures" / "run" / "timeline.json"
+        try:
+            tl = json.loads(tl_path.read_text(encoding="utf-8")) if tl_path.is_file() else {}
+        except Exception:
+            tl = {}
+        tl["shared_engine_ready_at"] = ready_iso
+        tl["scene_agents_spawned_at"] = ready_iso
+        tl_path.parent.mkdir(parents=True, exist_ok=True)
+        tl_path.write_text(json.dumps(tl, indent=2) + "\n", encoding="utf-8")
+
+    def _run_studio_pipeline(self, lead_slot, scene_slots, parallel_agents, run_stop_event):
+        """Two-phase Studio runner: Phase 0 builds shared engine, then Phase 1 fans out scene workers."""
+        self._run_slot(lead_slot, 0, trigger_finish_check=False)
+
+        lead_ok = (lead_slot.status == "done") and not run_stop_event.is_set()
+        if not lead_ok:
+            now_iso = utc_now()
+            now_mono = time.monotonic()
+            reason = (
+                f"Lead Engine Architect failed ({lead_slot.error})"
+                if lead_slot.status == "error"
+                else "Lead Engine Architect stopped before shared engine completed"
+            )
+            target_status = "error" if lead_slot.status == "error" else "stopped"
+            for sc in scene_slots:
+                with sc.lock:
+                    if sc.status == "queued":
+                        sc.status = target_status
+                        sc.error = reason if target_status == "error" else ""
+                        sc.finished_at = now_iso
+                        sc.finished_mono = now_mono
+                self._append_log(sc, f"[{target_status}] {reason}")
+                self.broadcast("agent", sc.to_dict(include_logs=False))
+            self._persist_run_telemetry()
+            self._check_run_finished()
+            return
+
+        ready_iso = utc_now()
+        self._update_studio_timeline_ready(ready_iso)
+        with self.lock:
+            self.phase = "scenes"
+        self.broadcast("tick", self.aggregate_snapshot(include_logs=False))
+        self._spawn_scene_workers(scene_slots, parallel_agents, run_stop_event)
 
     def _worker_loop(self, work_q, run_stop_event):
         while not run_stop_event.is_set():
@@ -1383,7 +1522,7 @@ class ArenaManager:
                 slot.logs.append(clipped)
         self.broadcast("chunk", {"id": slot.id, "lines": [ln[:260] for ln in lines]})
 
-    def _run_slot(self, slot, slot_idx):
+    def _run_slot(self, slot, slot_idx, trigger_finish_check=True):
         with slot.lock:
             if self.stop_event.is_set() or slot.status == "stopped":
                 if slot.status != "stopped":
@@ -1417,31 +1556,35 @@ class ArenaManager:
 
         self._persist_slot_timing(slot)
         self.broadcast("agent", slot.to_dict(include_logs=False))
-        self._check_run_finished()
+        if trigger_finish_check:
+            self._check_run_finished()
 
     def _run_demo_slot(self, slot, slot_idx):
         demo_seed = slot.seed if slot.seed is not None else (1000 + slot_idx * 97)
         rng = random.Random(demo_seed)
-        base_rate = rng.uniform(24.0, 38.0)  # realistic per-agent tok/s on 16-way cluster
-        total_steps = rng.randint(24, 34)
+        is_engine = slot.role == "engine"
+        base_rate = rng.uniform(28.0, 42.0) if is_engine else rng.uniform(24.0, 38.0)
+        snippets = DEMO_STUDIO_SNIPPETS if is_engine else DEMO_SNIPPETS
+        total_steps = len(DEMO_STUDIO_SNIPPETS) if is_engine else rng.randint(24, 34)
         seed_flag = f" --seed {slot.seed}" if slot.seed is not None else ""
-        self._append_log(slot, f"$ {self.backend} --world {slot.id} --mode {self.mode} --prompt-style {self.prompt_style}{seed_flag}")
-        offset = slot_idx % len(DEMO_SNIPPETS)
+        role_flag = " --phase engine" if is_engine else f" --world {slot.id}"
+        self._append_log(slot, f"$ {self.backend}{role_flag} --mode {self.mode} --prompt-style {self.prompt_style}{seed_flag}")
+        offset = 0 if is_engine else (slot_idx % len(snippets))
         for step in range(total_steps):
             if self.stop_event.is_set() or slot.status == "stopped":
                 return
-            snippet = DEMO_SNIPPETS[(step + offset) % len(DEMO_SNIPPETS)].replace("{world}", slot.id)
+            snippet = snippets[(step + offset) % len(snippets)].replace("{world}", slot.id)
             if slot.seed is not None:
                 snippet = snippet.replace("V.seed(4096)", f"V.seed({slot.seed})")
             if "[preview]" in snippet:
                 with slot.lock:
                     slot.passes += 1
             # Stream sub-chunks to make rolling tok/s smooth
-            sub_ticks = 4
+            sub_ticks = 2 if is_engine else 4
             for st in range(sub_ticks):
                 if self.stop_event.is_set() or slot.status == "stopped":
                     return
-                dt = rng.uniform(0.16, 0.28)
+                dt = rng.uniform(0.10, 0.16) if is_engine else rng.uniform(0.16, 0.28)
                 time.sleep(dt)
                 toks = max(3, int(round(base_rate * dt * rng.uniform(0.75, 1.25))))
                 now_m = time.monotonic()
@@ -1466,13 +1609,25 @@ class ArenaManager:
             slot.exit_code = 0
             slot.finished_at = utc_now()
             slot.finished_mono = time.monotonic()
-        self._append_log(slot, f"[done] {slot.id} verified · {slot.output_tokens:,} output tokens")
+        done_msg = (
+            f"[done] Shared Studio engine ready · {slot.output_tokens:,} output tokens"
+            if is_engine
+            else f"[done] {slot.id} verified · {slot.output_tokens:,} output tokens"
+        )
+        self._append_log(slot, done_msg)
 
     def _missing_deliverable(self, slot):
-        """Return expected deliverable relative path if missing/empty, else None."""
+        """Return expected deliverable relative path(s) if missing/empty, else None."""
         if self.backend == "demo" or not self.run_dir:
             return None
         base = Path(self.run_dir)
+        if slot.role == "engine":
+            missing = [
+                rel
+                for rel in STUDIO_ENGINE_FILES
+                if not ((base / rel).is_file() and (base / rel).stat().st_size > 0)
+            ]
+            return ", ".join(missing) if missing else None
         html_path = base / slot.id / "index.html"
         if self.mode == "scratch":
             if html_path.is_file() and html_path.stat().st_size > 0:
@@ -1494,14 +1649,23 @@ class ArenaManager:
             or str(self.sampling.get("effort") or "").strip()
             or str(self.sampling.get("thinking") or "").strip()
         )
-        prompt = build_worker_prompt(
-            slot.world,
-            self.mode,
-            self.max_passes,
-            prompt_style=self.prompt_style,
-            model=self.model,
-            effort=effort,
-        )
+        if slot.role == "engine":
+            scene_worlds = [s.world for s in self.slots if s.role != "engine"]
+            prompt = build_studio_engine_prompt(
+                scene_worlds,
+                prompt_style=self.prompt_style,
+                model=self.model,
+                effort=effort,
+            )
+        else:
+            prompt = build_worker_prompt(
+                slot.world,
+                self.mode,
+                self.max_passes,
+                prompt_style=self.prompt_style,
+                model=self.model,
+                effort=effort,
+            )
         cmd = build_command(
             self.backend,
             prompt,
@@ -1633,6 +1797,7 @@ class ArenaManager:
         tel_path = self.run_dir / ".captures" / "run" / "agent-telemetry.json"
         tel_path.parent.mkdir(parents=True, exist_ok=True)
         agents = []
+        lead_engine = None
         for s in self.slots:
             d = s.to_dict(include_logs=False)
             wall = max(0.1, d["elapsed_s"])
@@ -1646,35 +1811,36 @@ class ArenaManager:
             max_call = round(sorted_steps[-1], 2) if sorted_steps else 0.0
             p95_idx = min(len(sorted_steps) - 1, int(round(0.95 * (len(sorted_steps) - 1)))) if sorted_steps else 0
             p95_call = round(sorted_steps[p95_idx], 2) if sorted_steps else 0.0
-            agents.append(
-                {
-                    "scene": s.id,
-                    "calls": d["calls"],
-                    "output": d["output_tokens"],
-                    "input": d["input_tokens"],
-                    "cache": d["cache_read_tokens"],
-                    "step_sum": round(step_sum, 3),
-                    "decode_sum": round(decode_sum, 3),
-                    "active_wall": round(wall, 3),
-                    "steps": steps,
-                    "median_call_s": med_call,
-                    "p95_call_s": p95_call,
-                    "max_call_s": max_call,
-                    "started": d["started_at"],
-                    "finished": d["finished_at"],
-                    "iterations": max(1, d["passes"]),
-                }
-            )
+            entry = {
+                "scene": s.id,
+                "calls": d["calls"],
+                "output": d["output_tokens"],
+                "input": d["input_tokens"],
+                "cache": d["cache_read_tokens"],
+                "step_sum": round(step_sum, 3),
+                "decode_sum": round(decode_sum, 3),
+                "active_wall": round(wall, 3),
+                "steps": steps,
+                "median_call_s": med_call,
+                "p95_call_s": p95_call,
+                "max_call_s": max_call,
+                "started": d["started_at"],
+                "finished": d["finished_at"],
+                "iterations": max(1, d["passes"]),
+            }
+            if s.role == "engine":
+                lead_engine = entry
+            else:
+                agents.append(entry)
+        payload = {
+            "generated_at": utc_now(),
+            "source": f"tools/arena.py live stream telemetry ({self.backend}); step_sum excludes tool execution time",
+            "agents": agents,
+        }
+        if lead_engine is not None:
+            payload["lead_engine"] = lead_engine
         tel_path.write_text(
-            json.dumps(
-                {
-                    "generated_at": utc_now(),
-                    "source": f"tools/arena.py live stream telemetry ({self.backend}); step_sum excludes tool execution time",
-                    "agents": agents,
-                },
-                indent=2,
-            )
-            + "\n",
+            json.dumps(payload, indent=2) + "\n",
             encoding="utf-8",
         )
 
@@ -1829,9 +1995,10 @@ class ArenaManager:
                 was_running = self.running
                 if self.running:
                     self.running = False
+                self.phase = "done"
                 if self.started_mono is not None and self.finished_mono is None:
                     self.finished_mono = time.monotonic()
-                done_count = sum(1 for s in self.slots if s.status == "done")
+                done_count = sum(1 for s in self.slots if s.role != "engine" and s.status == "done")
                 if (
                     was_running
                     and self.auto_finalize

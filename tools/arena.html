@@ -777,6 +777,26 @@
     .pane.error {
       border-color: rgba(251, 113, 133, 0.45);
     }
+    .pane.engine-pane {
+      grid-column: 1 / -1;
+      background: linear-gradient(180deg, rgba(28, 22, 14, 0.92), rgba(14, 17, 26, 0.96));
+      border-color: rgba(245, 205, 126, 0.36);
+    }
+    .pane.engine-pane.coding {
+      border-color: rgba(245, 205, 126, 0.65);
+      box-shadow: inset 0 1px 0 rgba(253, 230, 138, 0.2);
+    }
+    .pane.engine-pane.done {
+      border-color: rgba(52, 211, 153, 0.48);
+    }
+    .pane.engine-pane .pane-idx {
+      color: var(--gold);
+      background: rgba(245, 205, 126, 0.16);
+    }
+    #grid.scrollable .pane.engine-pane {
+      min-height: 120px;
+      max-height: 175px;
+    }
 
     .pane-head {
       flex-shrink: 0;
@@ -1460,8 +1480,11 @@
       return [6, 4];
     }
 
-    function applyGridLayout(n = currentGridCount) {
+    let currentGridHasEngine = false;
+
+    function applyGridLayout(n = currentGridCount, hasEngine = currentGridHasEngine) {
       currentGridCount = Math.max(1, Number(n) || 1);
+      currentGridHasEngine = Boolean(hasEngine);
       const [baseCols] = gridDims(currentGridCount);
       const vw = window.innerWidth || 1440;
       let maxCols = 6;
@@ -1473,18 +1496,25 @@
       const rows = Math.max(1, Math.ceil(currentGridCount / cols));
       const mainEl = grid.parentElement;
       const availH = mainEl ? mainEl.clientHeight - 22 : (window.innerHeight - 240);
-      const needsScroll = vw <= 820 || cols < baseCols || (rows > 1 && availH / rows < 130);
+      const effRows = rows + (currentGridHasEngine ? 0.7 : 0);
+      const needsScroll = vw <= 820 || cols < baseCols || (rows > 1 && availH / effRows < 130);
 
       grid.classList.toggle("compact", cols >= 5 || (cols >= 4 && vw < 1360));
       grid.classList.toggle("scrollable", needsScroll);
       grid.style.gridTemplateColumns = `repeat(${cols}, minmax(0, 1fr))`;
-      grid.style.gridTemplateRows = needsScroll ? "" : `repeat(${rows}, minmax(0, 1fr))`;
+      if (needsScroll) {
+        grid.style.gridTemplateRows = "";
+      } else if (currentGridHasEngine) {
+        grid.style.gridTemplateRows = `minmax(108px, 0.65fr) repeat(${rows}, minmax(0, 1fr))`;
+      } else {
+        grid.style.gridTemplateRows = `repeat(${rows}, minmax(0, 1fr))`;
+      }
     }
 
     let resizeTimer = null;
     window.addEventListener("resize", () => {
       if (resizeTimer) clearTimeout(resizeTimer);
-      resizeTimer = setTimeout(() => applyGridLayout(currentGridCount), 80);
+      resizeTimer = setTimeout(() => applyGridLayout(currentGridCount, currentGridHasEngine), 80);
     });
 
     function fmtTok(n) {
@@ -1651,11 +1681,16 @@
       resetWorldsBtn.classList.toggle("hidden", running || showingPastRun || !isCustom);
 
       if (running) {
-        const activeDups = (lastState.agents || []).filter(a => a.variant != null).length;
-        worldsHintBadge.textContent = activeDups ? `${activeDups} seeded variants` : "worlds locked";
-        worldsHintText.textContent = activeDups
-          ? "Running duplicated worlds with distinct per-agent seeds."
-          : "Run in progress.";
+        if (lastState.mode === "studio" && lastState.phase === "engine") {
+          worldsHintBadge.textContent = "phase 0 · shared engine";
+          worldsHintText.textContent = "Lead Engine Architect is building src/engine.js, src/controls.js, src/frame.html & docs/SCENE_GUIDE.md before launching world workers.";
+        } else {
+          const activeDups = (lastState.agents || []).filter(a => a.role !== "engine" && a.variant != null).length;
+          worldsHintBadge.textContent = activeDups ? `${activeDups} seeded variants` : "worlds locked";
+          worldsHintText.textContent = activeDups
+            ? "Running duplicated worlds with distinct per-agent seeds."
+            : "Run in progress.";
+        }
       } else if (showingPastRun) {
         worldsHintBadge.textContent = "run complete";
         worldsHintText.textContent = "Click any pane for logs/3D preview, or click Pick Worlds for the next run.";
@@ -1718,8 +1753,11 @@
     function buildPanes(agents) {
       const isDraft = !agents.length;
       const list = isDraft ? resolveDraftPreview() : agents;
-      const n = list.length || Number(agentCountInput.value) || defaultAgents;
-      applyGridLayout(n);
+      const hasEngine = !isDraft && list.some(a => a.role === "engine");
+      const sceneCount = isDraft
+        ? (list.length || Number(agentCountInput.value) || defaultAgents)
+        : (list.filter(a => a.role !== "engine").length || 1);
+      applyGridLayout(sceneCount, hasEngine);
       grid.innerHTML = "";
       paneNodes = {};
 
@@ -1729,9 +1767,11 @@
         } else if (!Array.isArray(logStore[a.id])) {
           logStore[a.id] = [];
         }
+        const isEngine = a.role === "engine";
         const pane = document.createElement("section");
-        pane.className = `pane ${a.status || "queued"}`;
+        pane.className = `pane ${a.status || "queued"}${isEngine ? " engine-pane" : ""}`;
         pane.dataset.id = a.id;
+        pane.dataset.role = a.role || "scene";
 
         if (isDraft) {
           const dup = a.duplicateCount > 1;
@@ -1840,7 +1880,8 @@
     function updateAgentCard(a) {
       const node = paneNodes[a.id];
       if (!node) return;
-      node.pane.className = `pane ${a.status || "queued"}`;
+      const isEngine = a.role === "engine" || node.pane.dataset.role === "engine";
+      node.pane.className = `pane ${a.status || "queued"}${isEngine ? " engine-pane" : ""}`;
       if (node.rate) node.rate.textContent = `${(a.tok_s || 0).toFixed(1)} t/s`;
       if (node.toks) node.toks.textContent = fmtTok(a.output_tokens || 0);
       node.badge.className = `badge ${a.status || "queued"}`;
@@ -2104,13 +2145,14 @@
       if (samp.top_k != null) piTopKInput.value = String(samp.top_k);
       if (!st.model) applyPiModelDefaults({ force: false });
 
-      if (Array.isArray(st.agents) && st.agents.length) {
+      const sceneAgents = Array.isArray(st.agents) ? st.agents.filter(a => a.role !== "engine") : [];
+      if (sceneAgents.length) {
         const usedSeeds = new Set();
-        draftSlots = st.agents.map(a => ({
+        draftSlots = sceneAgents.map(a => ({
           worldId: a.base_id || a.id,
           seed: Number.isInteger(a.seed) ? a.seed : freshRandomSeed(usedSeeds),
         }));
-        const n = st.agents.length;
+        const n = sceneAgents.length;
         agentCountInput.value = String(n);
         const par = Math.max(1, Math.min(n, Number(st.parallel_agents) || Math.min(n, defaultParallel)));
         desiredParallel = par;
@@ -2160,7 +2202,9 @@
         if (s.running) {
           dotCls += " running";
           statCls += " running";
-          statText = `${Number(s.agg_tok_s || 0).toFixed(1)} t/s · ${s.done_agents || 0}/${s.world_count || 0}`;
+          statText = s.mode === "studio" && s.phase === "engine"
+            ? `engine · ${Number(s.agg_tok_s || 0).toFixed(1)} t/s`
+            : `${Number(s.agg_tok_s || 0).toFixed(1)} t/s · ${s.done_agents || 0}/${s.world_count || 0}`;
         } else if (s.world_count > 0) {
           if (s.error_agents > 0) {
             dotCls += " error";
@@ -2419,6 +2463,8 @@
       modalBox.classList.remove("preview-mode");
       modalTabStream.classList.add("active");
       modalTabPreview.classList.remove("active");
+      const isEngineModal = Boolean(agent && agent.role === "engine") || id === "__studio_engine__";
+      modalTabPreview.style.display = isEngineModal ? "none" : "";
       modalPreview.src = "about:blank";
       modalBackdrop.classList.add("open");
     }
@@ -2896,9 +2942,12 @@
       worldsInput.addEventListener("change", applyWorldsInputToDraft);
       editWorldsBtn.addEventListener("click", () => {
         if (lastState && lastState.running) return;
-        if (lastState && Array.isArray(lastState.agents) && lastState.agents.length) {
+        const sceneAgents = lastState && Array.isArray(lastState.agents)
+          ? lastState.agents.filter(a => a.role !== "engine")
+          : [];
+        if (sceneAgents.length) {
           const usedSeeds = new Set();
-          draftSlots = lastState.agents.map(a => ({
+          draftSlots = sceneAgents.map(a => ({
             worldId: a.base_id || a.id,
             seed: Number.isInteger(a.seed) ? a.seed : freshRandomSeed(usedSeeds),
           }));
@@ -3004,13 +3053,16 @@
         modelInput.value = cfg.state.model;
       }
       syncModeAndPromptHints();
-      if (cfg.state && cfg.state.agents && cfg.state.agents.length) {
+      const initSceneAgents = cfg.state && Array.isArray(cfg.state.agents)
+        ? cfg.state.agents.filter(a => a.role !== "engine")
+        : [];
+      if (initSceneAgents.length) {
         const usedSeeds = new Set();
-        draftSlots = cfg.state.agents.map(a => ({
+        draftSlots = initSceneAgents.map(a => ({
           worldId: a.base_id || a.id,
           seed: Number.isInteger(a.seed) ? a.seed : freshRandomSeed(usedSeeds),
         }));
-        const n = cfg.state.agents.length;
+        const n = initSceneAgents.length;
         agentCountInput.value = String(n);
         const par = Math.max(1, Math.min(n, Number(cfg.state.parallel_agents) || Math.min(n, defaultParallel)));
         desiredParallel = par;

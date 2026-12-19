@@ -43,14 +43,18 @@ SHARED_FILES = [
     "traces/.gitignore",
 ]
 
+STUDIO_TOOL_FILES = [
+    "tools/build.py",
+    "tools/capture.py",
+    "tools/preview.py",
+]
+
 FIXED_ENGINE_FILES = [
     "src/frame.html",
     "src/engine.js",
     "src/controls.js",
     "docs/SCENE_GUIDE.md",
-    "tools/build.py",
-    "tools/capture.py",
-    "tools/preview.py",
+    *STUDIO_TOOL_FILES,
 ]
 
 
@@ -206,6 +210,10 @@ def prepare(
     copy_list = list(SHARED_FILES)
     if mode == "fixed-engine":
         copy_list.extend(FIXED_ENGINE_FILES)
+    elif mode == "studio":
+        copy_list.extend(STUDIO_TOOL_FILES)
+        (dest / "src").mkdir(parents=True, exist_ok=True)
+        (dest / "docs").mkdir(parents=True, exist_ok=True)
 
     for rel in copy_list:
         src = ROOT / rel
