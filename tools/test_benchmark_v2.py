@@ -8,6 +8,7 @@ from pathlib import Path
 from PIL import Image
 
 import arena
+import build as scene_build
 import catalog
 import film
 import judge
@@ -615,9 +616,16 @@ class CreativePromptStyleTests(unittest.TestCase):
             self.assertNotEqual(std, cre, f"{w['id']} creative prompt must differ from standard")
             self.assertIn("single HTML file", cre)
             self.assertIn("Choose your own", cre)
+            self.assertIn("flickering", std.lower())
+            self.assertIn("flickering", cre.lower())
+            self.assertIn("model name and effort level", std.lower())
+            self.assertIn("model name and effort level", cre.lower())
             md = catalog.prompt_markdown(w, "creative")
             self.assertIn("(Creative)", md)
             self.assertIn(cre, md)
+            root_md = catalog.ROOT / w["id"] / "prompt.md"
+            if root_md.is_file():
+                self.assertEqual(root_md.read_text(encoding="utf-8"), md)
         with self.assertRaises(ValueError):
             catalog.world_prompt(cat["worlds"][0], "bogus")
 
@@ -723,6 +731,62 @@ class CreativePromptStyleTests(unittest.TestCase):
             self.assertEqual(snap["prompt_style"], "creative")
             wp = arena.build_worker_prompt(cat_by_id["alpine-village"], "scratch", prompt_style="creative")
             self.assertIn("Creative prompt mode", wp)
+            self.assertIn("flickering", wp.lower())
+            self.assertIn("model name", wp.lower())
+            self.assertIn("effort level", wp.lower())
+
+            wp_named = arena.build_worker_prompt(
+                cat_by_id["alpine-village"],
+                "scratch",
+                prompt_style="creative",
+                model="Gemini 4 Pro",
+                effort="high",
+            )
+            self.assertIn("Gemini 4 Pro", wp_named)
+            self.assertIn("high", wp_named)
+
+            wp_fixed = arena.build_worker_prompt(
+                cat_by_id["alpine-village"],
+                "fixed-engine",
+                prompt_style="creative",
+                model="DeepSeek v4.1 Flash",
+                effort="medium",
+            )
+            self.assertIn("DeepSeek v4.1 Flash", wp_fixed)
+            self.assertIn("medium", wp_fixed)
+            self.assertIn("src/frame.html", wp_fixed)
+
+    def test_model_and_effort_badge_in_build_and_prepare(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            dest = prepare_run.prepare(
+                "badge-test",
+                "Gemini 4 Pro",
+                worlds_count=1,
+                parallel=1,
+                mode="fixed-engine",
+                sampling={"thinking": "medium"},
+                dest_root=tmp,
+            )
+            cfg = json.loads((dest / "tools" / "run.json").read_text(encoding="utf-8"))
+            self.assertEqual(cfg["sampling"]["thinking"], "medium")
+            self.assertEqual(cfg["sampling"]["effort"], "medium")
+
+            start_md = (dest / "START.md").read_text(encoding="utf-8")
+            self.assertIn("Gemini 4 Pro", start_md)
+            self.assertIn("medium", start_md)
+
+            (dest / "src" / "medieval-castle.js").write_text("/*TEST_CASTLE*/", encoding="utf-8")
+            orig_root = scene_build.root
+            try:
+                scene_build.root = dest
+                built = scene_build.build(only={"medieval-castle"}, quiet=True)
+            finally:
+                scene_build.root = orig_root
+            self.assertEqual(built, ["medieval-castle"])
+            html = (dest / "medieval-castle" / "index.html").read_text(encoding="utf-8")
+            self.assertIn("Gemini 4 Pro", html)
+            self.assertIn("effort: <b>medium</b>", html)
+            self.assertNotIn("%%MODEL_BADGE%%", html)
 
     def test_pi_model_sampling_defaults_autoselect_and_persist(self):
         ds = catalog.resolve_model_defaults("deepseek-v4.1-flash-1214")
@@ -796,6 +860,494 @@ class CreativePromptStyleTests(unittest.TestCase):
             self.assertEqual(snap["sampling"]["preset"], "deepseek-v4")
             self.assertEqual(snap["sampling"]["temperature"], 1.0)
             self.assertEqual(snap["sampling"]["top_p"], 0.95)
+
+
+class MultiSessionArenaTests(unittest.TestCase):
+    def test_arena_hub_concurrent_sessions_isolation_and_lifecycle(self):
+        import time
+
+        hub = arena.ArenaHub()
+        try:
+            init_list = hub.list_sessions()
+            self.assertEqual(len(init_list["sessions"]), 1)
+            s1_id = init_list["sessions"][0]["session_id"]
+
+            s2 = hub.create_session(name="Qwen Run")
+            s2_id = s2["session_id"]
+            self.assertNotEqual(s1_id, s2_id)
+            self.assertEqual(s2["session_name"], "Qwen Run")
+
+            # Launch two different models concurrently in separate sessions
+            snap1 = hub.start_run({"count": 2, "backend": "demo", "model": "DeepSeek v4.1 Flash"}, session_id=s1_id)
+            snap2 = hub.start_run({"count": 3, "backend": "demo", "model": "Qwen4-Coder"}, session_id=s2_id)
+            self.assertEqual(snap1["session_id"], s1_id)
+            self.assertEqual(snap2["session_id"], s2_id)
+
+            time.sleep(0.8)
+            listing = hub.list_sessions()
+            self.assertEqual(listing["totals"]["total_sessions"], 2)
+            self.assertEqual(listing["totals"]["running_sessions"], 2)
+            self.assertEqual(listing["totals"]["total_agents"], 5)
+            self.assertGreater(listing["totals"]["total_agg_tok_s"], 0.0)
+            self.assertGreater(listing["totals"]["total_output_tokens"], 0)
+
+            # Stopping session 1 must NOT stop session 2
+            hub.get_session(s1_id).stop_all()
+            self.assertFalse(hub.aggregate_snapshot(session_id=s1_id)["running"])
+            self.assertTrue(hub.aggregate_snapshot(session_id=s2_id)["running"])
+
+            # Rename session 2
+            renamed = hub.rename_session(s2_id, "Qwen4 Benchmark")
+            by_id = {s["session_id"]: s for s in renamed["sessions"]}
+            self.assertEqual(by_id[s2_id]["session_name"], "Qwen4 Benchmark")
+
+            # Stop all sessions
+            hub.stop_all_sessions()
+            self.assertEqual(hub.list_sessions()["totals"]["running_sessions"], 0)
+
+            # Delete session 2, then verify deleting last remaining session is rejected
+            after_del = hub.delete_session(s2_id)
+            self.assertEqual(len(after_del["sessions"]), 1)
+            with self.assertRaises(ValueError):
+                hub.delete_session(s1_id)
+        finally:
+            hub.close_all()
+
+    def test_arena_http_multi_session_api_and_scoped_previews(self):
+        import io
+        import time
+
+        pi_tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(pi_tmp.cleanup)
+        mpath = Path(pi_tmp.name) / "models.json"
+        mpath.write_text(json.dumps({"providers": {}}), encoding="utf-8")
+        hub = arena.ArenaHub(pi_models_path=mpath)
+        handler_cls = arena.make_handler(hub)
+
+        class FakeSocket:
+            def __init__(self, raw_req: bytes):
+                self._rfile = io.BytesIO(raw_req)
+                self._wfile = io.BytesIO()
+
+            def makefile(self, mode, *args, **kwargs):
+                return self._rfile if "r" in mode else self._wfile
+
+            def sendall(self, data):
+                self._wfile.write(data)
+
+        def req_json(method, path, payload=None):
+            body = json.dumps(payload).encode("utf-8") if payload is not None else b""
+            headers = [f"{method} {path} HTTP/1.1", "Host: 127.0.0.1"]
+            if body:
+                headers.append("Content-Type: application/json")
+                headers.append(f"Content-Length: {len(body)}")
+            raw = ("\r\n".join(headers) + "\r\n\r\n").encode("utf-8") + body
+            sock = FakeSocket(raw)
+            handler_cls(sock, ("127.0.0.1", 0), None)
+            resp = sock._wfile.getvalue()
+            head, _, resp_body = resp.partition(b"\r\n\r\n")
+            status_line = head.split(b"\r\n", 1)[0].decode("utf-8")
+            status_code = int(status_line.split(" ", 2)[1])
+            parsed = json.loads(resp_body.decode("utf-8")) if resp_body.startswith(b"{") else resp_body.decode("utf-8")
+            return status_code, parsed
+
+        try:
+            # Initial config includes sessions metadata
+            status, cfg = req_json("GET", "/api/config")
+            self.assertEqual(status, 200)
+            self.assertEqual(len(cfg["sessions"]["sessions"]), 1)
+            s1_id = cfg["active_session_id"]
+
+            # Create session 2 via POST /api/sessions
+            status, created = req_json("POST", "/api/sessions", {"name": "Model B"})
+            self.assertEqual(status, 200)
+            s2_id = created["session"]["session_id"]
+            self.assertEqual(len(created["sessions"]["sessions"]), 2)
+
+            # Start distinct models in session 1 and session 2
+            st_code1, st1 = req_json("POST", "/api/start", {"session_id": s1_id, "count": 2, "backend": "demo", "model": "Model Alpha"})
+            st_code2, st2 = req_json("POST", "/api/start", {"session_id": s2_id, "count": 3, "backend": "demo", "model": "Model Beta"})
+            self.assertEqual(st_code1, 200)
+            self.assertEqual(st_code2, 200)
+            self.assertEqual(st1["model"], "Model Alpha")
+            self.assertEqual(st2["model"], "Model Beta")
+            self.assertEqual(st1["world_count"], 2)
+            self.assertEqual(st2["world_count"], 3)
+
+            time.sleep(0.5)
+            _, sess_list = req_json("GET", "/api/sessions")
+            self.assertEqual(sess_list["totals"]["running_sessions"], 2)
+
+            # State queries are scoped to the requested session_id
+            _, q1 = req_json("GET", f"/api/state?session_id={s1_id}")
+            _, q2 = req_json("GET", f"/api/state?session_id={s2_id}")
+            self.assertEqual(q1["model"], "Model Alpha")
+            self.assertEqual(q2["model"], "Model Beta")
+
+            # Preview routes /preview/s/<session_id>/... serve each session's own run_dir
+            with tempfile.TemporaryDirectory() as d1, tempfile.TemporaryDirectory() as d2:
+                Path(d1, "marker.json").write_text(json.dumps({"owner": "alpha"}), encoding="utf-8")
+                Path(d2, "marker.json").write_text(json.dumps({"owner": "beta"}), encoding="utf-8")
+                hub.get_session(s1_id).run_dir = Path(d1)
+                hub.get_session(s2_id).run_dir = Path(d2)
+                code1, p1 = req_json("GET", f"/preview/s/{s1_id}/marker.json")
+                code2, p2 = req_json("GET", f"/preview/s/{s2_id}/marker.json")
+                self.assertEqual(code1, 200)
+                self.assertEqual(code2, 200)
+                self.assertEqual(p1["owner"], "alpha")
+                self.assertEqual(p2["owner"], "beta")
+
+            # Stop session 1 only -> session 2 keeps running
+            _, stopped1 = req_json("POST", "/api/stop", {"session_id": s1_id})
+            self.assertFalse(stopped1["running"])
+            _, check2 = req_json("GET", f"/api/state?session_id={s2_id}")
+            self.assertTrue(check2["running"])
+
+            # Rename session 2
+            _, ren = req_json("POST", "/api/sessions/rename", {"session_id": s2_id, "name": "Beta Renamed"})
+            names = {s["session_id"]: s["session_name"] for s in ren["sessions"]["sessions"]}
+            self.assertEqual(names[s2_id], "Beta Renamed")
+
+            # Delete session 2 (stops it cleanly), then verify deleting last remaining returns 400
+            del_code, deleted = req_json("DELETE", f"/api/sessions/{s2_id}")
+            self.assertEqual(del_code, 200)
+            self.assertTrue(deleted["ok"])
+            self.assertEqual(len(deleted["sessions"]["sessions"]), 1)
+
+            bad_code, bad_body = req_json("DELETE", f"/api/sessions/{s1_id}")
+            self.assertEqual(bad_code, 400)
+            self.assertIn("error", bad_body)
+        finally:
+            hub.close_all()
+
+    def test_postproc_error_never_deadlocks_session_or_hub(self):
+        import sys
+        import threading
+
+        hub = arena.ArenaHub()
+        try:
+            s2 = hub.create_session(name="Failing Postproc")
+            sess2 = hub.get_session(s2["session_id"])
+            with tempfile.TemporaryDirectory() as tmp:
+                run_dir = Path(tmp)
+                sess2.run_dir = run_dir
+                sess2.backend = "pi"
+                sess2.postproc = {
+                    "status": "running",
+                    "step": "build",
+                    "step_index": 0,
+                    "step_total": 1,
+                    "steps": [{"name": "build", "status": "pending", "elapsed_s": 0.0}],
+                    "log": "",
+                    "error": "",
+                    "artifacts": sess2._scan_artifacts(run_dir),
+                }
+                plan = [("build", [sys.executable, "-c", "import sys; print('boom'); sys.exit(2)"], run_dir)]
+                t = threading.Thread(target=sess2._run_postproc, args=(run_dir, plan), daemon=True)
+                t.start()
+                t.join(timeout=5.0)
+                self.assertFalse(t.is_alive(), "_run_postproc deadlocked on failing step")
+                self.assertEqual(sess2.postproc["status"], "error")
+                self.assertIn("boom", sess2.postproc["error"])
+                # Hub and both sessions must remain completely responsive
+                listing = hub.list_sessions()
+                self.assertEqual(len(listing["sessions"]), 2)
+        finally:
+            hub.close_all()
+
+
+    def test_buffered_toolcall_flush_never_spikes_live_or_peak_tok_s(self):
+        # Reproduce a 1200s turn where the provider buffers a 62 KB write tool call
+        # and flushes all toolcall_delta chunks in <1s right before message_end.
+        slot = arena.AgentSlot({"id": "grand-pier-carnival", "index": "14", "title": "Grand Pier Carnival"})
+        slot.status = "coding"
+        slot.chars_per_token = 2.6
+        t0 = 10000.0
+        slot.started_mono = t0
+
+        slot.apply_stream_event(
+            arena.parse_stream_event(json.dumps({"type": "message_start", "message": {"role": "assistant"}})),
+            t0,
+        )
+        # Steady thinking stream over first 600s (~13,000 chars = ~5,000 est tokens)
+        slot.apply_stream_event(
+            arena.parse_stream_event(
+                json.dumps({"type": "message_update", "assistantMessageEvent": {"type": "thinking_delta", "delta": "a" * 13000}})
+            ),
+            t0 + 600.0,
+        )
+        # Server buffers 62,400-char write toolcall for 600s, then flushes in 0.4s
+        for i in range(4):
+            slot.apply_stream_event(
+                arena.parse_stream_event(
+                    json.dumps(
+                        {"type": "message_update", "assistantMessageEvent": {"type": "toolcall_delta", "delta": "x" * 15600}}
+                    )
+                ),
+                t0 + 1199.5 + i * 0.1,
+            )
+
+        # In-flight rate BEFORE message_end must stay bounded to the turn average (~24 tok/s),
+        # NOT 24,000 / 15s = 1,600 tok/s!
+        rate_mid_flush = slot.live_tok_s(t0 + 1199.9)
+        self.assertLess(rate_mid_flush, 40.0)
+        self.assertGreater(rate_mid_flush, 15.0)
+
+        # Rapid sub-second aggregate_snapshot polling must sample at most once per PEAK_SAMPLE_INTERVAL_S
+        mgr = arena.ArenaManager()
+        try:
+            mgr.backend = "pi"
+            mgr.running = True
+            mgr.started_mono = 0.0
+            mgr.slots = [slot]
+            mgr._last_peak_sample_mono = 0.0
+            for _ in range(10):
+                mgr.aggregate_snapshot(include_logs=False)
+            self.assertLessEqual(len(mgr.agg_samples), 1)
+        finally:
+            mgr.close()
+
+    def test_pi_stream_error_and_missing_deliverable_mark_slot_error(self):
+        import sys
+        from unittest import mock
+
+        # 1. Pi exits 0 after message_end stopReason="error" (stream stall watchdog) -> must be status="error"
+        stall_msg = "model owner made no progress for 300s; request aborted by the stream stall watchdog"
+        stall_script = (
+            "import json; "
+            f"print(json.dumps({{'type': 'message_start', 'message': {{'role': 'assistant'}}}})); "
+            f"print(json.dumps({{'type': 'message_end', 'message': {{'role': 'assistant', 'stopReason': 'error', 'errorMessage': {stall_msg!r}, 'usage': {{'output': 0, 'input': 0, 'cacheRead': 0}}}}}}))"
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            run_dir = Path(tmp)
+            (run_dir / "src").mkdir()
+            # Even if src/<world>.js was written earlier, terminal stream error must mark slot error
+            (run_dir / "src" / "arctic-aurora-outpost.js").write_text("// partial\n", encoding="utf-8")
+
+            mgr = arena.ArenaManager(root=run_dir)
+            try:
+                mgr.backend = "pi"
+                mgr.mode = "fixed-engine"
+                mgr.run_dir = run_dir
+                slot = arena.AgentSlot({"id": "arctic-aurora-outpost", "index": "16", "title": "Arctic Aurora Outpost"})
+                slot.status = "coding"
+                slot.started_mono = 1.0
+                mgr.slots = [slot]
+                mgr.slots_by_id = {slot.id: slot}
+                with mock.patch.object(arena, "build_command", return_value=[sys.executable, "-c", stall_script]):
+                    mgr._run_subprocess_slot(slot)
+                self.assertEqual(slot.exit_code, 0)
+                self.assertEqual(slot.status, "error")
+                self.assertIn("stream stall watchdog", slot.error)
+                self.assertTrue(any("stream stall watchdog" in ln for ln in slot.logs))
+            finally:
+                mgr.close()
+
+        # 2. Pi exits 0 cleanly (stopReason="stop") WITHOUT creating src/<world>.js -> must be status="error"
+        empty_stop_script = (
+            "import json; "
+            "print(json.dumps({'type': 'message_start', 'message': {'role': 'assistant'}})); "
+            "print(json.dumps({'type': 'message_end', 'message': {'role': 'assistant', 'stopReason': 'stop', 'usage': {'output': 500, 'input': 100, 'cacheRead': 0}}}))"
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            run_dir = Path(tmp)
+            (run_dir / "src").mkdir()
+            mgr = arena.ArenaManager(root=run_dir)
+            try:
+                mgr.backend = "pi"
+                mgr.mode = "fixed-engine"
+                mgr.run_dir = run_dir
+                slot = arena.AgentSlot({"id": "coral-reef-galleon", "index": "11", "title": "Coral Reef Galleon"})
+                slot.status = "coding"
+                slot.started_mono = 1.0
+                mgr.slots = [slot]
+                mgr.slots_by_id = {slot.id: slot}
+                with mock.patch.object(arena, "build_command", return_value=[sys.executable, "-c", empty_stop_script]):
+                    mgr._run_subprocess_slot(slot)
+                self.assertEqual(slot.exit_code, 0)
+                self.assertEqual(slot.status, "error")
+                self.assertIn("missing deliverable", slot.error)
+                self.assertIn("src/coral-reef-galleon.js", slot.error)
+            finally:
+                mgr.close()
+
+        # 3. Clean exit 0 WITH deliverable present -> status="done"
+        with tempfile.TemporaryDirectory() as tmp:
+            run_dir = Path(tmp)
+            (run_dir / "src").mkdir()
+            (run_dir / "src" / "cyberpunk-alley.js").write_text("// ok scene\n", encoding="utf-8")
+            mgr = arena.ArenaManager(root=run_dir)
+            try:
+                mgr.backend = "pi"
+                mgr.mode = "fixed-engine"
+                mgr.run_dir = run_dir
+                slot = arena.AgentSlot({"id": "cyberpunk-alley", "index": "07", "title": "Cyberpunk Alley"})
+                slot.status = "coding"
+                slot.started_mono = 1.0
+                mgr.slots = [slot]
+                mgr.slots_by_id = {slot.id: slot}
+                with mock.patch.object(arena, "build_command", return_value=[sys.executable, "-c", empty_stop_script]):
+                    mgr._run_subprocess_slot(slot)
+                self.assertEqual(slot.status, "done")
+                self.assertEqual(slot.error, "")
+            finally:
+                mgr.close()
+
+    def test_preview_missing_html_renders_dark_status_or_assembles_from_src(self):
+        import io
+
+        hub = arena.ArenaHub()
+        handler_cls = arena.make_handler(hub)
+
+        class FakeSocket:
+            def __init__(self, raw_req: bytes):
+                self._rfile = io.BytesIO(raw_req)
+                self._wfile = io.BytesIO()
+
+            def makefile(self, mode, *args, **kwargs):
+                return self._rfile if "r" in mode else self._wfile
+
+            def sendall(self, data):
+                self._wfile.write(data)
+
+        def get_raw(path):
+            raw = f"GET {path} HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n".encode("utf-8")
+            sock = FakeSocket(raw)
+            handler_cls(sock, ("127.0.0.1", 0), None)
+            resp = sock._wfile.getvalue()
+            head, _, resp_body = resp.partition(b"\r\n\r\n")
+            status_line = head.split(b"\r\n", 1)[0].decode("utf-8")
+            return int(status_line.split(" ", 2)[1]), resp_body.decode("utf-8", errors="replace")
+
+        try:
+            sess = hub.get_session()
+            sid = sess.session_id
+            with tempfile.TemporaryDirectory() as tmp:
+                run_dir = Path(tmp)
+                src_dir = run_dir / "src"
+                src_dir.mkdir()
+                sess.run_dir = run_dir
+
+                # Case A: Missing both index.html and src/<world>.js -> styled dark 404 with error reason
+                err_slot = arena.AgentSlot({"id": "medieval-castle", "index": "01", "title": "Medieval Castle"})
+                err_slot.status = "error"
+                err_slot.error = "stream stall watchdog triggered"
+                sess.slots = [err_slot]
+                sess.slots_by_id = {err_slot.id: err_slot}
+
+                code, body = get_raw(f"/preview/s/{sid}/medieval-castle/index.html")
+                self.assertEqual(code, 404)
+                self.assertIn("3D Preview Unavailable", body)
+                self.assertIn("#06080d", body)
+                self.assertIn("stream stall watchdog triggered", body)
+
+                # Case B: Missing index.html, but src/<world>.js + template exist -> on-the-fly 200 OK assembly
+                (src_dir / "frame.html").write_text(
+                    "<html><title>%%TITLE%% %%INDEX%%</title><div>%%MODEL_BADGE%%</div><script>%%ENGINE%%\n%%ART%%\n%%CONTROLS%%</script></html>",
+                    encoding="utf-8",
+                )
+                (src_dir / "engine.js").write_text("/*ENGINE*/", encoding="utf-8")
+                (src_dir / "controls.js").write_text("/*CONTROLS*/", encoding="utf-8")
+                (src_dir / "cyberpunk-alley.js").write_text("/*CYBERPUNK_ART*/", encoding="utf-8")
+                (run_dir / "tools").mkdir(parents=True, exist_ok=True)
+                (run_dir / "tools" / "run.json").write_text(
+                    json.dumps({"model": "Test <Model>", "sampling": {"thinking": "xhigh", "effort": "xhigh"}}),
+                    encoding="utf-8",
+                )
+                ok_slot = arena.AgentSlot({"id": "cyberpunk-alley", "index": "07", "title": "Cyberpunk Alley"})
+                ok_slot.status = "coding"
+                sess.slots.append(ok_slot)
+                sess.slots_by_id[ok_slot.id] = ok_slot
+
+                code_asm, assembled = get_raw(f"/preview/s/{sid}/cyberpunk-alley/index.html?t=12345")
+                self.assertEqual(code_asm, 200)
+                self.assertIn("Cyberpunk Alley 07", assembled)
+                self.assertIn("Test &lt;Model&gt;", assembled)
+                self.assertIn("effort: <b>xhigh</b>", assembled)
+                self.assertIn("/*CYBERPUNK_ART*/", assembled)
+                # Must not write side-effect files to disk while agent is coding
+                self.assertFalse((run_dir / "cyberpunk-alley" / "index.html").exists())
+        finally:
+            hub.close_all()
+
+
+    def test_bounded_concurrency_worker_pool_queues_and_completes_all_worlds(self):
+        import threading
+        import time
+        from unittest import mock
+
+        mgr = arena.ArenaManager()
+        active_now = 0
+        max_active_seen = 0
+        started_order = []
+        counter_lock = threading.Lock()
+
+        def fake_demo(slot, slot_idx):
+            nonlocal active_now, max_active_seen
+            with counter_lock:
+                active_now += 1
+                max_active_seen = max(max_active_seen, active_now)
+                started_order.append(slot.id)
+            try:
+                time.sleep(0.12)
+                with slot.lock:
+                    if slot.status != "stopped":
+                        slot.status = "done"
+                        slot.exit_code = 0
+                        slot.finished_at = arena.utc_now()
+                        slot.finished_mono = time.monotonic()
+            finally:
+                with counter_lock:
+                    active_now -= 1
+
+        try:
+            with self.assertRaises(ValueError):
+                mgr.start_run({"count": 4, "parallel": arena.MAX_AGENTS + 1, "backend": "demo"})
+
+            with mock.patch.object(mgr, "_run_demo_slot", side_effect=fake_demo):
+                snap0 = mgr.start_run({"count": 6, "parallel": 2, "backend": "demo"})
+                self.assertEqual(snap0["world_count"], 6)
+                self.assertEqual(snap0["parallel_agents"], 2)
+
+                # Stop world #6 while it is still queued -> worker pool must skip it cleanly
+                sixth_id = snap0["agents"][5]["id"]
+                mgr.stop_all(world_id=sixth_id)
+
+                deadline = time.monotonic() + 5.0
+                while time.monotonic() < deadline:
+                    snap = mgr.aggregate_snapshot(include_logs=False)
+                    self.assertLessEqual(snap["active_agents"], 2)
+                    if not snap["running"]:
+                        break
+                    time.sleep(0.03)
+
+                final = mgr.aggregate_snapshot(include_logs=False)
+                self.assertFalse(final["running"])
+                self.assertEqual(final["world_count"], 6)
+                self.assertEqual(final["parallel_agents"], 2)
+                self.assertEqual(final["done_agents"], 5)
+                self.assertEqual(final["queued_agents"], 0)
+                self.assertLessEqual(max_active_seen, 2)
+                self.assertEqual(max_active_seen, 2)
+                self.assertNotIn(sixth_id, started_order)
+                self.assertEqual(mgr.slots_by_id[sixth_id].status, "stopped")
+
+            # Passing parallel > count clamps cleanly to count
+            with mock.patch.object(mgr, "_run_demo_slot", side_effect=fake_demo):
+                snap_clamped = mgr.start_run({"count": 3, "parallel": 10, "backend": "demo"})
+                self.assertEqual(snap_clamped["world_count"], 3)
+                self.assertEqual(snap_clamped["parallel_agents"], 3)
+                mgr.stop_all()
+
+            # Omitting parallel defaults to DEFAULT_PARALLEL (8) when count > 8
+            self.assertEqual(arena.DEFAULT_PARALLEL, 8)
+            with mock.patch.object(mgr, "_run_demo_slot", side_effect=fake_demo):
+                snap_def = mgr.start_run({"count": 24, "backend": "demo"})
+                self.assertEqual(snap_def["world_count"], 24)
+                self.assertEqual(snap_def["parallel_agents"], 8)
+                mgr.stop_all()
+        finally:
+            mgr.close()
 
 
 if __name__ == "__main__":

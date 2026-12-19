@@ -54,9 +54,24 @@ FIXED_ENGINE_FILES = [
 ]
 
 
-def build_start_md(world_list, parallel_agents, mode, budget, prompt_style=catalog.DEFAULT_PROMPT_STYLE):
+def build_start_md(
+    world_list,
+    parallel_agents,
+    mode,
+    budget,
+    prompt_style=catalog.DEFAULT_PROMPT_STYLE,
+    model="",
+    effort="",
+):
     n = len(world_list)
     ids_line = ", ".join(w["id"] for w in world_list)
+    model_line = f"- **Model**: `{model}`\n" if model else ""
+    effort_line = f"- **Effort level**: `{effort}`\n" if effort else ""
+    badge_note = (
+        f"Ensure each world's single-file HTML displays a small, unobtrusive, yet clearly visible badge or label showing the model name (`{model or 'from tools/run.json'}`) and effort level (`{effort or 'from tools/run.json'}`)."
+        if mode != "fixed-engine"
+        else "The shared `src/frame.html` template automatically displays the model name and effort level badge from `tools/run.json` when built via `tools/build.py`."
+    )
     prompt_style_notes = {
         "standard": "Standard detailed benchmark prompts from `worlds.json`.",
         "creative": (
@@ -100,7 +115,7 @@ Read `AGENTS.md` and complete the full benchmark here. Use only this folder as y
 
 ## Run Configuration (`tools/run.json`)
 
-- **Worlds ({n})**: {ids_line}
+{model_line}{effort_line}- **Worlds ({n})**: {ids_line}
 - **Parallel agents**: `{parallel_agents}` concurrent scene-authoring agents
 - **Mode**: `{mode}` — {mode_notes}
 - **Prompt style**: `{prompt_style}` — {prompt_style_notes}
@@ -111,7 +126,7 @@ Read `AGENTS.md` and complete the full benchmark here. Use only this folder as y
 
 1. {"Start all parallel workers immediately at `t = 0`." if mode in ("scratch", "fixed-engine") else "Build and verify the shared engine under `src/` first, then immediately spawn all parallel scene-author workers together."}
 2. Assign each worker strictly one world ID (`<world-id>`). Each worker may ONLY write `{"<world-id>/index.html" if mode == "scratch" else "src/<world-id>.js"}` and `.captures/agents/<world-id>/`.
-3. Each worker must read `<world-id>/prompt.md`, build and visually verify its world (`python3 tools/verify.py <world-id>`), and write `.captures/agents/<world-id>/timing.json` (`started_at`, `finished_at`, `iterations`).
+3. Each worker must read `<world-id>/prompt.md`, build and visually verify its world (`python3 tools/verify.py <world-id>`), and write `.captures/agents/<world-id>/timing.json` (`started_at`, `finished_at`, `iterations`). {badge_note}
 4. Wait for all {n} workers to complete, then run `python3 tools/stats.py`, `python3 tools/sheet.py`, `python3 tools/film.py`, and `python3 tools/verify.py --gallery`.
 
 ## Recording the Run
@@ -156,7 +171,7 @@ def prepare(
     mode="scratch",
     prompt_style=catalog.DEFAULT_PROMPT_STYLE,
     sampling=None,
-    max_passes=None,
+    max_passes=catalog.DEFAULT_MAX_PASSES,
     max_minutes=None,
     max_tokens_per_world=None,
     dest_root=None,
@@ -177,7 +192,7 @@ def prepare(
         raise ValueError("Parallel agent count must be at least 1")
 
     budget = {}
-    if max_passes is not None:
+    if max_passes is not None and int(max_passes) > 0:
         budget["max_passes"] = int(max_passes)
     if max_minutes is not None:
         budget["max_minutes"] = int(max_minutes)
@@ -223,6 +238,8 @@ def prepare(
         for key in ("preset", "temperature", "top_p", "top_k", "thinking", "effort", "provider", "note", "source"):
             if key in sampling and sampling[key] is not None:
                 sampling_cfg[key] = sampling[key]
+        if sampling.get("thinking") and not sampling.get("effort"):
+            sampling_cfg["effort"] = sampling["thinking"]
         if "source" not in sampling:
             sampling_cfg["source"] = "explicit"
     sampling_cfg = {k: v for k, v in sampling_cfg.items() if v not in (None, "")}
@@ -264,7 +281,15 @@ def prepare(
 
     (dest / "tools" / "run.json").write_text(json.dumps(run_cfg, indent=2) + "\n", encoding="utf-8")
     (dest / "START.md").write_text(
-        build_start_md(selected, parallel_agents, mode, budget, prompt_style=prompt_style),
+        build_start_md(
+            selected,
+            parallel_agents,
+            mode,
+            budget,
+            prompt_style=prompt_style,
+            model=model,
+            effort=catalog.resolve_run_effort(run_cfg, fallback_model=model),
+        ),
         encoding="utf-8",
     )
     return dest
@@ -308,7 +333,13 @@ def main():
     parser.add_argument("--top-p", type=float, default=None, help="Optional sampling top_p override")
     parser.add_argument("--top-k", type=int, default=None, help="Optional sampling top_k override")
     parser.add_argument("--thinking", default=None, help="Optional thinking level (e.g. for Pi)")
-    parser.add_argument("--max-passes", type=int, default=None, help="Optional review-pass cap per world")
+    parser.add_argument("--effort", default=None, help="Optional reasoning/effort level label (defaults to --thinking or model default)")
+    parser.add_argument(
+        "--max-passes",
+        type=int,
+        default=catalog.DEFAULT_MAX_PASSES,
+        help=f"Review-pass cap per world (default: {catalog.DEFAULT_MAX_PASSES}; pass 0 for unlimited)",
+    )
     parser.add_argument("--max-minutes", type=int, default=None, help="Optional wall-clock budget in minutes")
     parser.add_argument(
         "--max-tokens-per-world",
@@ -327,6 +358,8 @@ def main():
         sampling_overrides["top_k"] = args.top_k
     if args.thinking is not None:
         sampling_overrides["thinking"] = args.thinking
+    if args.effort is not None:
+        sampling_overrides["effort"] = args.effort
 
     dest = prepare(
         args.run,

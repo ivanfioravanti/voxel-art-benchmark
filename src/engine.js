@@ -811,7 +811,7 @@ let staticCount = 0, dynCount = 0, totalCount = 0;
 let staticBytes = null, dynBytes = null;
 let dynSlots = [];
 let shadowFbo, shadowTex, shadowSize = 2048;
-let sceneFbo, sceneTex, sceneDepth;
+let sceneFbo, sceneMsaaFbo = null, sceneTex, sceneDepth;
 let reflFbo, reflTex, reflDepth;
 let bloomA, bloomB, bloomW = 1, bloomH = 1;
 let ldrFbo, ldrTex;
@@ -929,7 +929,7 @@ function writeInstance(arr, idx, inst, worldPos, worldQuat, visible) {
   const o = idx * 14;
   arr[o] = worldPos[0]; arr[o + 1] = worldPos[1]; arr[o + 2] = worldPos[2];
   if (!visible) { arr[o + 3] = arr[o + 4] = arr[o + 5] = 0; }
-  else { arr[o + 3] = inst.w; arr[o + 4] = inst.h; arr[o + 5] = inst.d; }
+  else { arr[o + 3] = Math.abs(inst.w); arr[o + 4] = Math.abs(inst.h); arr[o + 5] = Math.abs(inst.d); }
   const c = inst.c || inst.color;
   arr[o + 6] = c[0]; arr[o + 7] = c[1]; arr[o + 8] = c[2];
   arr[o + 9] = inst.glow || 0;
@@ -1016,6 +1016,43 @@ function makeTarget(w, h, withDepth, floatTex) {
   return { fbo, tex, depth, w, h };
 }
 
+function makeMsaaTarget(w, h, floatTex) {
+  const fmt = floatTex ? gl.RGBA16F : gl.RGBA8;
+  let samples = 0;
+  try {
+    const supported = gl.getInternalformatParameter(gl.RENDERBUFFER, fmt, gl.SAMPLES);
+    if (supported && supported.length) {
+      for (let i = 0; i < supported.length; i++) {
+        if (supported[i] >= 2 && supported[i] <= 4 && supported[i] > samples) samples = supported[i];
+      }
+    }
+  } catch (_) {
+    return null;
+  }
+  if (samples < 2) return null;
+  const color = gl.createRenderbuffer();
+  const depth = gl.createRenderbuffer();
+  const fbo = gl.createFramebuffer();
+  gl.bindRenderbuffer(gl.RENDERBUFFER, color);
+  gl.renderbufferStorageMultisample(gl.RENDERBUFFER, samples, fmt, w, h);
+  gl.bindRenderbuffer(gl.RENDERBUFFER, depth);
+  gl.renderbufferStorageMultisample(gl.RENDERBUFFER, samples, gl.DEPTH_COMPONENT24, w, h);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
+  gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.RENDERBUFFER, color);
+  gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, depth);
+  const status = gl.checkFramebufferStatus(gl.FRAMEBUFFER);
+  const err = gl.getError();
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  gl.bindRenderbuffer(gl.RENDERBUFFER, null);
+  if (status !== gl.FRAMEBUFFER_COMPLETE || err !== gl.NO_ERROR) {
+    gl.deleteFramebuffer(fbo);
+    gl.deleteRenderbuffer(color);
+    gl.deleteRenderbuffer(depth);
+    return null;
+  }
+  return { fbo, color, depth, samples, w, h };
+}
+
 function createGLResources() {
   const s = stage.settings;
   progScene = createProgram(gl, VS_SCENE, FS_SCENE, 'scene');
@@ -1077,8 +1114,8 @@ function createGLResources() {
   shadowTex = gl.createTexture();
   gl.bindTexture(gl.TEXTURE_2D, shadowTex);
   gl.texImage2D(gl.TEXTURE_2D, 0, gl.DEPTH_COMPONENT24, shadowSize, shadowSize, 0, gl.DEPTH_COMPONENT, gl.UNSIGNED_INT, null);
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_COMPARE_MODE, gl.COMPARE_REF_TO_TEXTURE);
@@ -1111,7 +1148,14 @@ function resize() {
   for (const t of [sceneFbo, reflFbo, bloomA, bloomB, ldrFbo]) {
     if (t) { gl.deleteFramebuffer(t.fbo); gl.deleteTexture(t.tex); if (t.depth) gl.deleteRenderbuffer(t.depth); }
   }
+  if (sceneMsaaFbo) {
+    gl.deleteFramebuffer(sceneMsaaFbo.fbo);
+    gl.deleteRenderbuffer(sceneMsaaFbo.color);
+    gl.deleteRenderbuffer(sceneMsaaFbo.depth);
+    sceneMsaaFbo = null;
+  }
   sceneFbo = makeTarget(W, H, true, hdr);
+  sceneMsaaFbo = makeMsaaTarget(W, H, hdr);
   sceneTex = sceneFbo.tex;
   const waterOn = !!stage.settings.water;
   reflFbo = waterOn && stage.settings.water.reflect !== false ? makeTarget(reflW, reflH, true, hdr) : null;
@@ -1141,7 +1185,7 @@ function buildMatrices(cam) {
   const eye = camEye(cam);
   const target = [cam[0], cam[1], cam[2]];
   const fov = (cam[6] || stage.settings.fov) * RAD;
-  const near = clamp(cam[3] * 0.004, 0.35, 8);
+  const near = clamp(cam[3] * 0.01, 0.5, 10);
   const far = Math.max(1400, cam[3] * 8 + 1200);
   const view = m4LookAt(eye, target, [0, 1, 0]);
   const proj = m4Perspective(fov, W / H, near, far);
@@ -1183,7 +1227,14 @@ function renderShadow(light) {
   gl.clear(gl.DEPTH_BUFFER_BIT);
   gl.useProgram(progShadow.p);
   gl.uniformMatrix4fv(progShadow.u.uVP, false, light.lightVP);
+  gl.enable(gl.CULL_FACE);
+  gl.cullFace(gl.BACK);
+  gl.frontFace(gl.CCW);
+  gl.enable(gl.POLYGON_OFFSET_FILL);
+  gl.polygonOffset(1.5, 2.0);
   drawInstances();
+  gl.disable(gl.POLYGON_OFFSET_FILL);
+  gl.disable(gl.CULL_FACE);
   gl.colorMask(true, true, true, true);
 }
 
@@ -1267,7 +1318,11 @@ function drawScenePass(mats, common, clipY) {
   gl.uniform1f(u.uShadowSoft, s.shadow.softness);
   bindShadowTexture(0);
   gl.uniform1i(u.uShadowMap, 0);
+  gl.enable(gl.CULL_FACE);
+  gl.cullFace(gl.BACK);
+  gl.frontFace(gl.CCW);
   drawInstances();
+  gl.disable(gl.CULL_FACE);
 }
 
 function drawWaterPass(mats, common, light) {
@@ -1330,7 +1385,7 @@ function renderNow() {
     const eyeR = [eye[0], 2 * level - eye[1], eye[2]];
     const targetR = [target[0], 2 * level - target[1], target[2]];
     const fov = (cam[6] || s.fov) * RAD;
-    const near = clamp(cam[3] * 0.004, 0.35, 8);
+    const near = clamp(cam[3] * 0.01, 0.5, 10);
     const far = Math.max(1400, cam[3] * 8 + 1200);
     const viewR = m4LookAt(eyeR, targetR, [0, 1, 0]);
     const projR = m4Perspective(fov, reflW / reflH, near, far);
@@ -1346,8 +1401,8 @@ function renderNow() {
     drawScenePass(reflMats, common, level - 0.03);
   }
 
-  /* main scene pass */
-  gl.bindFramebuffer(gl.FRAMEBUFFER, sceneFbo.fbo);
+  /* main scene pass (MSAA when available, resolved to sceneFbo) */
+  gl.bindFramebuffer(gl.FRAMEBUFFER, sceneMsaaFbo ? sceneMsaaFbo.fbo : sceneFbo.fbo);
   gl.viewport(0, 0, W, H);
   gl.disable(gl.BLEND);
   gl.enable(gl.DEPTH_TEST);
@@ -1360,6 +1415,13 @@ function renderNow() {
   drawSky(mats, common.skyOpts);
   drawScenePass(mats, common, -1e9);
   if (waterOn) drawWaterPass(mats, common, common.light);
+  if (sceneMsaaFbo) {
+    gl.bindFramebuffer(gl.READ_FRAMEBUFFER, sceneMsaaFbo.fbo);
+    gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, sceneFbo.fbo);
+    gl.blitFramebuffer(0, 0, W, H, 0, 0, W, H, gl.COLOR_BUFFER_BIT, gl.NEAREST);
+    gl.bindFramebuffer(gl.READ_FRAMEBUFFER, null);
+    gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, null);
+  }
 
   /* bloom */
   const bloom = s.bloom;

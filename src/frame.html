@@ -32,6 +32,7 @@
   .chips { display:flex; flex-direction:column; align-items:flex-end; gap:7px; }
   .chip { border:1px solid rgba(255,255,255,.18); border-radius:999px; padding:7px 11px; background:rgba(7,11,20,.38); backdrop-filter:blur(12px); -webkit-backdrop-filter:blur(12px); font-size:clamp(9px,.8vw,11.5px); letter-spacing:.11em; text-transform:uppercase; color:rgba(255,255,255,.8); white-space:nowrap; }
   .chip b { color:#fff; font-weight:700; letter-spacing:.04em; }
+  .chip.model-badge { text-transform:none; letter-spacing:.04em; font-size:clamp(9px,.78vw,11px); color:rgba(255,255,255,.84); background:rgba(7,11,20,.48); }
   #loading { position:fixed; inset:0; z-index:6; background:radial-gradient(circle at 50% 46%, #131b2b 0%, #070a11 70%); display:flex; flex-direction:column; align-items:center; justify-content:center; gap:14px; transition:opacity .5s ease; pointer-events:none; }
   #loading.done { opacity:0; }
   .load-mark { width:34px; height:34px; border:2px solid rgba(255,255,255,.16); border-top-color:var(--gold); border-radius:50%; animation:spin 1s linear infinite; }
@@ -72,7 +73,7 @@
     </div>
     <div class="chips">
       <div class="chip"><b id="chipVox">0</b> voxels <span style="opacity:.4">·</span> WebGL 2</div>
-      <div class="chip secondary">single-file standalone</div>
+      <div class="chip model-badge">%%MODEL_BADGE%%</div>
     </div>
   </div>
 </div>

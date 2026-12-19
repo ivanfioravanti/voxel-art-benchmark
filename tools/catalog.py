@@ -1,5 +1,6 @@
 """Shared world catalog, run configuration, and layout helpers for N-world benchmark runs."""
 
+import html as _html
 import json
 import math
 import random
@@ -9,6 +10,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_WORLDS = 16
 DEFAULT_PARALLEL = 16
+DEFAULT_MAX_PASSES = 3
 VALID_MODES = ("scratch", "studio", "fixed-engine")
 VALID_PROMPT_STYLES = ("creative", "standard")
 DEFAULT_PROMPT_STYLE = "creative"
@@ -388,6 +390,44 @@ def prompt_markdown(world, prompt_style=DEFAULT_PROMPT_STYLE):
 
 def benchmark_title(world_count):
     return f"{world_count}-World Voxel Art Benchmark"
+
+
+def resolve_run_effort(run_cfg=None, fallback_model=""):
+    """Extract the configured effort/thinking level from a run config dict."""
+    cfg = run_cfg if isinstance(run_cfg, dict) else {}
+    sampling = cfg.get("sampling") if isinstance(cfg.get("sampling"), dict) else {}
+    for val in (
+        sampling.get("effort"),
+        sampling.get("thinking"),
+        cfg.get("effort"),
+        cfg.get("thinking"),
+    ):
+        if isinstance(val, str) and val.strip():
+            return val.strip()
+    model = str(cfg.get("model") or fallback_model or "").strip()
+    if model:
+        defaults = resolve_model_defaults(model)
+        return str(defaults.get("effort") or defaults.get("thinking") or "").strip()
+    return ""
+
+
+def format_model_badge_html(model="", effort=""):
+    """Format a compact, HTML-escaped label showing model name and effort level."""
+    model_str = str(model or "").strip()
+    effort_str = str(effort or "").strip()
+    if model_str and effort_str:
+        return (
+            f"<b>{_html.escape(model_str)}</b> "
+            f'<span style="opacity:.45">·</span> effort: <b>{_html.escape(effort_str)}</b>'
+        )
+    if model_str:
+        return (
+            f"<b>{_html.escape(model_str)}</b> "
+            f'<span style="opacity:.45">·</span> effort: <b>default</b>'
+        )
+    if effort_str:
+        return f"effort: <b>{_html.escape(effort_str)}</b>"
+    return "single-file standalone"
 
 
 def grid_layout(n):

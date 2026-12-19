@@ -12,6 +12,8 @@ Usage:
 
 import argparse
 import collections
+import contextlib
+import html as html_lib
 import json
 import os
 import queue
@@ -28,17 +30,22 @@ from datetime import datetime, timezone
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import urlparse
+from urllib.parse import parse_qs, unquote, urlparse
 
 import catalog
 import prepare_run
 
 ROOT = catalog.ROOT
 MAX_AGENTS = 24
-DEFAULT_AGENTS = 16
+DEFAULT_AGENTS = 24
+DEFAULT_PARALLEL = 8
+DEFAULT_MAX_PASSES = catalog.DEFAULT_MAX_PASSES
+MAX_SESSIONS = 12
 ARENA_HTML = Path(__file__).resolve().parent / "arena.html"
 ROLLING_WINDOW_S = 15.0
 PEAK_WARMUP_S = 5.0
+PEAK_SAMPLE_INTERVAL_S = 1.0
+PEAK_MEDIAN_WINDOW = 7
 MAX_LOG_LINES = 240
 
 DEMO_SNIPPETS = [
@@ -97,9 +104,12 @@ def load_pi_models(root=ROOT, explicit_path=None):
     """Load safe provider + model metadata from Pi's models.json (never exposes apiKey/headers)."""
     chosen = None
     for candidate in pi_models_candidates(root, explicit_path):
-        if candidate.is_file():
-            chosen = candidate
-            break
+        try:
+            if candidate.is_file():
+                chosen = candidate
+                break
+        except OSError:
+            continue
 
     if not chosen:
         return {
@@ -191,7 +201,14 @@ def detect_backends():
     }
 
 
-def build_worker_prompt(world, mode, max_passes=None, prompt_style=catalog.DEFAULT_PROMPT_STYLE):
+def build_worker_prompt(
+    world,
+    mode,
+    max_passes=None,
+    prompt_style=catalog.DEFAULT_PROMPT_STYLE,
+    model="",
+    effort="",
+):
     wid = world["id"]
     base_id = world.get("base_id") or wid
     seed = world.get("seed")
@@ -218,9 +235,40 @@ def build_worker_prompt(world, mode, max_passes=None, prompt_style=catalog.DEFAU
         if mode == "scratch"
         else f"Read `docs/SCENE_GUIDE.md` and author `{target_file}` for the shared engine. Build and preview via `python3 tools/preview.py {wid}`."
     )
+    model_str = str(model or "").strip()
+    effort_str = str(effort or "").strip()
+    if mode == "fixed-engine":
+        if model_str and effort_str:
+            badge_note = (
+                f" The shared `src/frame.html` template automatically displays a small visible badge with the model name (`{model_str}`) "
+                f"and effort level (`{effort_str}`) when assembled via `tools/build.py` / `tools/preview.py` — do not edit `src/frame.html`."
+            )
+        else:
+            badge_note = (
+                " The shared `src/frame.html` template automatically displays a small visible badge with the model name "
+                "and effort level from `tools/run.json` when assembled via `tools/build.py` / `tools/preview.py` — do not edit `src/frame.html`."
+            )
+    else:
+        if model_str and effort_str:
+            badge_note = (
+                f" Include a small, unobtrusive, yet clearly visible badge or label in the HTML showing the model name (`{model_str}`) "
+                f"and effort level (`{effort_str}`)."
+            )
+        elif model_str:
+            badge_note = (
+                f" Include a small, unobtrusive, yet clearly visible badge or label in the HTML showing the model name (`{model_str}`) "
+                f"and effort level (from `tools/run.json` `sampling.effort`/`sampling.thinking`, or `default` if unset)."
+            )
+        else:
+            badge_note = (
+                " Include a small, unobtrusive, yet clearly visible badge or label in the HTML showing the model name "
+                "and effort level (read `model` and `sampling.effort`/`sampling.thinking` from `tools/run.json`)."
+            )
     return (
         f"You are one parallel scene-author agent in the Voxel Art Benchmark, assigned strictly to world `{wid}` ({world['title']}). "
-        f"Read `{wid}/prompt.md` and `AGENTS.md`. {extra}{creative_note}{seed_note} "
+        f"Read `{wid}/prompt.md` and `AGENTS.md`. {extra}{creative_note}{seed_note}{badge_note} "
+        f"Pay careful attention to avoiding unwanted visual flickering in the final voxel creation "
+        f"(eliminate z-fighting from overlapping/coplanar voxel faces, shadow shimmering, depth-sorting glitches, and harsh strobing). "
         f"Do NOT edit any other world's files, shared engine files, `index.html`, `worlds.json`, or any `prompt.md`.{pass_note} "
         f"Verify with `python3 tools/verify.py {wid}` until zero browser errors, and save `.captures/agents/{wid}/timing.json`."
     )
@@ -373,12 +421,56 @@ def parse_stream_event(raw_line, *, json_only=False):
         if role == "assistant":
             u = _usage_from_dict(msg.get("usage"))
             mid = str(msg.get("id") or msg.get("timestamp") or "") or None
-            return {"kind": "usage", "text": "", "delta_chars": 0, "usage": u, "scope": "turn", "msg_id": mid}
+            stop_reason = str(msg.get("stopReason") or msg.get("stop_reason") or "").strip().lower()
+            err_raw = msg.get("errorMessage") or msg.get("error") or ""
+            if isinstance(err_raw, dict):
+                err_msg = str(err_raw.get("message") or err_raw.get("error") or "").strip()
+            else:
+                err_msg = str(err_raw).strip()
+            if stop_reason in ("error", "aborted") or err_msg:
+                final_err = err_msg or f"assistant stopped ({stop_reason})"
+                return {
+                    "kind": "usage",
+                    "text": f"[error] {final_err}",
+                    "delta_chars": 0,
+                    "usage": u,
+                    "scope": "turn",
+                    "msg_id": mid,
+                    "error": final_err,
+                    "stop_reason": stop_reason or "error",
+                }
+            return {
+                "kind": "usage",
+                "text": "",
+                "delta_chars": 0,
+                "usage": u,
+                "scope": "turn",
+                "msg_id": mid,
+                "error": "",
+                "stop_reason": stop_reason,
+            }
         if role == "toolResult":
             tool_name = msg.get("toolName") or "tool"
             status = "error" if msg.get("isError") else "ok"
             return {"kind": "log", "text": f"[tool:{status}] {tool_name}", "delta_chars": 0, "usage": None, "scope": "turn", "msg_id": None}
         return {"kind": "ignore", "text": "", "delta_chars": 0, "usage": None, "scope": "turn", "msg_id": None}
+
+    if ev_type == "error":
+        err_raw = obj.get("errorMessage") or obj.get("message") or obj.get("error") or "agent error"
+        if isinstance(err_raw, dict):
+            err_msg = str(err_raw.get("message") or err_raw.get("error") or "agent error").strip()
+        else:
+            err_msg = str(err_raw).strip() or "agent error"
+        return {
+            "kind": "log",
+            "text": f"[error] {err_msg}",
+            "delta_chars": 0,
+            "usage": None,
+            "scope": "turn",
+            "msg_id": None,
+            "error": err_msg,
+            "stop_reason": "error",
+        }
 
     if ev_type == "tool_execution_start":
         tool_name = obj.get("toolName") or obj.get("tool") or "tool"
@@ -422,6 +514,18 @@ def parse_stream_event(raw_line, *, json_only=False):
 
     if ev_type == "result":
         u = _usage_from_dict(obj.get("usage"))
+        if obj.get("is_error"):
+            err_msg = str(obj.get("result") or obj.get("error") or "agent returned error").strip()
+            return {
+                "kind": "usage" if u else "log",
+                "text": f"[error] {err_msg}",
+                "delta_chars": 0,
+                "usage": u,
+                "scope": "cumulative",
+                "msg_id": None,
+                "error": err_msg,
+                "stop_reason": "error",
+            }
         return {"kind": "usage" if u else "ignore", "text": "", "delta_chars": 0, "usage": u, "scope": "cumulative", "msg_id": None}
 
     # ---------------- Codex / OpenAI / Agy generic JSONL events ----------------
@@ -495,6 +599,7 @@ class AgentSlot:
         self.passes = 0
         self.exit_code = None
         self.error = ""
+        self.last_assistant_error = ""
         self.logs = collections.deque(maxlen=MAX_LOG_LINES)
         self.window = collections.deque()  # (mono_ts, delta_tokens)
         self.proc = None
@@ -594,13 +699,25 @@ class AgentSlot:
                 if ev["text"]:
                     out_lines.extend(ln for ln in ev["text"].splitlines() if ln.strip())
 
+            # Track terminal provider/stream errors even when the agent CLI exits 0
+            ev_err = str(ev.get("error") or "").strip()
+            if ev_err:
+                self.last_assistant_error = ev_err
+                if self.line_buf.strip():
+                    out_lines.append(self.line_buf)
+                    self.line_buf = ""
+                if ev.get("text") and kind == "usage":
+                    out_lines.extend(ln for ln in ev["text"].splitlines() if ln.strip())
+            elif kind == "usage" and ev.get("stop_reason") not in ("error", "aborted"):
+                self.last_assistant_error = ""
+
             # Reconcile authoritative provider usage (per-turn or cumulative)
             u = ev.get("usage")
             if u:
                 if self.line_buf.strip():
                     out_lines.append(self.line_buf)
                     self.line_buf = ""
-                if ev.get("text") and kind == "usage":
+                if ev.get("text") and kind == "usage" and not ev_err:
                     out_lines.extend(ln for ln in ev["text"].splitlines() if ln.strip())
                 msg_id = ev.get("msg_id")
                 is_dup = bool(msg_id and msg_id in self.seen_msg_ids)
@@ -642,6 +759,12 @@ class AgentSlot:
                         self.cache_read_tokens += u["cache"]
                     self.turn_started_mono = None
                     self.turn_first_delta_mono = None
+            elif kind == "usage":
+                # Turn ended with zero usage (e.g. provider error/abort): clear in-flight timers
+                self.turn_est_tokens = 0
+                self.turn_chars = 0
+                self.turn_started_mono = None
+                self.turn_first_delta_mono = None
 
             for ln in out_lines:
                 if "preview.py" in ln or "verify.py" in ln:
@@ -658,7 +781,22 @@ class AgentSlot:
                 self.window.popleft()
             if not self.window:
                 return 0.0
-            total = sum(tok for _, tok in self.window)
+            if self.turn_started_mono is not None:
+                prev_tok = 0.0
+                cur_tok = 0.0
+                for ts, tok in self.window:
+                    if ts < self.turn_started_mono:
+                        prev_tok += tok
+                    else:
+                        cur_tok += tok
+                turn_elapsed = max(1.0, now_mono - self.turn_started_mono)
+                cur_overlap = min(ROLLING_WINDOW_S, turn_elapsed)
+                # Bound in-flight turn tokens to the turn's own average rate so server-buffered
+                # toolcall_delta / reasoning flushes cannot spike tok/s before message_end.
+                max_cur_tok = self.turn_est_tokens * (cur_overlap / turn_elapsed)
+                total = prev_tok + min(cur_tok, max_cur_tok)
+            else:
+                total = sum(tok for _, tok in self.window)
             span = max(1.0, min(ROLLING_WINDOW_S, now_mono - (self.started_mono or now_mono)))
             return round(total / span, 1)
 
@@ -717,10 +855,25 @@ class AgentSlot:
 
 
 class ArenaManager:
-    def __init__(self, root=ROOT, pi_models_path=None):
+    def __init__(
+        self,
+        root=ROOT,
+        pi_models_path=None,
+        session_id="session-1",
+        session_name="Session 1",
+        event_sink=None,
+        run_dir_lock=None,
+        index_lock=None,
+    ):
         self.root = Path(root)
         self.pi_models_path = pi_models_path
-        self.lock = threading.Lock()
+        self.session_id = str(session_id or "session-1")
+        self.session_name = str(session_name or self.session_id)
+        self._event_sink = event_sink
+        self._run_dir_lock = run_dir_lock
+        self._index_lock = index_lock
+        self._closed = threading.Event()
+        self.lock = threading.RLock()
         self.run_id = ""
         self.run_dir = None
         self.model = ""
@@ -731,7 +884,8 @@ class ArenaManager:
         self.mode = "fixed-engine"
         self.prompt_style = catalog.DEFAULT_PROMPT_STYLE
         self.sampling = {}
-        self.max_passes = None
+        self.max_passes = DEFAULT_MAX_PASSES
+        self.parallel_agents = DEFAULT_PARALLEL
         self.auto_finalize = True
         self.running = False
         self.stop_event = threading.Event()
@@ -739,7 +893,8 @@ class ArenaManager:
         self.started_mono = None
         self.finished_mono = None
         self.peak_tok_s = 0.0
-        self.agg_samples = collections.deque(maxlen=5)
+        self.agg_samples = collections.deque(maxlen=PEAK_MEDIAN_WINDOW)
+        self._last_peak_sample_mono = 0.0
         self.slots = []
         self.slots_by_id = {}
         self.history = collections.deque(maxlen=180)
@@ -779,6 +934,11 @@ class ArenaManager:
             self.subscribers.discard(q)
 
     def broadcast(self, event, data):
+        if isinstance(data, dict) and "session_id" not in data:
+            data = {**data, "session_id": self.session_id}
+        if self._event_sink is not None:
+            self._event_sink(self.session_id, event, data)
+            return
         payload = f"event: {event}\ndata: {json.dumps(data, ensure_ascii=False)}\n\n"
         with self.sub_lock:
             dead = []
@@ -789,6 +949,10 @@ class ArenaManager:
                     dead.append(q)
             for q in dead:
                 self.subscribers.discard(q)
+
+    def close(self, grace_s=1.5):
+        self.stop_all(grace_s=grace_s)
+        self._closed.set()
 
     def catalog_worlds(self):
         # Arena supports up to MAX_AGENTS (24) worlds
@@ -806,6 +970,7 @@ class ArenaManager:
             prompt_style = self.prompt_style
             sampling = dict(self.sampling)
             running = self.running
+            parallel_agents = self.parallel_agents
             started_at = self.started_at
             started_mono = self.started_mono
             finished_mono = self.finished_mono
@@ -817,14 +982,18 @@ class ArenaManager:
         elapsed = round(max(0.0, end_mono - started_mono), 1) if started_mono is not None else 0.0
         with self.lock:
             if running and agg_tok_s > 0.0:
-                self.agg_samples.append(agg_tok_s)
                 if backend == "demo":
+                    self.agg_samples.append(agg_tok_s)
                     peak_candidate = agg_tok_s
-                elif elapsed >= PEAK_WARMUP_S and len(self.agg_samples) >= 3:
-                    ordered = sorted(self.agg_samples)
-                    peak_candidate = ordered[len(ordered) // 2]
                 else:
-                    peak_candidate = 0.0
+                    if (now_mono - self._last_peak_sample_mono) >= PEAK_SAMPLE_INTERVAL_S:
+                        self._last_peak_sample_mono = now_mono
+                        self.agg_samples.append(agg_tok_s)
+                    if elapsed >= PEAK_WARMUP_S and len(self.agg_samples) >= 5:
+                        ordered = sorted(self.agg_samples)
+                        peak_candidate = ordered[len(ordered) // 2]
+                    else:
+                        peak_candidate = 0.0
                 if peak_candidate > self.peak_tok_s:
                     self.peak_tok_s = peak_candidate
             peak = self.peak_tok_s
@@ -835,11 +1004,16 @@ class ArenaManager:
         total_prompt = total_in + total_cache
         cache_hit = round(total_cache / total_prompt, 4) if total_prompt else 0.0
         active = sum(1 for a in agent_dicts if a["status"] == "coding")
+        queued = sum(1 for a in agent_dicts if a["status"] == "queued")
         done = sum(1 for a in agent_dicts if a["status"] == "done")
         errors = sum(1 for a in agent_dicts if a["status"] == "error")
         mean_tok_s = round(total_out / elapsed, 1) if elapsed > 0.5 else 0.0
+        world_count = len(agent_dicts)
+        effective_parallel = min(parallel_agents, world_count) if world_count else parallel_agents
 
         return {
+            "session_id": self.session_id,
+            "session_name": self.session_name,
             "run_id": run_id,
             "run_dir": str(self.run_dir) if self.run_dir else "",
             "model": model,
@@ -850,11 +1024,14 @@ class ArenaManager:
             "mode": mode,
             "prompt_style": prompt_style,
             "sampling": sampling,
+            "max_passes": self.max_passes,
             "running": running,
             "started_at": started_at,
             "elapsed_s": elapsed,
-            "world_count": len(agent_dicts),
+            "world_count": world_count,
+            "parallel_agents": effective_parallel,
             "active_agents": active,
+            "queued_agents": queued,
             "done_agents": done,
             "error_agents": errors,
             "agg_tok_s": agg_tok_s,
@@ -868,6 +1045,33 @@ class ArenaManager:
             "postproc": dict(self.postproc),
             "history": history,
             "agents": agent_dicts,
+        }
+
+    def summary_dict(self):
+        snap = self.aggregate_snapshot(include_logs=False)
+        return {
+            "session_id": snap["session_id"],
+            "session_name": snap["session_name"],
+            "run_id": snap["run_id"],
+            "model": snap["model"],
+            "provider": snap["provider"],
+            "thinking": snap["thinking"],
+            "backend": snap["backend"],
+            "mode": snap["mode"],
+            "prompt_style": snap["prompt_style"],
+            "running": snap["running"],
+            "world_count": snap["world_count"],
+            "parallel_agents": snap["parallel_agents"],
+            "active_agents": snap["active_agents"],
+            "queued_agents": snap["queued_agents"],
+            "done_agents": snap["done_agents"],
+            "error_agents": snap["error_agents"],
+            "agg_tok_s": snap["agg_tok_s"],
+            "peak_tok_s": snap["peak_tok_s"],
+            "mean_tok_s": snap["mean_tok_s"],
+            "total_output_tokens": snap["total_output_tokens"],
+            "elapsed_s": snap["elapsed_s"],
+            "postproc_status": (snap.get("postproc") or {}).get("status", "idle"),
         }
 
     def start_run(self, params):
@@ -913,6 +1117,7 @@ class ArenaManager:
         raw_top_p = _parse_opt_float(params.get("top_p"), "top_p", 0.0, 1.0)
         raw_top_k = _parse_opt_int(params.get("top_k"), "top_k", 0, 1000)
         explicit_sampling = any(v is not None for v in (raw_temp, raw_top_p, raw_top_k))
+        resolved_effort = thinking or model_defaults.get("effort") or model_defaults.get("thinking") or ""
         sampling_cfg = {
             "preset": model_defaults["id"],
             "label": model_defaults["label"],
@@ -920,14 +1125,18 @@ class ArenaManager:
             "top_p": raw_top_p if raw_top_p is not None else model_defaults["top_p"],
             "top_k": raw_top_k if raw_top_k is not None else model_defaults["top_k"],
             "thinking": thinking or model_defaults.get("thinking") or "",
+            "effort": resolved_effort,
             "provider": provider,
             "source": "explicit" if explicit_sampling else "auto-default",
             "note": model_defaults["note"],
         }
         sampling_cfg = {k: v for k, v in sampling_cfg.items() if v not in (None, "")}
         hardware = str(params.get("hardware") or "").strip()
-        max_passes = params.get("max_passes")
-        max_passes = int(max_passes) if max_passes not in (None, "", 0) else None
+        if "max_passes" in params:
+            raw_mp = params.get("max_passes")
+            max_passes = int(raw_mp) if raw_mp not in (None, "", 0) else None
+        else:
+            max_passes = DEFAULT_MAX_PASSES
         auto_finalize = params.get("auto_finalize", True)
         if isinstance(auto_finalize, str):
             auto_finalize = auto_finalize.lower() not in ("0", "false", "no", "off")
@@ -945,6 +1154,21 @@ class ArenaManager:
         if len(selected) > MAX_AGENTS:
             selected = selected[:MAX_AGENTS]
 
+        raw_parallel = params.get("parallel")
+        if raw_parallel in (None, ""):
+            raw_parallel = params.get("parallel_agents")
+        if raw_parallel in (None, ""):
+            raw_parallel = params.get("max_concurrent")
+        if raw_parallel in (None, ""):
+            raw_parallel = params.get("concurrency")
+        if raw_parallel in (None, "", 0):
+            parallel_agents = min(DEFAULT_PARALLEL, len(selected))
+        else:
+            parallel_agents = int(raw_parallel)
+            if parallel_agents < 1 or parallel_agents > MAX_AGENTS:
+                raise ValueError(f"Concurrent agent count must be between 1 and {MAX_AGENTS}")
+            parallel_agents = min(parallel_agents, len(selected))
+
         ts_slug = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S")
         raw_name = str(params.get("run_name") or f"arena-{len(selected)}w-{ts_slug}").strip()
         run_name = "".join(ch if (ch.isalnum() or ch in "-_") else "-" for ch in raw_name)[:79] or f"arena-{ts_slug}"
@@ -952,22 +1176,28 @@ class ArenaManager:
         run_dir = None
         if backend != "demo":
             dest_root = self.root / "runs"
-            candidate = run_name
-            if (dest_root / candidate).exists():
-                candidate = f"{run_name[:60]}-{ts_slug[-6:]}"
-            run_dir = prepare_run.prepare(
-                candidate,
-                model,
-                hardware=hardware,
-                worlds_count=len(selected),
-                select=selected,
-                parallel=len(selected),
-                mode=mode,
-                prompt_style=prompt_style,
-                sampling=sampling_cfg,
-                max_passes=max_passes,
-                dest_root=dest_root,
-            )
+            dir_lock = self._run_dir_lock or contextlib.nullcontext()
+            with dir_lock:
+                candidate = run_name
+                if (dest_root / candidate).exists():
+                    candidate = f"{run_name[:60]}-{self.session_id}"
+                suffix = 2
+                while (dest_root / candidate).exists():
+                    candidate = f"{run_name[:54]}-{self.session_id}-{suffix}"
+                    suffix += 1
+                run_dir = prepare_run.prepare(
+                    candidate,
+                    model,
+                    hardware=hardware,
+                    worlds_count=len(selected),
+                    select=selected,
+                    parallel=parallel_agents,
+                    mode=mode,
+                    prompt_style=prompt_style,
+                    sampling=sampling_cfg,
+                    max_passes=max_passes,
+                    dest_root=dest_root,
+                )
             run_name = candidate
             tl_dir = run_dir / ".captures" / "run"
             tl_dir.mkdir(parents=True, exist_ok=True)
@@ -1001,26 +1231,44 @@ class ArenaManager:
             self.prompt_style = prompt_style
             self.sampling = sampling_cfg
             self.max_passes = max_passes
+            self.parallel_agents = parallel_agents
             self.auto_finalize = auto_finalize
             self.postproc = self._empty_postproc()
-            self.stop_event = threading.Event()
+            run_stop_event = threading.Event()
+            self.stop_event = run_stop_event
             self.running = True
             self.started_at = utc_now()
             self.started_mono = time.monotonic()
             self.finished_mono = None
             self.peak_tok_s = 0.0
             self.agg_samples.clear()
+            self._last_peak_sample_mono = 0.0
             self.slots = slots
             self.slots_by_id = {s.id: s for s in slots}
             self.history.clear()
 
         self.broadcast("state", self.aggregate_snapshot(include_logs=True))
 
+        work_q = queue.Queue()
         for idx, slot in enumerate(slots):
-            t = threading.Thread(target=self._run_slot, args=(slot, idx), daemon=True)
+            work_q.put((idx, slot))
+
+        for _ in range(parallel_agents):
+            t = threading.Thread(target=self._worker_loop, args=(work_q, run_stop_event), daemon=True)
             t.start()
 
         return self.aggregate_snapshot(include_logs=False)
+
+    def _worker_loop(self, work_q, run_stop_event):
+        while not run_stop_event.is_set():
+            try:
+                idx, slot = work_q.get_nowait()
+            except queue.Empty:
+                return
+            try:
+                self._run_slot(slot, idx)
+            finally:
+                work_q.task_done()
 
     def _kill_proc_group(self, proc, grace_s=1.5):
         """Terminate a worker's entire process group and escalate to SIGKILL if it lingers."""
@@ -1220,11 +1468,40 @@ class ArenaManager:
             slot.finished_mono = time.monotonic()
         self._append_log(slot, f"[done] {slot.id} verified · {slot.output_tokens:,} output tokens")
 
+    def _missing_deliverable(self, slot):
+        """Return expected deliverable relative path if missing/empty, else None."""
+        if self.backend == "demo" or not self.run_dir:
+            return None
+        base = Path(self.run_dir)
+        html_path = base / slot.id / "index.html"
+        if self.mode == "scratch":
+            if html_path.is_file() and html_path.stat().st_size > 0:
+                return None
+            return f"{slot.id}/index.html"
+        src_path = base / "src" / f"{slot.id}.js"
+        if (src_path.is_file() and src_path.stat().st_size > 0) or (
+            html_path.is_file() and html_path.stat().st_size > 0
+        ):
+            return None
+        return f"src/{slot.id}.js"
+
     def _run_subprocess_slot(self, slot):
         with slot.lock:
             if self.stop_event.is_set() or slot.status == "stopped":
                 return
-        prompt = build_worker_prompt(slot.world, self.mode, self.max_passes, prompt_style=self.prompt_style)
+        effort = (
+            self.thinking
+            or str(self.sampling.get("effort") or "").strip()
+            or str(self.sampling.get("thinking") or "").strip()
+        )
+        prompt = build_worker_prompt(
+            slot.world,
+            self.mode,
+            self.max_passes,
+            prompt_style=self.prompt_style,
+            model=self.model,
+            effort=effort,
+        )
         cmd = build_command(
             self.backend,
             prompt,
@@ -1254,6 +1531,8 @@ class ArenaManager:
             env["VOXEL_TOP_K"] = str(self.sampling["top_k"])
         if self.thinking:
             env["VOXEL_THINKING"] = self.thinking
+        if effort:
+            env["VOXEL_EFFORT"] = effort
 
         proc = subprocess.Popen(
             cmd,
@@ -1301,6 +1580,8 @@ class ArenaManager:
             self._append_log(slot, tail)
 
         code = proc.wait()
+        missing_rel = self._missing_deliverable(slot) if code == 0 else None
+        extra_err_log = ""
         with slot.lock:
             slot.exit_code = code
             if slot.finished_at is None:
@@ -1308,9 +1589,20 @@ class ArenaManager:
             if slot.finished_mono is None:
                 slot.finished_mono = time.monotonic()
             if slot.status != "stopped":
-                slot.status = "done" if code == 0 else "error"
                 if code != 0:
-                    slot.error = f"exit code {code}"
+                    slot.status = "error"
+                    slot.error = slot.last_assistant_error or f"exit code {code}"
+                elif slot.last_assistant_error:
+                    slot.status = "error"
+                    slot.error = slot.last_assistant_error
+                elif missing_rel:
+                    slot.status = "error"
+                    slot.error = f"missing deliverable ({missing_rel})"
+                    extra_err_log = f"[error] Agent exited 0 without creating {missing_rel}"
+                else:
+                    slot.status = "done"
+        if extra_err_log:
+            self._append_log(slot, extra_err_log)
 
     def _persist_slot_timing(self, slot):
         if self.backend == "demo" or not self.run_dir:
@@ -1464,29 +1756,32 @@ class ArenaManager:
                     self.postproc["log"] = f"[{idx+1}/{len(plan)}] Running {name}…"
                 self.broadcast("tick", self.aggregate_snapshot(include_logs=False))
 
-                proc = subprocess.Popen(
-                    cmd,
-                    cwd=str(cwd),
-                    stdout=subprocess.PIPE,
-                    stderr=subprocess.STDOUT,
-                    text=True,
-                    bufsize=1,
-                    start_new_session=True,
-                )
-                with self.lock:
-                    self.postproc_proc = proc
-                last_lines = collections.deque(maxlen=12)
-                assert proc.stdout is not None
-                for ln in proc.stdout:
-                    s = ln.strip()
-                    if s:
-                        last_lines.append(s)
-                        with self.lock:
-                            self.postproc["log"] = f"[{name}] {s[:200]}"
-                            self.postproc["artifacts"] = self._scan_artifacts(run_dir)
-                        self.broadcast("tick", self.aggregate_snapshot(include_logs=False))
-                code = proc.wait()
+                step_lock = (self._index_lock if (name == "index" and self._index_lock is not None) else contextlib.nullcontext())
+                with step_lock:
+                    proc = subprocess.Popen(
+                        cmd,
+                        cwd=str(cwd),
+                        stdout=subprocess.PIPE,
+                        stderr=subprocess.STDOUT,
+                        text=True,
+                        bufsize=1,
+                        start_new_session=True,
+                    )
+                    with self.lock:
+                        self.postproc_proc = proc
+                    last_lines = collections.deque(maxlen=12)
+                    assert proc.stdout is not None
+                    for ln in proc.stdout:
+                        s = ln.strip()
+                        if s:
+                            last_lines.append(s)
+                            with self.lock:
+                                self.postproc["log"] = f"[{name}] {s[:200]}"
+                                self.postproc["artifacts"] = self._scan_artifacts(run_dir)
+                            self.broadcast("tick", self.aggregate_snapshot(include_logs=False))
+                    code = proc.wait()
                 elapsed = round(time.monotonic() - t0, 1)
+                failed = False
                 with self.lock:
                     self.postproc_proc = None
                     self.postproc["steps"][idx]["elapsed_s"] = elapsed
@@ -1500,11 +1795,12 @@ class ArenaManager:
                             self.postproc["status"] = "error"
                             self.postproc["error"] = f"{name} exited {code}: {tail}"
                             self.postproc["log"] = self.postproc["error"]
-                            self.broadcast("tick", self.aggregate_snapshot(include_logs=False))
-                            return
+                            failed = True
                     else:
                         self.postproc["steps"][idx]["status"] = "done"
                 self.broadcast("tick", self.aggregate_snapshot(include_logs=False))
+                if failed:
+                    return
 
             with self.lock:
                 self.postproc["status"] = "done"
@@ -1556,8 +1852,10 @@ class ArenaManager:
     def _ticker_loop(self):
         last_hist = 0.0
         last_persist = 0.0
-        while True:
-            time.sleep(0.25)
+        while not self._closed.is_set():
+            self._closed.wait(0.25)
+            if self._closed.is_set():
+                break
             snap = self.aggregate_snapshot(include_logs=False)
             now = time.monotonic()
             if snap["running"] and now - last_hist >= 1.0:
@@ -1576,11 +1874,218 @@ class ArenaManager:
                     self._persist_run_telemetry()
                 except Exception:
                     pass
-            if self.subscribers and snap["running"]:
+            if (self._event_sink is not None or self.subscribers) and snap["running"]:
                 self.broadcast("tick", snap)
 
 
+class ArenaHub:
+    """Manages multiple concurrent ArenaManager sessions inside one Mission Control server."""
+
+    def __init__(self, root=ROOT, pi_models_path=None, initial_manager=None):
+        self.root = Path(root)
+        self.pi_models_path = pi_models_path
+        self.lock = threading.Lock()
+        self.run_dir_lock = threading.Lock()
+        self.index_lock = threading.Lock()
+        self.subscribers = set()
+        self.sub_lock = threading.Lock()
+        self.sessions = {}
+        self._seq = 0
+        self.active_session_id = None
+        self._last_sessions_push = 0.0
+
+        if initial_manager is not None:
+            initial_manager._event_sink = self._on_session_event
+            initial_manager._run_dir_lock = self.run_dir_lock
+            initial_manager._index_lock = self.index_lock
+            sid = initial_manager.session_id or "session-1"
+            initial_manager.session_id = sid
+            if not initial_manager.session_name:
+                initial_manager.session_name = "Session 1"
+            self.sessions[sid] = initial_manager
+            self.active_session_id = sid
+            self._seq = 1
+        else:
+            self.create_session(name="Session 1", broadcast_update=False)
+
+    def subscribe(self):
+        q = queue.Queue(maxsize=1000)
+        with self.sub_lock:
+            self.subscribers.add(q)
+        return q
+
+    def unsubscribe(self, q):
+        with self.sub_lock:
+            self.subscribers.discard(q)
+
+    def broadcast(self, event, data):
+        payload = f"event: {event}\ndata: {json.dumps(data, ensure_ascii=False)}\n\n"
+        with self.sub_lock:
+            dead = []
+            for q in self.subscribers:
+                try:
+                    q.put_nowait(payload)
+                except queue.Full:
+                    dead.append(q)
+            for q in dead:
+                self.subscribers.discard(q)
+
+    def _on_session_event(self, session_id, event, data):
+        self.broadcast(event, data)
+        now = time.monotonic()
+        force_summary = event in ("state", "agent") or (
+            event == "tick" and isinstance(data, dict) and not data.get("running")
+        )
+        if force_summary or (event == "tick" and now - self._last_sessions_push >= 0.5):
+            self._last_sessions_push = now
+            self.broadcast("sessions", self.list_sessions())
+
+    def create_session(self, name=None, broadcast_update=True):
+        with self.lock:
+            if len(self.sessions) >= MAX_SESSIONS:
+                raise ValueError(f"Maximum of {MAX_SESSIONS} concurrent sessions reached")
+            self._seq += 1
+            sid = f"session-{self._seq}"
+            while sid in self.sessions:
+                self._seq += 1
+                sid = f"session-{self._seq}"
+            clean_name = str(name or "").strip()[:48] or f"Session {self._seq}"
+            mgr = ArenaManager(
+                self.root,
+                pi_models_path=self.pi_models_path,
+                session_id=sid,
+                session_name=clean_name,
+                event_sink=self._on_session_event,
+                run_dir_lock=self.run_dir_lock,
+                index_lock=self.index_lock,
+            )
+            self.sessions[sid] = mgr
+            if not self.active_session_id:
+                self.active_session_id = sid
+        snap = mgr.aggregate_snapshot(include_logs=True)
+        if broadcast_update:
+            self.broadcast("sessions", self.list_sessions())
+        return snap
+
+    def get_session(self, session_id=None):
+        with self.lock:
+            sid = session_id or self.active_session_id
+            if sid and sid in self.sessions:
+                return self.sessions[sid]
+            if not session_id and self.sessions:
+                first_id = next(iter(self.sessions))
+                self.active_session_id = first_id
+                return self.sessions[first_id]
+        raise KeyError(f"Unknown session: {session_id}")
+
+    def rename_session(self, session_id, name):
+        clean_name = str(name or "").strip()[:48]
+        if not clean_name:
+            raise ValueError("Session name cannot be empty")
+        sess = self.get_session(session_id)
+        with sess.lock:
+            sess.session_name = clean_name
+        summary = self.list_sessions()
+        self.broadcast("sessions", summary)
+        return summary
+
+    def delete_session(self, session_id, grace_s=1.5):
+        with self.lock:
+            if session_id not in self.sessions:
+                raise KeyError(f"Unknown session: {session_id}")
+            if len(self.sessions) <= 1:
+                raise ValueError("Cannot delete the last remaining session")
+            sess = self.sessions.pop(session_id)
+            if self.active_session_id == session_id:
+                self.active_session_id = next(iter(self.sessions))
+        sess.close(grace_s=grace_s)
+        summary = self.list_sessions()
+        self.broadcast("sessions", summary)
+        return summary
+
+    def list_sessions(self):
+        with self.lock:
+            ordered = list(self.sessions.values())
+            active_id = self.active_session_id
+        summaries = [s.summary_dict() for s in ordered]
+        return {
+            "sessions": summaries,
+            "active_session_id": active_id,
+            "max_sessions": MAX_SESSIONS,
+            "totals": {
+                "total_sessions": len(summaries),
+                "running_sessions": sum(1 for s in summaries if s["running"]),
+                "total_active_agents": sum(s["active_agents"] for s in summaries),
+                "total_agents": sum(s["world_count"] for s in summaries),
+                "total_done_agents": sum(s["done_agents"] for s in summaries),
+                "total_agg_tok_s": round(sum(s["agg_tok_s"] for s in summaries), 1),
+                "total_output_tokens": sum(s["total_output_tokens"] for s in summaries),
+            },
+        }
+
+    def catalog_worlds(self):
+        return self.get_session().catalog_worlds()
+
+    def start_run(self, params, session_id=None):
+        sid = session_id or (params.get("session_id") if isinstance(params, dict) else None)
+        sess = self.get_session(sid)
+        return sess.start_run(params)
+
+    def stop_all_sessions(self, grace_s=1.5):
+        with self.lock:
+            all_sess = list(self.sessions.values())
+        threads = [
+            threading.Thread(target=s.stop_all, kwargs={"grace_s": grace_s}, daemon=True)
+            for s in all_sess
+        ]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join(timeout=grace_s + 2.0)
+        summary = self.list_sessions()
+        self.broadcast("sessions", summary)
+        return summary
+
+    def stop_all(self, world_id=None, session_id=None, all_sessions=False, grace_s=1.5):
+        if all_sessions or (session_id is None and world_id is None):
+            self.stop_all_sessions(grace_s=grace_s)
+            return
+        self.get_session(session_id).stop_all(world_id=world_id, grace_s=grace_s)
+
+    def clear_logs(self, world_id=None, session_id=None):
+        self.get_session(session_id).clear_logs(world_id=world_id)
+
+    def aggregate_snapshot(self, include_logs=False, session_id=None):
+        return self.get_session(session_id).aggregate_snapshot(include_logs=include_logs)
+
+    def start_finalize(self, run_dir=None, include_film=True, film_jobs=4, blocking=False, session_id=None):
+        return self.get_session(session_id).start_finalize(
+            run_dir=run_dir,
+            include_film=include_film,
+            film_jobs=film_jobs,
+            blocking=blocking,
+        )
+
+    def close_all(self, grace_s=1.5):
+        with self.lock:
+            all_sess = list(self.sessions.values())
+        threads = [
+            threading.Thread(target=s.close, kwargs={"grace_s": grace_s}, daemon=True)
+            for s in all_sess
+        ]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join(timeout=grace_s + 2.0)
+
+
 def make_handler(manager):
+    hub = (
+        manager
+        if isinstance(manager, ArenaHub)
+        else ArenaHub(manager.root, pi_models_path=manager.pi_models_path, initial_manager=manager)
+    )
+
     class ArenaHandler(BaseHTTPRequestHandler):
         def log_message(self, *args):
             pass
@@ -1593,6 +2098,147 @@ def make_handler(manager):
             self.send_header("Cache-Control", "no-store")
             self.end_headers()
             self.wfile.write(body)
+
+        def _query_session_id(self, parsed):
+            qs = parse_qs(parsed.query)
+            vals = qs.get("session_id") or qs.get("session") or []
+            return vals[0].strip() if vals and vals[0].strip() else None
+
+        def _try_assemble_scene_preview(self, sess, base, wid):
+            """Assemble <wid>/index.html in memory when src/<wid>.js exists before build.py runs."""
+            src_dir = base / "src"
+            art_path = src_dir / f"{wid}.js"
+            frame_path = src_dir / "frame.html"
+            engine_path = src_dir / "engine.js"
+            controls_path = src_dir / "controls.js"
+            if not (art_path.is_file() and frame_path.is_file() and engine_path.is_file() and controls_path.is_file()):
+                return None
+            slot = sess.slots_by_id.get(wid)
+            title = slot.title if slot else wid.replace("-", " ").title()
+            index = str(slot.index) if slot else "00"
+            run_cfg = catalog.load_run_config(base)
+            model_name = str(run_cfg.get("model") or getattr(sess, "model", "") or "").strip()
+            effort_level = (
+                str(getattr(sess, "thinking", "") or "").strip()
+                or catalog.resolve_run_effort(run_cfg, fallback_model=model_name)
+            )
+            model_badge = catalog.format_model_badge_html(model_name, effort_level)
+            try:
+                assembled = (
+                    frame_path.read_text(encoding="utf-8")
+                    .replace("%%TITLE%%", title)
+                    .replace("%%INDEX%%", index)
+                    .replace("%%MODEL_BADGE%%", model_badge)
+                    .replace("%%ENGINE%%", engine_path.read_text(encoding="utf-8"))
+                    .replace("%%ART%%", art_path.read_text(encoding="utf-8"))
+                    .replace("%%CONTROLS%%", controls_path.read_text(encoding="utf-8"))
+                )
+                return assembled.encode("utf-8")
+            except Exception:
+                return None
+
+        def _send_preview_unavailable(self, sess, wid, rel):
+            slot = sess.slots_by_id.get(wid) if wid else None
+            title = html_lib.escape(slot.title if slot else (wid or rel))
+            status = (slot.status if slot else "missing").upper()
+            err = html_lib.escape(slot.error) if (slot and slot.error) else ""
+            if slot and slot.status == "error":
+                detail = err or "Agent exited with an error before producing this scene."
+                badge_color = "#fda4af"
+                badge_bg = "rgba(251, 113, 133, 0.14)"
+                badge_bd = "rgba(251, 113, 133, 0.45)"
+            elif slot and slot.status in ("coding", "queued"):
+                detail = f"Scene has not been built yet ({html_lib.escape(rel)} does not exist). Check back once the agent writes the scene."
+                badge_color = "#7dd3fc"
+                badge_bg = "rgba(56, 189, 248, 0.14)"
+                badge_bd = "rgba(56, 189, 248, 0.45)"
+            elif slot and slot.status == "stopped":
+                detail = "Agent was stopped before building this scene."
+                badge_color = "#f5cd7e"
+                badge_bg = "rgba(245, 205, 126, 0.14)"
+                badge_bd = "rgba(245, 205, 126, 0.45)"
+            else:
+                detail = f"Scene preview file not found ({html_lib.escape(rel)})."
+                badge_color = "#cbd5e1"
+                badge_bg = "rgba(148, 163, 184, 0.14)"
+                badge_bd = "rgba(148, 163, 184, 0.35)"
+
+            page = (
+                "<!doctype html><html lang='en'><head><meta charset='utf-8'>"
+                f"<title>3D Preview Unavailable — {title}</title>"
+                "<style>"
+                "html,body{height:100%;margin:0;background:#06080d;color:#eef3fb;"
+                "font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Inter,Roboto,sans-serif;"
+                "display:flex;align-items:center;justify-content:center;padding:24px;box-sizing:border-box;}"
+                ".card{max-width:560px;width:100%;background:#0d121c;border:1px solid rgba(255,255,255,0.1);"
+                "border-radius:12px;padding:22px 24px;box-shadow:0 18px 48px rgba(0,0,0,0.45);}"
+                f".badge{{display:inline-block;font-size:11px;font-weight:700;letter-spacing:0.06em;"
+                f"padding:3px 9px;border-radius:999px;color:{badge_color};background:{badge_bg};"
+                f"border:1px solid {badge_bd};margin-bottom:12px;}}"
+                "h1{margin:0 0 8px;font-size:18px;font-weight:600;color:#eef3fb;}"
+                "p{margin:0 0 10px;font-size:13.5px;line-height:1.55;color:#9fb0c9;word-break:break-word;}"
+                ".hint{margin-top:14px;font-size:12px;color:#6f82a0;}"
+                "</style></head><body><div class='card'>"
+                f"<div class='badge'>{html_lib.escape(status)}</div>"
+                f"<h1>3D Preview Unavailable · {title}</h1>"
+                f"<p>{detail}</p>"
+                "<p class='hint'>Switch back to <strong>Live Stream</strong> to inspect the agent log.</p>"
+                "</div></body></html>"
+            ).encode("utf-8")
+            self.send_response(HTTPStatus.NOT_FOUND)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Content-Length", str(len(page)))
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            self.wfile.write(page)
+
+        def _serve_preview(self, sess, rel):
+            base = sess.run_dir or hub.root
+            target = (base / rel).resolve()
+            try:
+                target.relative_to(base.resolve())
+            except ValueError:
+                self.send_error(HTTPStatus.FORBIDDEN)
+                return
+            if not target.is_file():
+                parts = [p for p in rel.split("/") if p]
+                if len(parts) == 2 and parts[1] == "index.html":
+                    wid = parts[0]
+                    assembled = self._try_assemble_scene_preview(sess, base, wid)
+                    if assembled is not None:
+                        self.send_response(HTTPStatus.OK)
+                        self.send_header("Content-Type", "text/html; charset=utf-8")
+                        self.send_header("Content-Length", str(len(assembled)))
+                        self.send_header("Cache-Control", "no-store")
+                        self.end_headers()
+                        self.wfile.write(assembled)
+                        return
+                    self._send_preview_unavailable(sess, wid, rel)
+                    return
+                if target.suffix.lower() == ".html":
+                    self._send_preview_unavailable(sess, None, rel)
+                    return
+                self.send_error(HTTPStatus.NOT_FOUND)
+                return
+            ext = target.suffix.lower()
+            ctype = {
+                ".html": "text/html; charset=utf-8",
+                ".json": "application/json; charset=utf-8",
+                ".png": "image/png",
+                ".jpg": "image/jpeg",
+                ".jpeg": "image/jpeg",
+                ".mp4": "video/mp4",
+                ".js": "application/javascript; charset=utf-8",
+                ".css": "text/css; charset=utf-8",
+                ".md": "text/plain; charset=utf-8",
+            }.get(ext, "application/octet-stream")
+            data = target.read_bytes()
+            self.send_response(HTTPStatus.OK)
+            self.send_header("Content-Type", ctype)
+            self.send_header("Content-Length", str(len(data)))
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            self.wfile.write(data)
 
         def do_GET(self):
             parsed = urlparse(self.path)
@@ -1608,40 +2254,68 @@ def make_handler(manager):
                 return
 
             if path == "/api/config":
+                sid = self._query_session_id(parsed)
+                try:
+                    sess = hub.get_session(sid)
+                except KeyError:
+                    sess = hub.get_session()
+                sessions_info = hub.list_sessions()
                 self._send_json(
                     {
                         "max_agents": MAX_AGENTS,
                         "default_agents": DEFAULT_AGENTS,
+                        "default_parallel": DEFAULT_PARALLEL,
+                        "default_max_passes": DEFAULT_MAX_PASSES,
+                        "max_sessions": MAX_SESSIONS,
                         "backends": detect_backends(),
                         "modes": list(catalog.VALID_MODES),
                         "prompt_styles": list(catalog.VALID_PROMPT_STYLES),
                         "model_defaults": catalog.MODEL_SAMPLING_DEFAULTS,
                         "fallback_default": catalog.FALLBACK_SAMPLING_DEFAULT,
                         "thinking_levels": list(VALID_THINKING),
-                        "pi_models": load_pi_models(manager.root, manager.pi_models_path),
-                        "worlds": manager.catalog_worlds(),
-                        "state": manager.aggregate_snapshot(include_logs=True),
+                        "pi_models": load_pi_models(hub.root, hub.pi_models_path),
+                        "worlds": hub.catalog_worlds(),
+                        "active_session_id": sess.session_id,
+                        "sessions": sessions_info,
+                        "state": sess.aggregate_snapshot(include_logs=True),
                     }
                 )
                 return
 
+            if path == "/api/sessions":
+                self._send_json(hub.list_sessions())
+                return
+
             if path == "/api/pi-models":
-                self._send_json(load_pi_models(manager.root, manager.pi_models_path))
+                self._send_json(load_pi_models(hub.root, hub.pi_models_path))
                 return
 
             if path == "/api/state":
-                self._send_json(manager.aggregate_snapshot(include_logs=True))
+                sid = self._query_session_id(parsed)
+                try:
+                    snap = hub.aggregate_snapshot(include_logs=True, session_id=sid)
+                except KeyError as exc:
+                    self._send_json({"error": str(exc)}, status=HTTPStatus.NOT_FOUND)
+                    return
+                self._send_json(snap)
                 return
 
             if path == "/api/stream":
+                sid = self._query_session_id(parsed)
+                try:
+                    init_sess = hub.get_session(sid)
+                except KeyError:
+                    init_sess = hub.get_session()
                 self.send_response(HTTPStatus.OK)
                 self.send_header("Content-Type", "text/event-stream")
                 self.send_header("Cache-Control", "no-cache")
                 self.send_header("Connection", "keep-alive")
                 self.end_headers()
-                q = manager.subscribe()
+                q = hub.subscribe()
                 try:
-                    init_msg = f"event: state\ndata: {json.dumps(manager.aggregate_snapshot(include_logs=True))}\n\n"
+                    sessions_msg = f"event: sessions\ndata: {json.dumps(hub.list_sessions(), ensure_ascii=False)}\n\n"
+                    self.wfile.write(sessions_msg.encode("utf-8"))
+                    init_msg = f"event: state\ndata: {json.dumps(init_sess.aggregate_snapshot(include_logs=True), ensure_ascii=False)}\n\n"
                     self.wfile.write(init_msg.encode("utf-8"))
                     self.wfile.flush()
                     while True:
@@ -1654,41 +2328,50 @@ def make_handler(manager):
                 except (BrokenPipeError, ConnectionResetError, OSError):
                     pass
                 finally:
-                    manager.unsubscribe(q)
+                    hub.unsubscribe(q)
+                return
+
+            if path.startswith("/preview/s/"):
+                rest = path[len("/preview/s/") :]
+                parts = rest.split("/", 1)
+                if len(parts) != 2 or not parts[0] or not parts[1]:
+                    self.send_error(HTTPStatus.NOT_FOUND)
+                    return
+                sid, rel = unquote(parts[0]), unquote(parts[1]).lstrip("/")
+                try:
+                    sess = hub.get_session(sid)
+                except KeyError:
+                    self.send_error(HTTPStatus.NOT_FOUND)
+                    return
+                self._serve_preview(sess, rel)
                 return
 
             if path.startswith("/preview/"):
-                rel = path[len("/preview/") :].lstrip("/")
-                base = manager.run_dir or manager.root
-                target = (base / rel).resolve()
+                rel = unquote(path[len("/preview/") :]).lstrip("/")
+                sid = self._query_session_id(parsed)
                 try:
-                    target.relative_to(base.resolve())
-                except ValueError:
-                    self.send_error(HTTPStatus.FORBIDDEN)
-                    return
-                if not target.is_file():
+                    sess = hub.get_session(sid)
+                except KeyError:
                     self.send_error(HTTPStatus.NOT_FOUND)
                     return
-                ext = target.suffix.lower()
-                ctype = {
-                    ".html": "text/html; charset=utf-8",
-                    ".json": "application/json; charset=utf-8",
-                    ".png": "image/png",
-                    ".jpg": "image/jpeg",
-                    ".jpeg": "image/jpeg",
-                    ".mp4": "video/mp4",
-                    ".js": "application/javascript; charset=utf-8",
-                    ".css": "text/css; charset=utf-8",
-                    ".md": "text/plain; charset=utf-8",
-                }.get(ext, "application/octet-stream")
-                data = target.read_bytes()
-                self.send_response(HTTPStatus.OK)
-                self.send_header("Content-Type", ctype)
-                self.send_header("Content-Length", str(len(data)))
-                self.end_headers()
-                self.wfile.write(data)
+                self._serve_preview(sess, rel)
                 return
 
+            self.send_error(HTTPStatus.NOT_FOUND)
+
+        def do_DELETE(self):
+            parsed = urlparse(self.path)
+            path = parsed.path
+            if path.startswith("/api/sessions/"):
+                sid = unquote(path[len("/api/sessions/") :]).strip("/")
+                try:
+                    sessions_info = hub.delete_session(sid)
+                    self._send_json({"ok": True, "deleted": sid, "sessions": sessions_info})
+                except KeyError as exc:
+                    self._send_json({"error": str(exc)}, status=HTTPStatus.NOT_FOUND)
+                except ValueError as exc:
+                    self._send_json({"error": str(exc)}, status=HTTPStatus.BAD_REQUEST)
+                return
             self.send_error(HTTPStatus.NOT_FOUND)
 
         def do_POST(self):
@@ -1701,32 +2384,83 @@ def make_handler(manager):
                 self._send_json({"error": "Invalid JSON"}, status=HTTPStatus.BAD_REQUEST)
                 return
 
-            if parsed.path == "/api/start":
+            if parsed.path == "/api/sessions":
                 try:
-                    state = manager.start_run(body)
+                    snap = hub.create_session(name=body.get("name"))
+                    self._send_json({"session": snap, "sessions": hub.list_sessions()})
+                except ValueError as exc:
+                    self._send_json({"error": str(exc)}, status=HTTPStatus.BAD_REQUEST)
+                return
+
+            if parsed.path == "/api/sessions/rename":
+                sid = body.get("session_id")
+                try:
+                    sessions_info = hub.rename_session(sid, body.get("name"))
+                    self._send_json({"ok": True, "session_id": sid, "sessions": sessions_info})
+                except KeyError as exc:
+                    self._send_json({"error": str(exc)}, status=HTTPStatus.NOT_FOUND)
+                except ValueError as exc:
+                    self._send_json({"error": str(exc)}, status=HTTPStatus.BAD_REQUEST)
+                return
+
+            if parsed.path == "/api/sessions/delete":
+                sid = body.get("session_id")
+                try:
+                    sessions_info = hub.delete_session(sid)
+                    self._send_json({"ok": True, "deleted": sid, "sessions": sessions_info})
+                except KeyError as exc:
+                    self._send_json({"error": str(exc)}, status=HTTPStatus.NOT_FOUND)
+                except ValueError as exc:
+                    self._send_json({"error": str(exc)}, status=HTTPStatus.BAD_REQUEST)
+                return
+
+            if parsed.path == "/api/start":
+                sid = body.get("session_id")
+                try:
+                    state = hub.start_run(body, session_id=sid)
                     self._send_json(state)
+                except KeyError as exc:
+                    self._send_json({"error": str(exc)}, status=HTTPStatus.NOT_FOUND)
                 except Exception as exc:
                     self._send_json({"error": str(exc)}, status=HTTPStatus.BAD_REQUEST)
                 return
 
             if parsed.path == "/api/stop":
-                manager.stop_all(world_id=body.get("world_id"))
-                self._send_json(manager.aggregate_snapshot(include_logs=False))
+                if body.get("all_sessions"):
+                    sessions_info = hub.stop_all_sessions()
+                    self._send_json({"ok": True, "all_sessions": True, "sessions": sessions_info})
+                    return
+                sid = body.get("session_id")
+                try:
+                    sess = hub.get_session(sid)
+                    sess.stop_all(world_id=body.get("world_id"))
+                    self._send_json(sess.aggregate_snapshot(include_logs=False))
+                except KeyError as exc:
+                    self._send_json({"error": str(exc)}, status=HTTPStatus.NOT_FOUND)
                 return
 
             if parsed.path == "/api/clear":
-                manager.clear_logs(world_id=body.get("world_id"))
-                self._send_json({"ok": True, "id": body.get("world_id")})
+                sid = body.get("session_id")
+                try:
+                    sess = hub.get_session(sid)
+                    sess.clear_logs(world_id=body.get("world_id"))
+                    self._send_json({"ok": True, "session_id": sess.session_id, "id": body.get("world_id")})
+                except KeyError as exc:
+                    self._send_json({"error": str(exc)}, status=HTTPStatus.NOT_FOUND)
                 return
 
             if parsed.path == "/api/finalize":
+                sid = body.get("session_id")
                 try:
-                    pp = manager.start_finalize(
+                    pp = hub.start_finalize(
                         run_dir=body.get("run_dir"),
                         include_film=bool(body.get("include_film", True)),
                         film_jobs=int(body.get("film_jobs", 4)),
+                        session_id=sid,
                     )
                     self._send_json(pp)
+                except KeyError as exc:
+                    self._send_json({"error": str(exc)}, status=HTTPStatus.NOT_FOUND)
                 except Exception as exc:
                     self._send_json({"error": str(exc)}, status=HTTPStatus.BAD_REQUEST)
                 return
@@ -1736,10 +2470,23 @@ def make_handler(manager):
     return ArenaHandler
 
 
+class _QuietThreadingHTTPServer(ThreadingHTTPServer):
+    def handle_error(self, request, client_address):
+        exc = sys.exc_info()[1]
+        if isinstance(exc, (BrokenPipeError, ConnectionResetError, ConnectionAbortedError)):
+            return
+        super().handle_error(request, client_address)
+
+
 def start_server(host="127.0.0.1", port=8765, manager=None, pi_models_path=None):
-    manager = manager or ArenaManager(ROOT, pi_models_path=pi_models_path)
-    server = ThreadingHTTPServer((host, port), make_handler(manager))
-    return server, manager
+    if isinstance(manager, ArenaHub):
+        hub = manager
+    elif manager is not None:
+        hub = ArenaHub(manager.root, pi_models_path=manager.pi_models_path, initial_manager=manager)
+    else:
+        hub = ArenaHub(ROOT, pi_models_path=pi_models_path)
+    server = _QuietThreadingHTTPServer((host, port), make_handler(hub))
+    return server, hub
 
 
 def main():
@@ -1748,6 +2495,7 @@ def main():
     ap.add_argument("--port", type=int, default=8765)
     ap.add_argument("--open", action="store_true", help="Open browser automatically")
     ap.add_argument("--demo", type=int, default=0, help=f"Auto-start a demo stream with N agents (1..{MAX_AGENTS})")
+    ap.add_argument("--parallel", type=int, default=0, help=f"Max concurrent agents for --demo (1..{MAX_AGENTS}; defaults to {DEFAULT_PARALLEL})")
     ap.add_argument("--pi-models", default=None, help="Explicit path to Pi models.json (defaults to ~/.pi/agent/models.json)")
     ap.add_argument("--finalize", default=None, help="Run post-production (build, verify, capture, stats, sheet, MP4s) on an existing run directory and exit")
     ap.add_argument("--film-jobs", type=int, default=4, help="Parallel Chromium/ffmpeg workers for showcase MP4 rendering")
@@ -1759,19 +2507,20 @@ def main():
         print(json.dumps(pp, indent=2), flush=True)
         sys.exit(0 if pp.get("status") == "done" else 1)
 
-    server, manager = start_server(args.host, args.port, pi_models_path=args.pi_models)
+    server, hub = start_server(args.host, args.port, pi_models_path=args.pi_models)
     url = f"http://{args.host}:{server.server_port}/"
-    print(f"Voxel Arena Mission Control running at {url} (max {MAX_AGENTS} parallel agents)", flush=True)
+    print(f"Voxel Arena Mission Control running at {url} (max {MAX_AGENTS} parallel agents/session, up to {MAX_SESSIONS} sessions)", flush=True)
     if args.demo:
         n = max(1, min(MAX_AGENTS, args.demo))
-        manager.start_run({"count": n, "backend": "demo", "mode": "fixed-engine", "model": f"Demo {n}x Parallel Cluster"})
+        par = max(1, min(n, args.parallel)) if args.parallel else min(DEFAULT_PARALLEL, n)
+        hub.start_run({"count": n, "parallel": par, "backend": "demo", "mode": "fixed-engine", "model": f"Demo {par}x Parallel Cluster"})
     if args.open:
         webbrowser.open(url)
     try:
         server.serve_forever()
     except KeyboardInterrupt:
         print("\nShutting down Arena...", flush=True)
-        manager.stop_all()
+        hub.close_all()
         server.shutdown()
 
 

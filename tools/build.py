@@ -42,6 +42,9 @@ def build(only=None, quiet=False):
     engine = (src_dir / "engine.js").read_text(encoding="utf-8")
     controls = (src_dir / "controls.js").read_text(encoding="utf-8")
     run_cfg = catalog.load_run_config(base_root) or RUN
+    model_name = str(run_cfg.get("model") or "").strip()
+    effort_level = catalog.resolve_run_effort(run_cfg, fallback_model=model_name)
+    model_badge = catalog.format_model_badge_html(model_name, effort_level)
     built = []
     for index, name, title in world_list:
         if only and name not in only:
@@ -58,6 +61,7 @@ def build(only=None, quiet=False):
         html = (
             template.replace("%%TITLE%%", title)
             .replace("%%INDEX%%", index)
+            .replace("%%MODEL_BADGE%%", model_badge)
             .replace("%%ENGINE%%", engine)
             .replace("%%ART%%", art)
             .replace("%%CONTROLS%%", controls)

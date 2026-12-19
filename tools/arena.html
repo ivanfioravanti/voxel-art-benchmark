@@ -36,14 +36,190 @@
       flex-direction: column;
     }
 
+    /* ---------------- Multi-Session Tab Bar ---------------- */
+    #sessionBar {
+      flex-shrink: 0;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 6px 16px;
+      background: rgba(5, 8, 14, 0.97);
+      border-bottom: 1px solid var(--border);
+      z-index: 12;
+      min-height: 40px;
+    }
+    .session-tabs-wrap {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      min-width: 0;
+      flex: 1 1 auto;
+      overflow-x: auto;
+      scrollbar-width: none;
+    }
+    .session-tabs-wrap::-webkit-scrollbar { display: none; }
+    .session-tabs {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      min-width: 0;
+    }
+    .session-tab {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      padding: 4px 9px 4px 10px;
+      border-radius: 8px;
+      background: rgba(255, 255, 255, 0.03);
+      border: 1px solid var(--border);
+      color: var(--muted);
+      font-size: 11.5px;
+      font-weight: 600;
+      cursor: pointer;
+      white-space: nowrap;
+      user-select: none;
+      transition: background 0.15s, border-color 0.15s, color 0.15s;
+    }
+    .session-tab:hover {
+      background: rgba(255, 255, 255, 0.07);
+      border-color: rgba(255, 255, 255, 0.2);
+      color: var(--text);
+    }
+    .session-tab.active {
+      background: rgba(56, 189, 248, 0.14);
+      border-color: rgba(56, 189, 248, 0.52);
+      color: #f0f9ff;
+      box-shadow: inset 0 1px 0 rgba(125, 211, 252, 0.22);
+    }
+    .s-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: #475569;
+      flex-shrink: 0;
+    }
+    .s-dot.running {
+      background: var(--green);
+      box-shadow: 0 0 8px rgba(52, 211, 153, 0.85);
+      animation: pulse 1.4s ease-in-out infinite;
+    }
+    .s-dot.done { background: var(--green); }
+    .s-dot.error { background: var(--red); }
+    .s-name {
+      max-width: 140px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .s-model {
+      font-family: var(--mono);
+      font-size: 10.5px;
+      color: #bae6fd;
+      max-width: 170px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      opacity: 0.9;
+    }
+    .session-tab:not(.active) .s-model { color: var(--muted); }
+    .s-stat {
+      font-family: var(--mono);
+      font-size: 10px;
+      font-variant-numeric: tabular-nums;
+      padding: 1px 5px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.05);
+      color: var(--muted);
+    }
+    .s-stat.running {
+      background: rgba(56, 189, 248, 0.14);
+      color: #7dd3fc;
+    }
+    .s-stat.done {
+      background: rgba(52, 211, 153, 0.14);
+      color: #6ee7b7;
+    }
+    .s-stat.error {
+      background: rgba(251, 113, 133, 0.14);
+      color: #fda4af;
+    }
+    .s-close {
+      appearance: none;
+      border: none;
+      background: transparent;
+      color: var(--muted);
+      font-size: 13px;
+      line-height: 1;
+      padding: 0 2px;
+      border-radius: 4px;
+      cursor: pointer;
+      opacity: 0.65;
+    }
+    .s-close:hover {
+      opacity: 1;
+      color: #fecdd3;
+      background: rgba(251, 113, 133, 0.2);
+    }
+    .session-add-btn {
+      appearance: none;
+      border: 1px dashed rgba(56, 189, 248, 0.42);
+      background: rgba(56, 189, 248, 0.07);
+      color: #7dd3fc;
+      padding: 4px 10px;
+      border-radius: 8px;
+      font-size: 11.5px;
+      font-weight: 650;
+      cursor: pointer;
+      white-space: nowrap;
+      flex-shrink: 0;
+      transition: background 0.15s, border-color 0.15s;
+    }
+    .session-add-btn:hover {
+      background: rgba(56, 189, 248, 0.16);
+      border-color: rgba(56, 189, 248, 0.72);
+    }
+    .session-add-btn:disabled {
+      opacity: 0.45;
+      cursor: not-allowed;
+    }
+    .session-global {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-shrink: 0;
+    }
+    .session-global-text {
+      font-family: var(--mono);
+      font-size: 10.5px;
+      color: var(--muted);
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+    }
+    .session-global-text strong { color: var(--gold); font-weight: 700; }
+    .session-stop-all {
+      appearance: none;
+      border: 1px solid rgba(251, 113, 133, 0.42);
+      background: rgba(251, 113, 133, 0.12);
+      color: #fecdd3;
+      padding: 3px 8px;
+      border-radius: 6px;
+      font-family: var(--mono);
+      font-size: 10px;
+      font-weight: 700;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+    .session-stop-all:hover { background: rgba(251, 113, 133, 0.24); }
+    .session-stop-all.hidden { display: none; }
+
     /* ---------------- Top Command & Telemetry Header ---------------- */
     header {
       flex-shrink: 0;
       display: flex;
-      align-items: stretch;
+      flex-wrap: wrap;
+      align-items: center;
       justify-content: space-between;
-      gap: 16px;
-      padding: 12px 18px;
+      gap: 10px 18px;
+      padding: 10px 16px;
       border-bottom: 1px solid var(--border);
       background: rgba(8, 11, 18, 0.92);
       backdrop-filter: blur(14px);
@@ -54,33 +230,38 @@
     .hero-telemetry {
       display: flex;
       align-items: center;
-      gap: 18px;
-      min-width: 0;
+      flex-wrap: wrap;
+      gap: 12px 16px;
+      flex: 0 0 auto;
+      max-width: 100%;
     }
     .tok-hero {
       display: flex;
       flex-direction: column;
       justify-content: center;
-      padding-right: 18px;
+      padding-right: 14px;
       border-right: 1px solid var(--border);
-      min-width: 230px;
+      min-width: 196px;
+      flex-shrink: 0;
     }
     .tok-eyebrow {
       display: flex;
       align-items: center;
       gap: 7px;
       font-family: var(--mono);
-      font-size: 10.5px;
+      font-size: 10px;
       font-weight: 700;
-      letter-spacing: 0.14em;
+      letter-spacing: 0.12em;
       color: var(--muted);
       text-transform: uppercase;
+      white-space: nowrap;
     }
     .live-dot {
       width: 8px;
       height: 8px;
       border-radius: 50%;
       background: #475569;
+      flex-shrink: 0;
       transition: background 0.2s, box-shadow 0.2s;
     }
     .live-dot.on {
@@ -95,12 +276,13 @@
     .tok-value-row {
       display: flex;
       align-items: baseline;
-      gap: 8px;
+      gap: 7px;
       margin-top: 2px;
+      white-space: nowrap;
     }
     #aggTokS {
       font-family: var(--mono);
-      font-size: 46px;
+      font-size: clamp(32px, 2.8vw, 44px);
       font-weight: 800;
       line-height: 1;
       letter-spacing: -0.04em;
@@ -111,7 +293,7 @@
     }
     .tok-unit {
       font-family: var(--mono);
-      font-size: 13px;
+      font-size: 12px;
       font-weight: 700;
       color: var(--cyan);
       letter-spacing: 0.06em;
@@ -121,10 +303,11 @@
       display: flex;
       flex-direction: column;
       gap: 6px;
+      flex-shrink: 0;
     }
     #sparkline {
-      width: 170px;
-      height: 44px;
+      width: 150px;
+      height: 42px;
       display: block;
       background: rgba(255, 255, 255, 0.02);
       border: 1px solid var(--border);
@@ -133,25 +316,29 @@
     .kpi-strip {
       display: grid;
       grid-template-columns: repeat(3, auto);
-      gap: 6px 14px;
+      gap: 5px 14px;
+      flex-shrink: 0;
     }
     .kpi {
       display: flex;
       flex-direction: column;
+      min-width: 0;
     }
     .kpi-label {
       font-family: var(--mono);
-      font-size: 9.5px;
-      letter-spacing: 0.1em;
+      font-size: 9px;
+      letter-spacing: 0.09em;
       color: var(--muted);
       text-transform: uppercase;
+      white-space: nowrap;
     }
     .kpi-val {
       font-family: var(--mono);
-      font-size: 14px;
+      font-size: 13.5px;
       font-weight: 700;
       font-variant-numeric: tabular-nums;
       color: var(--text);
+      white-space: nowrap;
     }
     .kpi-val.gold { color: var(--gold); }
     .kpi-val.green { color: var(--green); }
@@ -162,15 +349,17 @@
       flex-direction: column;
       align-items: flex-end;
       justify-content: center;
-      gap: 7px;
+      gap: 6px;
+      flex: 1 1 520px;
       min-width: 0;
     }
     .ctrl-row {
       display: flex;
       align-items: center;
-      gap: 7px;
+      gap: 6px;
       flex-wrap: wrap;
       justify-content: flex-end;
+      max-width: 100%;
     }
     .field {
       display: inline-flex;
@@ -182,12 +371,16 @@
       padding: 4px 8px;
       font-size: 11.5px;
       color: var(--muted);
+      max-width: 100%;
+      min-width: 0;
     }
     .field label {
       font-family: var(--mono);
       font-size: 10px;
       text-transform: uppercase;
       letter-spacing: 0.07em;
+      white-space: nowrap;
+      flex-shrink: 0;
     }
     .field input, .field select {
       background: transparent;
@@ -197,6 +390,12 @@
       font-family: var(--sans);
       font-weight: 600;
       outline: none;
+      min-width: 0;
+    }
+    .field select {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
     }
     .field select option { background: #0f1522; color: var(--text); }
     .field input[type="number"] {
@@ -263,14 +462,16 @@
     }
 
     .mode-hints {
+      flex: 1 0 100%;
       display: flex;
       align-items: center;
       flex-wrap: wrap;
-      gap: 6px 14px;
+      gap: 5px 14px;
       font-size: 11px;
       line-height: 1.35;
       color: var(--muted);
-      padding: 1px 2px 0;
+      padding: 7px 2px 0;
+      border-top: 1px solid rgba(255, 255, 255, 0.05);
     }
     .mode-hint-item {
       display: inline-flex;
@@ -393,11 +594,19 @@
     .pi-fields {
       display: flex;
       align-items: center;
-      gap: 8px;
+      gap: 6px;
       flex-wrap: wrap;
+      min-width: 0;
+      max-width: 100%;
+    }
+    #piProviderSelect {
+      max-width: min(230px, 42vw);
+    }
+    #piModelSelect {
+      max-width: min(320px, 50vw);
     }
     .pi-fields input[type="number"] {
-      width: 56px;
+      width: 52px;
       font-family: var(--mono);
       text-align: center;
     }
@@ -515,7 +724,8 @@
       flex: 1 1 auto;
       min-height: 0;
       padding: 10px 12px 12px;
-      overflow: hidden;
+      overflow-y: auto;
+      overflow-x: hidden;
       display: flex;
       flex-direction: column;
     }
@@ -526,6 +736,11 @@
       grid-template-columns: repeat(4, minmax(0, 1fr));
       grid-template-rows: repeat(4, minmax(0, 1fr));
       gap: 8px;
+    }
+    #grid.scrollable {
+      flex: 0 0 auto;
+      grid-template-rows: none;
+      grid-auto-rows: minmax(180px, 220px);
     }
     #grid.compact { gap: 6px; }
     #grid.compact .pane-head { padding: 4px 7px; gap: 4px; }
@@ -823,14 +1038,68 @@
     .modal.preview-mode #modalStream { display: none; }
     .modal.preview-mode #modalPreview { display: block; }
 
-    @media (max-width: 1180px) {
-      header { flex-direction: column; align-items: stretch; }
-      .controls { align-items: flex-start; }
+    @media (max-width: 1520px) {
+      header {
+        align-items: flex-start;
+        gap: 9px 14px;
+      }
+      .controls {
+        flex: 1 0 100%;
+        align-items: flex-start;
+      }
       .ctrl-row { justify-content: flex-start; }
+    }
+    @media (max-width: 1100px) {
+      #sessionBar {
+        flex-wrap: wrap;
+        padding: 5px 12px;
+        gap: 6px;
+      }
+      header { padding: 8px 12px; }
+      #piBar { padding: 6px 12px; gap: 6px 10px; }
+      #advancedBar, #postprocBar { padding: 6px 12px; }
+      .tok-hero { min-width: 170px; padding-right: 12px; }
+      #sparkline { width: 120px; height: 38px; }
+      .kpi-strip { gap: 4px 12px; }
+      .kpi-val { font-size: 12.5px; }
+      .field input[type="text"] { width: 128px; }
+      .s-model { max-width: 120px; }
+    }
+    @media (max-width: 820px) {
+      html, body {
+        height: auto;
+        min-height: 100%;
+        overflow-y: auto;
+        overflow-x: hidden;
+      }
+      main { overflow: visible; padding: 8px 10px 12px; }
+      .tok-hero { border-right: none; padding-right: 0; }
+      .spark-wrap { display: none; }
+      .kpi-strip { grid-template-columns: repeat(3, minmax(0, auto)); gap: 4px 10px; }
+      #piProviderSelect { max-width: min(200px, 65vw); }
+      #piModelSelect { max-width: min(240px, 65vw); }
+      .mode-hints { font-size: 10.5px; gap: 4px 10px; }
+      #modalBackdrop { padding: 10px; }
+      .modal-head { flex-wrap: wrap; padding: 10px 12px; gap: 8px; }
+    }
+    @media (max-width: 560px) {
+      .kpi-strip { grid-template-columns: repeat(2, minmax(0, auto)); }
+      .presets { display: none; }
     }
   </style>
 </head>
 <body>
+  <nav id="sessionBar" aria-label="Mission Control Sessions">
+    <div class="session-tabs-wrap">
+      <div id="sessionTabs" class="session-tabs" role="tablist"></div>
+      <button id="newSessionBtn" class="session-add-btn" type="button" title="Add a new independent session to test another model in parallel">+ New Session</button>
+    </div>
+    <div id="globalSummary" class="session-global">
+      <span id="globalSummaryText" class="session-global-text"></span>
+      <button id="stopAllSessionsBtn" class="session-stop-all hidden" type="button" title="Stop running agents across all sessions">Stop All Sessions</button>
+    </div>
+  </nav>
+
   <header>
     <div class="hero-telemetry">
       <div class="tok-hero">
@@ -864,7 +1133,7 @@
         </div>
         <div class="kpi">
           <span class="kpi-label">Agents</span>
-          <span id="kpiAgents" class="kpi-val">0 / 16</span>
+          <span id="kpiAgents" class="kpi-val">0 / 8 · 24w</span>
         </div>
         <div class="kpi">
           <span class="kpi-label">Output Tokens</span>
@@ -880,7 +1149,7 @@
         </div>
         <div class="kpi">
           <span class="kpi-label">Wall / Done</span>
-          <span id="kpiWall" class="kpi-val green">0s · 0/16</span>
+          <span id="kpiWall" class="kpi-val green">0s · 0/24</span>
         </div>
       </div>
     </div>
@@ -888,17 +1157,21 @@
     <div class="controls">
       <div class="ctrl-row">
         <div class="field">
-          <label for="agentCount">Agents</label>
-          <input id="agentCount" type="number" min="1" max="24" value="16" />
+          <label for="agentCount">Worlds</label>
+          <input id="agentCount" type="number" min="1" max="24" value="24" />
           <div class="presets">
             <button class="preset-btn" data-n="1" type="button">1</button>
             <button class="preset-btn" data-n="2" type="button">2</button>
             <button class="preset-btn" data-n="4" type="button">4</button>
             <button class="preset-btn" data-n="8" type="button">8</button>
             <button class="preset-btn" data-n="12" type="button">12</button>
-            <button class="preset-btn active" data-n="16" type="button">16</button>
-            <button class="preset-btn" data-n="24" type="button">24</button>
+            <button class="preset-btn" data-n="16" type="button">16</button>
+            <button class="preset-btn active" data-n="24" type="button">24</button>
           </div>
+        </div>
+        <div class="field" title="Max agents coding simultaneously (1..Worlds). Extra worlds stay queued until a slot finishes.">
+          <label for="parallelInput">Concurrent</label>
+          <input id="parallelInput" type="number" min="1" max="24" value="8" />
         </div>
         <div class="field">
           <label for="backendSelect">Agent</label>
@@ -927,30 +1200,30 @@
           <input id="modelInput" type="text" placeholder="e.g. DeepSeek v4.1 Flash" value="16x Parallel Cluster" />
         </div>
         <button id="advToggleBtn" class="btn ghost" type="button">Options ▾</button>
-        <button id="launchBtn" class="btn primary" type="button">Launch 16 Agents</button>
+        <button id="launchBtn" class="btn primary" type="button">Launch 24 Worlds (8x)</button>
         <button id="stopBtn" class="btn danger" type="button">Stop All</button>
         <button id="finalizeBtn" class="btn ghost" type="button" title="Build contact-sheet.png, benchmark-stats.json, showcase MP4s &amp; highlight-reel.mp4">Finalize</button>
         <button id="clearBtn" class="btn ghost" type="button">Clear All</button>
       </div>
-      <div class="mode-hints" aria-live="polite">
-        <span class="mode-hint-item">
-          <span id="modeHintBadge" class="mode-hint-tag">fixed-engine</span>
-          <span id="modeHintText">Locked reference renderer; all agents start at t=0 authoring scene JS only.</span>
-        </span>
-        <span class="mode-hint-item">
-          <span id="promptHintBadge" class="mode-hint-tag prompt-tag">creative prompts</span>
-          <span id="promptHintText">Theme + open artistic invitation (no prop checklists or fixed lighting) to test originality &amp; world-building.</span>
-        </span>
-        <span id="worldsHintWrap" class="mode-hint-item">
-          <span id="worldsHintBadge" class="mode-hint-tag worlds-tag">worlds</span>
-          <span id="worldsHintText">Click any pane header to pick or duplicate worlds (auto-seeded).</span>
-        </span>
-        <div class="hint-actions">
-          <button id="editWorldsBtn" class="hint-toggle-btn accent hidden" type="button" title="Switch back to draft mode to pick worlds for the next run">✎ Pick Worlds</button>
-          <button id="rerollSeedsBtn" class="hint-toggle-btn accent hidden" type="button" title="Generate fresh unique seeds for duplicated worlds">↻ Reroll Seeds</button>
-          <button id="resetWorldsBtn" class="hint-toggle-btn hidden" type="button" title="Restore default worlds 01..N">↺ Reset Worlds</button>
-          <button id="modeGuideBtn" class="hint-toggle-btn" type="button" title="Compare all engine modes and prompt styles">? Guide</button>
-        </div>
+    </div>
+    <div class="mode-hints" aria-live="polite">
+      <span class="mode-hint-item">
+        <span id="modeHintBadge" class="mode-hint-tag">fixed-engine</span>
+        <span id="modeHintText">Locked reference renderer; all agents start at t=0 authoring scene JS only.</span>
+      </span>
+      <span class="mode-hint-item">
+        <span id="promptHintBadge" class="mode-hint-tag prompt-tag">creative prompts</span>
+        <span id="promptHintText">Theme + open artistic invitation (no prop checklists or fixed lighting) to test originality &amp; world-building.</span>
+      </span>
+      <span id="worldsHintWrap" class="mode-hint-item">
+        <span id="worldsHintBadge" class="mode-hint-tag worlds-tag">worlds</span>
+        <span id="worldsHintText">Click any pane header to pick or duplicate worlds (auto-seeded).</span>
+      </span>
+      <div class="hint-actions">
+        <button id="editWorldsBtn" class="hint-toggle-btn accent hidden" type="button" title="Switch back to draft mode to pick worlds for the next run">✎ Pick Worlds</button>
+        <button id="rerollSeedsBtn" class="hint-toggle-btn accent hidden" type="button" title="Generate fresh unique seeds for duplicated worlds">↻ Reroll Seeds</button>
+        <button id="resetWorldsBtn" class="hint-toggle-btn hidden" type="button" title="Restore default worlds 01..N">↺ Reset Worlds</button>
+        <button id="modeGuideBtn" class="hint-toggle-btn" type="button" title="Compare all engine modes and prompt styles">? Guide</button>
       </div>
     </div>
   </header>
@@ -1034,7 +1307,7 @@
     </div>
     <div class="field">
       <label for="maxPassesInput">Max Passes</label>
-      <input id="maxPassesInput" type="number" min="1" max="20" placeholder="—" />
+      <input id="maxPassesInput" type="number" min="1" max="20" value="3" placeholder="3" />
     </div>
     <div class="field">
       <input id="autoFinalizeInput" type="checkbox" checked />
@@ -1089,6 +1362,7 @@
     const sparkArea = document.getElementById("sparkArea");
 
     const agentCountInput = document.getElementById("agentCount");
+    const parallelInput = document.getElementById("parallelInput");
     const backendSelect = document.getElementById("backendSelect");
     const modeSelect = document.getElementById("modeSelect");
     const promptStyleSelect = document.getElementById("promptStyleSelect");
@@ -1131,6 +1405,11 @@
     const ppLog = document.getElementById("ppLog");
     const ppLinks = document.getElementById("ppLinks");
 
+    const sessionTabsEl = document.getElementById("sessionTabs");
+    const newSessionBtn = document.getElementById("newSessionBtn");
+    const globalSummaryText = document.getElementById("globalSummaryText");
+    const stopAllSessionsBtn = document.getElementById("stopAllSessionsBtn");
+
     const modalBackdrop = document.getElementById("modalBackdrop");
     const modalBox = document.getElementById("modalBox");
     const modalTitle = document.getElementById("modalTitle");
@@ -1145,15 +1424,28 @@
     let catalogWorlds = [];
     let draftSlots = [];  // [{ worldId, seed }]
     let maxAgents = 24;
+    let defaultAgents = 24;
+    let defaultParallel = 8;
+    let defaultMaxPasses = 3;
+    let maxSessions = 12;
     let modelDefaultsRegistry = [];
     let fallbackModelDefault = { id: "default", label: "Default", temperature: 0.7, top_p: 0.95, top_k: null, thinking: "", note: "General voxel-benchmark default (temp=0.7, top_p=0.95)" };
     let piSamplingManual = false;
+    let desiredParallel = defaultParallel;
     let piModelsData = { found: false, path: null, providers: [] };
     let paneNodes = {};
+    let activeSessionId = "session-1";
+    let sessionsList = [];
+    let globalTotals = {};
+    let sessionStates = {};
+    let sessionLogStores = {};
+    let sessionDrafts = {};
     let logStore = {};
     let lastState = null;
     let previewingDraft = false;
     let activeModalId = null;
+
+    let currentGridCount = 24;
 
     function gridDims(n) {
       if (n <= 1) return [1, 1];
@@ -1167,6 +1459,33 @@
       if (n <= 20) return [5, 4];
       return [6, 4];
     }
+
+    function applyGridLayout(n = currentGridCount) {
+      currentGridCount = Math.max(1, Number(n) || 1);
+      const [baseCols] = gridDims(currentGridCount);
+      const vw = window.innerWidth || 1440;
+      let maxCols = 6;
+      if (vw < 640) maxCols = 1;
+      else if (vw < 920) maxCols = 2;
+      else if (vw < 1200) maxCols = 3;
+      else if (vw < 1420) maxCols = 4;
+      const cols = Math.min(baseCols, maxCols);
+      const rows = Math.max(1, Math.ceil(currentGridCount / cols));
+      const mainEl = grid.parentElement;
+      const availH = mainEl ? mainEl.clientHeight - 22 : (window.innerHeight - 240);
+      const needsScroll = vw <= 820 || cols < baseCols || (rows > 1 && availH / rows < 130);
+
+      grid.classList.toggle("compact", cols >= 5 || (cols >= 4 && vw < 1360));
+      grid.classList.toggle("scrollable", needsScroll);
+      grid.style.gridTemplateColumns = `repeat(${cols}, minmax(0, 1fr))`;
+      grid.style.gridTemplateRows = needsScroll ? "" : `repeat(${rows}, minmax(0, 1fr))`;
+    }
+
+    let resizeTimer = null;
+    window.addEventListener("resize", () => {
+      if (resizeTimer) clearTimeout(resizeTimer);
+      resizeTimer = setTimeout(() => applyGridLayout(currentGridCount), 80);
+    });
 
     function fmtTok(n) {
       if (n >= 1_000_000) return (n / 1_000_000).toFixed(2) + "M";
@@ -1264,7 +1583,7 @@
     }
 
     function resolveDraftPreview() {
-      const n = Math.max(1, Math.min(maxAgents, Number(agentCountInput.value) || 16));
+      const n = Math.max(1, Math.min(maxAgents, Number(agentCountInput.value) || defaultAgents));
       ensureDraftSlots(n);
       const byId = new Map(catalogWorlds.map(w => [w.id, w]));
       const counts = {};
@@ -1356,7 +1675,7 @@
       const raw = worldsInput.value.trim();
       if (!catalogWorlds.length) return;
       if (!raw) {
-        const n = Math.max(1, Math.min(maxAgents, Number(agentCountInput.value) || 16));
+        const n = Math.max(1, Math.min(maxAgents, Number(agentCountInput.value) || defaultAgents));
         resetDraftToDefaults(n);
         if (!lastState || !lastState.running) {
           previewingDraft = true;
@@ -1399,16 +1718,17 @@
     function buildPanes(agents) {
       const isDraft = !agents.length;
       const list = isDraft ? resolveDraftPreview() : agents;
-      const n = list.length || Number(agentCountInput.value) || 16;
-      const [cols, rows] = gridDims(n);
-      grid.classList.toggle("compact", cols >= 5);
-      grid.style.gridTemplateColumns = `repeat(${cols}, minmax(0, 1fr))`;
-      grid.style.gridTemplateRows = `repeat(${rows}, minmax(0, 1fr))`;
+      const n = list.length || Number(agentCountInput.value) || defaultAgents;
+      applyGridLayout(n);
       grid.innerHTML = "";
       paneNodes = {};
 
       list.forEach((a, slotIdx) => {
-        logStore[a.id] = Array.isArray(a.logs) ? a.logs.slice() : [];
+        if (Array.isArray(a.logs)) {
+          logStore[a.id] = a.logs.slice();
+        } else if (!Array.isArray(logStore[a.id])) {
+          logStore[a.id] = [];
+        }
         const pane = document.createElement("section");
         pane.className = `pane ${a.status || "queued"}`;
         pane.dataset.id = a.id;
@@ -1525,6 +1845,7 @@
       if (node.toks) node.toks.textContent = fmtTok(a.output_tokens || 0);
       node.badge.className = `badge ${a.status || "queued"}`;
       node.badge.textContent = a.status || "queued";
+      node.badge.title = a.error || "";
       if (a.status === "coding") {
         const pct = Math.min(100, Math.max(8, (a.tok_s || 0) * 2.4));
         node.fill.style.width = `${pct.toFixed(0)}%`;
@@ -1535,11 +1856,12 @@
       }
       if (activeModalId === a.id) {
         const seedPart = a.seed != null ? ` · seed ${a.seed}` : "";
-        modalMeta.textContent = `${a.status.toUpperCase()}${seedPart} · ${(a.tok_s || 0).toFixed(1)} tok/s · ${(a.output_tokens || 0).toLocaleString()} tokens · ${fmtWall(a.elapsed_s)}`;
+        const errPart = a.error ? ` · ${a.error.slice(0, 120)}` : "";
+        modalMeta.textContent = `${a.status.toUpperCase()}${seedPart} · ${(a.tok_s || 0).toFixed(1)} tok/s · ${(a.output_tokens || 0).toLocaleString()} tokens · ${fmtWall(a.elapsed_s)}${errPart}`;
       }
     }
 
-    function renderPostproc(pp) {
+    function renderPostproc(pp, sessionId = activeSessionId) {
       if (!pp || pp.status === "idle") {
         postprocBar.classList.remove("open", "error");
         return;
@@ -1555,28 +1877,71 @@
       });
       ppLog.textContent = pp.log || pp.error || "";
       const art = pp.artifacts || {};
+      const prefix = `/preview/s/${encodeURIComponent(sessionId || activeSessionId)}`;
       const links = [];
-      if (art.contact_sheet) links.push(`<a class="pp-link" href="/preview/contact-sheet.png" target="_blank" rel="noopener">Contact Sheet ↗</a>`);
-      if (art.highlight_reel) links.push(`<a class="pp-link" href="/preview/highlight-reel.mp4" target="_blank" rel="noopener">Highlight Reel MP4 ↗</a>`);
-      if (art.stats) links.push(`<a class="pp-link" href="/preview/benchmark-stats.json" target="_blank" rel="noopener">Stats JSON ↗</a>`);
+      if (art.contact_sheet) links.push(`<a class="pp-link" href="${prefix}/contact-sheet.png" target="_blank" rel="noopener">Contact Sheet ↗</a>`);
+      if (art.highlight_reel) links.push(`<a class="pp-link" href="${prefix}/highlight-reel.mp4" target="_blank" rel="noopener">Highlight Reel MP4 ↗</a>`);
+      if (art.stats) links.push(`<a class="pp-link" href="${prefix}/benchmark-stats.json" target="_blank" rel="noopener">Stats JSON ↗</a>`);
       ppLinks.innerHTML = links.join("");
     }
 
+    function getEffectiveParallel(worldCount) {
+      const n = Math.max(1, Math.min(maxAgents, Number(worldCount) || defaultAgents));
+      const raw = Number(parallelInput.value);
+      if (!raw || Number.isNaN(raw)) return n;
+      return Math.max(1, Math.min(n, Math.floor(raw)));
+    }
+
+    function updateLaunchButtonLabel() {
+      const n = Math.max(1, Math.min(maxAgents, Number(agentCountInput.value) || defaultAgents));
+      const par = getEffectiveParallel(n);
+      if (par < n) {
+        launchBtn.textContent = `Launch ${n} Worlds (${par}x)`;
+      } else {
+        launchBtn.textContent = `Launch ${n} Agent${n === 1 ? "" : "s"}`;
+      }
+    }
+
+    function renderHeroMetrics(state) {
+      const st = state || {};
+      renderPostproc(st.postproc, st.session_id || activeSessionId);
+      const isDraftView = Boolean(previewingDraft && !st.running);
+      const totalN = isDraftView
+        ? (Number(agentCountInput.value) || defaultAgents)
+        : (st.world_count || Number(agentCountInput.value) || defaultAgents);
+      const parN = isDraftView
+        ? getEffectiveParallel(totalN)
+        : Math.min(totalN, Number(st.parallel_agents) || totalN);
+      const activeN = isDraftView ? 0 : (st.active_agents || 0);
+      const queuedN = isDraftView ? 0 : (st.queued_agents || 0);
+      aggTokSEl.textContent = isDraftView ? "0.0" : Number(st.agg_tok_s || 0).toFixed(1);
+      liveDot.classList.toggle("on", Boolean(!isDraftView && st.running && st.active_agents > 0));
+      kpiPeak.textContent = `${isDraftView ? "0.0" : Number(st.peak_tok_s || 0).toFixed(1)} tok/s`;
+      if (parN < totalN) {
+        kpiAgents.textContent = isDraftView
+          ? `0 / ${parN} · ${totalN}w`
+          : (queuedN > 0 ? `${activeN} / ${parN} · ${queuedN}q` : `${activeN} / ${parN}`);
+      } else {
+        kpiAgents.textContent = `${activeN} / ${totalN}`;
+      }
+      kpiTokens.textContent = isDraftView ? "0" : Number(st.total_output_tokens || 0).toLocaleString();
+      kpiMean.textContent = `${isDraftView ? "0.0" : Number(st.mean_tok_s || 0).toFixed(1)} tok/s`;
+      kpiCache.textContent = `${isDraftView ? "0.0" : ((st.cache_hit_ratio || 0) * 100).toFixed(1)}%`;
+      kpiWall.textContent = `${isDraftView ? "0s" : fmtWall(st.elapsed_s)} · ${isDraftView ? 0 : (st.done_agents || 0)}/${totalN}`;
+      updateSparkline(isDraftView ? [] : st.history);
+    }
+
     function applyTick(state) {
+      const sid = (state && state.session_id) || activeSessionId;
+      sessionStates[sid] = state;
+      if (sid !== activeSessionId) return;
       lastState = state;
-      renderPostproc(state.postproc);
       if (state.running) previewingDraft = false;
-      if (previewingDraft && !state.running) return;
-      aggTokSEl.textContent = Number(state.agg_tok_s || 0).toFixed(1);
-      liveDot.classList.toggle("on", Boolean(state.running && state.active_agents > 0));
-      kpiPeak.textContent = `${Number(state.peak_tok_s || 0).toFixed(1)} tok/s`;
-      const totalN = state.world_count || Number(agentCountInput.value) || 16;
-      kpiAgents.textContent = `${state.active_agents || 0} / ${totalN}`;
-      kpiTokens.textContent = Number(state.total_output_tokens || 0).toLocaleString();
-      kpiMean.textContent = `${Number(state.mean_tok_s || 0).toFixed(1)} tok/s`;
-      kpiCache.textContent = `${((state.cache_hit_ratio || 0) * 100).toFixed(1)}%`;
-      kpiWall.textContent = `${fmtWall(state.elapsed_s)} · ${state.done_agents || 0}/${totalN}`;
-      updateSparkline(state.history);
+      renderHeroMetrics(state);
+      if (previewingDraft && !state.running) {
+        syncWorldsSelectionUI();
+        return;
+      }
       if (Array.isArray(state.agents) && state.agents.length) {
         const keys = Object.keys(paneNodes);
         if (state.running && (keys.length !== state.agents.length || state.agents.some(a => !paneNodes[a.id]))) {
@@ -1588,13 +1953,20 @@
       syncWorldsSelectionUI();
     }
 
-    function appendChunk(id, lines) {
-      const node = paneNodes[id];
-      if (!node || !Array.isArray(lines)) return;
-      logStore[id] = logStore[id] || [];
+    function appendChunk(id, lines, sessionId = activeSessionId) {
+      if (!Array.isArray(lines)) return;
+      const sid = sessionId || activeSessionId;
+      sessionLogStores[sid] = sessionLogStores[sid] || {};
+      const store = sessionLogStores[sid];
+      store[id] = store[id] || [];
       lines.forEach(ln => {
-        logStore[id].push(ln);
-        if (logStore[id].length > 260) logStore[id].shift();
+        store[id].push(ln);
+        if (store[id].length > 260) store[id].shift();
+      });
+      if (sid !== activeSessionId) return;
+      const node = paneNodes[id];
+      if (!node) return;
+      lines.forEach(ln => {
         node.stream.appendChild(makeLogEl(ln));
         while (node.stream.childNodes.length > 140) {
           node.stream.removeChild(node.stream.firstChild);
@@ -1607,6 +1979,424 @@
       node.stream.scrollTop = node.stream.scrollHeight;
     }
 
+    function getSessionLogStore(sid) {
+      sessionLogStores[sid] = sessionLogStores[sid] || {};
+      return sessionLogStores[sid];
+    }
+
+    function seedLogStoreFromState(state) {
+      if (!state || !Array.isArray(state.agents)) return;
+      const sid = state.session_id || activeSessionId;
+      const store = getSessionLogStore(sid);
+      state.agents.forEach(a => {
+        if (Array.isArray(a.logs)) {
+          store[a.id] = a.logs.slice(-260);
+        }
+      });
+    }
+
+    function captureSessionForm(sid) {
+      if (!sid) return;
+      const n = Math.max(1, Math.min(maxAgents, Number(agentCountInput.value) || defaultAgents));
+      sessionDrafts[sid] = {
+        count: n,
+        parallel: getEffectiveParallel(n),
+        desiredParallel,
+        backend: backendSelect.value,
+        mode: modeSelect.value,
+        promptStyle: promptStyleSelect.value,
+        model: modelInput.value,
+        provider: piProviderSelect.value,
+        piModel: piModelSelect.value,
+        thinking: piThinkingSelect.value,
+        temp: piTempInput.value,
+        topP: piTopPInput.value,
+        topK: piTopKInput.value,
+        piSamplingManual,
+        hardware: hardwareInput.value,
+        runName: runNameInput.value,
+        maxPasses: maxPassesInput.value,
+        autoFinalize: autoFinalizeInput.checked,
+        draftSlots: draftSlots.map(s => ({ worldId: s.worldId, seed: s.seed })),
+        previewingDraft,
+      };
+    }
+
+    function restoreSessionForm(sid, stateObj = null) {
+      const saved = sessionDrafts[sid];
+      if (saved) {
+        if (Array.from(backendSelect.options).some(o => o.value === saved.backend)) {
+          backendSelect.value = saved.backend;
+        }
+        if (saved.mode) modeSelect.value = saved.mode;
+        if (saved.promptStyle) promptStyleSelect.value = saved.promptStyle;
+        hardwareInput.value = saved.hardware || "";
+        runNameInput.value = saved.runName || "";
+        maxPassesInput.value = saved.maxPasses != null ? saved.maxPasses : String(defaultMaxPasses);
+        autoFinalizeInput.checked = saved.autoFinalize !== false;
+        piSamplingManual = Boolean(saved.piSamplingManual);
+        if (Array.from(piProviderSelect.options).some(o => o.value === saved.provider)) {
+          piProviderSelect.value = saved.provider;
+        } else {
+          piProviderSelect.value = "";
+        }
+        renderPiModelsForProvider(piProviderSelect.value, { autoSelect: false });
+        if (saved.piModel && Array.from(piModelSelect.options).some(o => o.value === saved.piModel)) {
+          piModelSelect.value = saved.piModel;
+        } else {
+          piModelSelect.value = "";
+        }
+        modelInput.value = saved.model || "";
+        piThinkingSelect.value = saved.thinking || "";
+        piTempInput.value = saved.temp || "";
+        piTopPInput.value = saved.topP || "";
+        piTopKInput.value = saved.topK || "";
+        draftSlots = Array.isArray(saved.draftSlots) && saved.draftSlots.length
+          ? saved.draftSlots.map(s => ({ worldId: s.worldId, seed: s.seed }))
+          : [];
+        const n = Math.max(1, Math.min(maxAgents, Number(saved.count) || defaultAgents));
+        agentCountInput.value = String(n);
+        desiredParallel = Math.max(1, Math.min(maxAgents, Number(saved.desiredParallel ?? saved.parallel) || defaultParallel));
+        const par = Math.max(1, Math.min(n, Number(saved.parallel) || Math.min(n, desiredParallel)));
+        parallelInput.max = String(n);
+        parallelInput.value = String(par);
+        updateLaunchButtonLabel();
+        document.querySelectorAll(".preset-btn").forEach(b => {
+          b.classList.toggle("active", Number(b.dataset.n) === n);
+        });
+        ensureDraftSlots(n);
+        syncWorldsInputFromDraft();
+        previewingDraft = Boolean(saved.previewingDraft);
+        syncModeAndPromptHints();
+        piBar.classList.toggle("open", backendSelect.value === "pi");
+        if (backendSelect.value === "pi") updatePiDefaultsNote();
+        return;
+      }
+
+      // Seed form from server state (e.g., session started from another browser tab)
+      const st = stateObj || {};
+      if (st.backend && Array.from(backendSelect.options).some(o => o.value === st.backend)) {
+        backendSelect.value = st.backend;
+      }
+      if (st.mode) modeSelect.value = st.mode;
+      if (st.prompt_style) promptStyleSelect.value = st.prompt_style;
+      hardwareInput.value = st.hardware || "";
+      runNameInput.value = "";
+      maxPassesInput.value = st.max_passes != null ? String(st.max_passes) : String(defaultMaxPasses);
+      autoFinalizeInput.checked = st.auto_finalize !== false;
+      if (st.provider && Array.from(piProviderSelect.options).some(o => o.value === st.provider)) {
+        piProviderSelect.value = st.provider;
+      } else if (backendSelect.value === "pi" && piModelsData.providers && piModelsData.providers.length && !piProviderSelect.value) {
+        piProviderSelect.value = piModelsData.providers[0].id;
+      }
+      renderPiModelsForProvider(piProviderSelect.value, { autoSelect: !st.model });
+      if (st.model) {
+        modelInput.value = st.model;
+        if (Array.from(piModelSelect.options).some(o => o.value === st.model)) {
+          piModelSelect.value = st.model;
+        }
+      }
+      const samp = st.sampling || {};
+      piSamplingManual = samp.source === "explicit";
+      piThinkingSelect.value = st.thinking || samp.thinking || "";
+      if (samp.temperature != null) piTempInput.value = String(samp.temperature);
+      if (samp.top_p != null) piTopPInput.value = String(samp.top_p);
+      if (samp.top_k != null) piTopKInput.value = String(samp.top_k);
+      if (!st.model) applyPiModelDefaults({ force: false });
+
+      if (Array.isArray(st.agents) && st.agents.length) {
+        const usedSeeds = new Set();
+        draftSlots = st.agents.map(a => ({
+          worldId: a.base_id || a.id,
+          seed: Number.isInteger(a.seed) ? a.seed : freshRandomSeed(usedSeeds),
+        }));
+        const n = st.agents.length;
+        agentCountInput.value = String(n);
+        const par = Math.max(1, Math.min(n, Number(st.parallel_agents) || Math.min(n, defaultParallel)));
+        desiredParallel = par;
+        parallelInput.max = String(n);
+        parallelInput.value = String(par);
+        updateLaunchButtonLabel();
+        document.querySelectorAll(".preset-btn").forEach(b => {
+          b.classList.toggle("active", Number(b.dataset.n) === n);
+        });
+        syncWorldsInputFromDraft();
+        previewingDraft = false;
+      } else {
+        const n = defaultAgents;
+        resetDraftToDefaults(n);
+        agentCountInput.value = String(n);
+        desiredParallel = defaultParallel;
+        const par = Math.max(1, Math.min(n, desiredParallel));
+        parallelInput.max = String(n);
+        parallelInput.value = String(par);
+        updateLaunchButtonLabel();
+        document.querySelectorAll(".preset-btn").forEach(b => {
+          b.classList.toggle("active", Number(b.dataset.n) === n);
+        });
+        syncWorldsInputFromDraft();
+        previewingDraft = true;
+      }
+      syncModeAndPromptHints();
+      piBar.classList.toggle("open", backendSelect.value === "pi");
+      if (backendSelect.value === "pi") updatePiDefaultsNote();
+    }
+
+    function renderSessionTabs() {
+      sessionTabsEl.innerHTML = "";
+      const canClose = sessionsList.length > 1;
+      sessionsList.forEach(s => {
+        const isActive = s.session_id === activeSessionId;
+        const tab = document.createElement("div");
+        tab.className = `session-tab${isActive ? " active" : ""}`;
+        tab.setAttribute("role", "tab");
+        tab.setAttribute("aria-selected", isActive ? "true" : "false");
+        tab.dataset.sessionId = s.session_id;
+        tab.title = `${s.session_name}${s.model ? " · " + s.model : ""} (double-click name to rename)`;
+
+        let dotCls = "s-dot";
+        let statCls = "s-stat";
+        let statText = "ready";
+        if (s.running) {
+          dotCls += " running";
+          statCls += " running";
+          statText = `${Number(s.agg_tok_s || 0).toFixed(1)} t/s · ${s.done_agents || 0}/${s.world_count || 0}`;
+        } else if (s.world_count > 0) {
+          if (s.error_agents > 0) {
+            dotCls += " error";
+            statCls += " error";
+            statText = `${s.done_agents}/${s.world_count} · ${s.error_agents} err`;
+          } else if (s.done_agents >= s.world_count) {
+            dotCls += " done";
+            statCls += " done";
+            statText = `✓ ${s.done_agents}/${s.world_count}`;
+          } else {
+            statText = `${s.done_agents}/${s.world_count} stopped`;
+          }
+        }
+
+        const draftModel = sessionDrafts[s.session_id] && sessionDrafts[s.session_id].model;
+        const shownModel = s.model || (isActive ? modelInput.value.trim() : (draftModel || ""));
+        const modelHtml = shownModel
+          ? `<span class="s-model">${shownModel.replace(/[<>&"]/g, c => ({ "<": "&lt;", ">": "&gt;", "&": "&amp;", "\"": "&quot;" }[c]))}</span>`
+          : "";
+        const closeHtml = canClose
+          ? `<button class="s-close" type="button" title="Close ${s.session_name}" aria-label="Close ${s.session_name}">×</button>`
+          : "";
+
+        tab.innerHTML = `
+          <span class="${dotCls}"></span>
+          <span class="s-name"></span>
+          ${modelHtml}
+          <span class="${statCls}">${statText}</span>
+          ${closeHtml}
+        `;
+        const nameEl = tab.querySelector(".s-name");
+        nameEl.textContent = s.session_name || s.session_id;
+        nameEl.addEventListener("dblclick", ev => {
+          ev.stopPropagation();
+          renameSessionById(s.session_id);
+        });
+        tab.addEventListener("click", () => selectSession(s.session_id));
+
+        const closeBtn = tab.querySelector(".s-close");
+        if (closeBtn) {
+          closeBtn.addEventListener("click", ev => {
+            ev.stopPropagation();
+            deleteSessionById(s.session_id);
+          });
+        }
+        sessionTabsEl.appendChild(tab);
+      });
+
+      newSessionBtn.disabled = sessionsList.length >= maxSessions;
+      stopBtn.textContent = sessionsList.length > 1 ? "Stop Session" : "Stop All";
+
+      const runningCount = Number(globalTotals.running_sessions || 0);
+      const totalTokS = Number(globalTotals.total_agg_tok_s || 0);
+      const totalActive = Number(globalTotals.total_active_agents || 0);
+      const totalOut = Number(globalTotals.total_output_tokens || 0);
+      if (sessionsList.length > 1 || runningCount > 1) {
+        if (runningCount > 0) {
+          globalSummaryText.innerHTML = `<strong>${runningCount}/${sessionsList.length}</strong> running · ${totalActive} active · <strong>${totalTokS.toFixed(1)} tok/s</strong> total · ${fmtTok(totalOut)} tok`;
+        } else {
+          globalSummaryText.textContent = `${sessionsList.length} sessions · idle`;
+        }
+      } else {
+        globalSummaryText.textContent = "";
+      }
+      stopAllSessionsBtn.classList.toggle("hidden", runningCount < 2);
+    }
+
+    function applySessionsPayload(payload) {
+      if (!payload || !Array.isArray(payload.sessions)) return;
+      sessionsList = payload.sessions;
+      globalTotals = payload.totals || {};
+      if (payload.max_sessions) maxSessions = Number(payload.max_sessions) || maxSessions;
+      const stillExists = sessionsList.some(s => s.session_id === activeSessionId);
+      if (!stillExists && sessionsList.length) {
+        const fallbackId = payload.active_session_id || sessionsList[0].session_id;
+        selectSession(fallbackId, { fetchRemote: true });
+        return;
+      }
+      renderSessionTabs();
+    }
+
+    async function selectSession(sid, { fetchRemote = true } = {}) {
+      if (!sid) return;
+      const switching = sid !== activeSessionId;
+      if (switching && activeSessionId) {
+        captureSessionForm(activeSessionId);
+      }
+      closeModal();
+      activeSessionId = sid;
+      logStore = getSessionLogStore(sid);
+      lastState = sessionStates[sid] || null;
+      try {
+        history.replaceState(null, "", `#${encodeURIComponent(sid)}`);
+      } catch (_) {}
+
+      restoreSessionForm(sid, lastState);
+      if (lastState && Array.isArray(lastState.agents) && lastState.agents.length && (!previewingDraft || lastState.running)) {
+        previewingDraft = false;
+        buildPanes(lastState.agents);
+        renderHeroMetrics(lastState);
+      } else {
+        previewingDraft = true;
+        buildPanes([]);
+        renderHeroMetrics(lastState || { session_id: sid, postproc: { status: "idle" } });
+      }
+      renderSessionTabs();
+
+      if (fetchRemote) {
+        try {
+          const res = await fetch(`/api/state?session_id=${encodeURIComponent(sid)}`);
+          if (!res.ok) return;
+          const st = await res.json();
+          sessionStates[sid] = st;
+          seedLogStoreFromState(st);
+          if (activeSessionId !== sid) return;
+          lastState = st;
+          if (!sessionDrafts[sid]) {
+            restoreSessionForm(sid, st);
+          }
+          if (st.running || (Array.isArray(st.agents) && st.agents.length && !previewingDraft)) {
+            previewingDraft = false;
+            buildPanes(st.agents || []);
+            applyTick(st);
+          } else {
+            renderHeroMetrics(st);
+            syncWorldsSelectionUI();
+          }
+          renderSessionTabs();
+        } catch (_) {}
+      }
+    }
+
+    async function createNewSession() {
+      captureSessionForm(activeSessionId);
+      const prev = sessionDrafts[activeSessionId];
+      const res = await fetch("/api/sessions", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({}),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        alert(data.error || "Failed to create session");
+        return;
+      }
+      const newSess = data.session;
+      const newSid = newSess.session_id;
+      sessionStates[newSid] = newSess;
+      sessionLogStores[newSid] = {};
+      // Clone current session's worlds/mode/count so comparing another model on the same setup is 1 click
+      if (prev) {
+        sessionDrafts[newSid] = {
+          ...prev,
+          runName: "",
+          draftSlots: (prev.draftSlots || []).map(s => ({ worldId: s.worldId, seed: s.seed })),
+          previewingDraft: true,
+        };
+      }
+      if (data.sessions) {
+        sessionsList = data.sessions.sessions || sessionsList;
+        globalTotals = data.sessions.totals || globalTotals;
+      }
+      await selectSession(newSid, { fetchRemote: false });
+      if (backendSelect.value === "pi" && piModelSelect.options.length > 1) {
+        piModelSelect.focus();
+      } else {
+        modelInput.focus();
+        modelInput.select();
+      }
+    }
+
+    async function deleteSessionById(sid) {
+      if (sessionsList.length <= 1) return;
+      const info = sessionsList.find(s => s.session_id === sid);
+      if (info && info.running) {
+        const ok = confirm(`"${info.session_name}" is currently running (${info.active_agents} active agents). Stop it and close this session?`);
+        if (!ok) return;
+      }
+      const res = await fetch(`/api/sessions/${encodeURIComponent(sid)}`, { method: "DELETE" });
+      const data = await res.json();
+      if (!res.ok) {
+        alert(data.error || "Failed to close session");
+        return;
+      }
+      delete sessionDrafts[sid];
+      delete sessionStates[sid];
+      delete sessionLogStores[sid];
+      if (data.sessions) {
+        sessionsList = data.sessions.sessions || [];
+        globalTotals = data.sessions.totals || {};
+      }
+      if (activeSessionId === sid && sessionsList.length) {
+        const nextId = (data.sessions && data.sessions.active_session_id) || sessionsList[0].session_id;
+        activeSessionId = null;
+        await selectSession(nextId, { fetchRemote: true });
+      } else {
+        renderSessionTabs();
+      }
+    }
+
+    async function renameSessionById(sid) {
+      const info = sessionsList.find(s => s.session_id === sid);
+      const current = (info && info.session_name) || sid;
+      const next = prompt("Rename session:", current);
+      if (next === null) return;
+      const trimmed = next.trim();
+      if (!trimmed || trimmed === current) return;
+      const res = await fetch("/api/sessions/rename", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ session_id: sid, name: trimmed }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        alert(data.error || "Failed to rename session");
+        return;
+      }
+      if (data.sessions) applySessionsPayload(data.sessions);
+    }
+
+    async function stopAllSessions() {
+      const runningCount = Number(globalTotals.running_sessions || 0);
+      if (runningCount >= 2 && !confirm(`Stop all running agents across all ${runningCount} active sessions?`)) {
+        return;
+      }
+      const res = await fetch("/api/stop", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ all_sessions: true }),
+      });
+      if (res.ok) {
+        const data = await res.json();
+        if (data.sessions) applySessionsPayload(data.sessions);
+      }
+    }
+
     function openModal(id) {
       activeModalId = id;
       const agent = lastState && lastState.agents ? lastState.agents.find(a => a.id === id) : null;
@@ -1616,7 +2406,8 @@
       modalTitle.textContent = `${item ? item.index : ""} · ${item ? item.title : (world ? world.title : id)}`;
       if (agent) {
         const seedPart = agent.seed != null ? ` · seed ${agent.seed}` : "";
-        modalMeta.textContent = `${agent.status.toUpperCase()}${seedPart} · ${(agent.tok_s || 0).toFixed(1)} tok/s · ${(agent.output_tokens || 0).toLocaleString()} tokens`;
+        const errPart = agent.error ? ` · ${agent.error.slice(0, 120)}` : "";
+        modalMeta.textContent = `${agent.status.toUpperCase()}${seedPart} · ${(agent.tok_s || 0).toFixed(1)} tok/s · ${(agent.output_tokens || 0).toLocaleString()} tokens${errPart}`;
       } else if (draftMatch && draftMatch.duplicateCount > 1) {
         modalMeta.textContent = `READY · VARIANT #${draftMatch.variant} · SEED ${draftMatch.seed}`;
       } else {
@@ -1639,9 +2430,12 @@
     }
 
     function syncCountControls(val) {
-      const n = Math.max(1, Math.min(maxAgents, Number(val) || 16));
+      const n = Math.max(1, Math.min(maxAgents, Number(val) || defaultAgents));
       agentCountInput.value = String(n);
-      launchBtn.textContent = `Launch ${n} Agent${n === 1 ? "" : "s"}`;
+      parallelInput.max = String(n);
+      const nextPar = Math.max(1, Math.min(n, desiredParallel));
+      parallelInput.value = String(nextPar);
+      updateLaunchButtonLabel();
       document.querySelectorAll(".preset-btn").forEach(b => {
         b.classList.toggle("active", Number(b.dataset.n) === n);
       });
@@ -1650,12 +2444,24 @@
       if (!lastState || !lastState.running) {
         previewingDraft = true;
         buildPanes([]);
-        kpiAgents.textContent = `0 / ${n}`;
-        kpiWall.textContent = `0s · 0/${n}`;
+        renderHeroMetrics(lastState);
       }
     }
 
-    function renderPiModelsForProvider(providerId) {
+    function syncParallelControl(val) {
+      const n = Math.max(1, Math.min(maxAgents, Number(agentCountInput.value) || defaultAgents));
+      const parsed = Math.floor(Number(val) || Math.min(n, defaultParallel));
+      const clamped = Math.max(1, Math.min(n, parsed));
+      desiredParallel = clamped;
+      parallelInput.max = String(n);
+      parallelInput.value = String(clamped);
+      updateLaunchButtonLabel();
+      if (!lastState || !lastState.running) {
+        renderHeroMetrics(lastState);
+      }
+    }
+
+    function renderPiModelsForProvider(providerId, { autoSelect = true } = {}) {
       const prevModel = piModelSelect.value;
       piModelSelect.innerHTML = "";
       const providers = piModelsData.providers || [];
@@ -1678,13 +2484,15 @@
         piModelSelect.add(new Option(label, m.id));
       });
 
-      if (prevModel && models.some(m => m.id === prevModel)) {
-        piModelSelect.value = prevModel;
-      } else if (chosen && models.length) {
-        piModelSelect.value = models[0].id;
-        modelInput.value = models[0].id;
+      if (autoSelect) {
+        if (prevModel && models.some(m => m.id === prevModel)) {
+          piModelSelect.value = prevModel;
+        } else if (chosen && models.length) {
+          piModelSelect.value = models[0].id;
+          modelInput.value = models[0].id;
+        }
+        applyPiModelDefaults({ force: false });
       }
-      applyPiModelDefaults({ force: false });
     }
 
     function findSelectedPiModel() {
@@ -1798,7 +2606,7 @@
     }
 
     async function launchRun() {
-      const count = Math.max(1, Math.min(maxAgents, Number(agentCountInput.value) || 16));
+      const count = Math.max(1, Math.min(maxAgents, Number(agentCountInput.value) || defaultAgents));
       const resolvedDraft = resolveDraftPreview();
       let worldsPayload = null;
       if (!isDefaultDraftSelection() || resolvedDraft.some(d => d.duplicateCount > 1)) {
@@ -1810,8 +2618,11 @@
       } else if (worldsInput.value.trim()) {
         worldsPayload = worldsInput.value.trim();
       }
+      const totalWorlds = worldsPayload && Array.isArray(worldsPayload) ? worldsPayload.length : count;
       const payload = {
-        count: worldsPayload && Array.isArray(worldsPayload) ? worldsPayload.length : count,
+        session_id: activeSessionId,
+        count: totalWorlds,
+        parallel: getEffectiveParallel(totalWorlds),
         backend: backendSelect.value,
         mode: modeSelect.value,
         prompt_style: promptStyleSelect.value,
@@ -1827,6 +2638,7 @@
         max_passes: maxPassesInput.value ? Number(maxPassesInput.value) : null,
         auto_finalize: autoFinalizeInput.checked,
       };
+      const targetSid = activeSessionId;
       const res = await fetch("/api/start", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -1837,61 +2649,88 @@
         alert(data.error || "Failed to launch agents");
         return;
       }
-      previewingDraft = false;
-      buildPanes(data.agents || []);
-      applyTick(data);
+      sessionStates[targetSid] = data;
+      sessionLogStores[targetSid] = {};
+      if (activeSessionId === targetSid) {
+        logStore = sessionLogStores[targetSid];
+        previewingDraft = false;
+        captureSessionForm(targetSid);
+        buildPanes(data.agents || []);
+        applyTick(data);
+        renderSessionTabs();
+      }
     }
 
     async function stopRun(worldId = null) {
+      const body = { session_id: activeSessionId };
+      if (worldId) body.world_id = worldId;
       await fetch("/api/stop", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(worldId ? { world_id: worldId } : {}),
+        body: JSON.stringify(body),
       });
     }
 
-    function clearPanesUI(worldId = null) {
-      const ids = worldId ? [worldId] : Object.keys(paneNodes);
+    function clearPanesUI(worldId = null, sessionId = activeSessionId) {
+      const sid = sessionId || activeSessionId;
+      const store = getSessionLogStore(sid);
+      const ids = worldId ? [worldId] : Object.keys(sid === activeSessionId ? paneNodes : store);
       ids.forEach(id => {
-        logStore[id] = [];
-        if (paneNodes[id] && paneNodes[id].stream) {
-          paneNodes[id].stream.innerHTML = "";
-        }
-        if (activeModalId === id) {
-          modalStream.innerHTML = "";
+        store[id] = [];
+        if (sid === activeSessionId) {
+          if (paneNodes[id] && paneNodes[id].stream) {
+            paneNodes[id].stream.innerHTML = "";
+          }
+          if (activeModalId === id) {
+            modalStream.innerHTML = "";
+          }
         }
       });
     }
 
     async function finalizeRun() {
+      const targetSid = activeSessionId;
       const res = await fetch("/api/finalize", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ include_film: true }),
+        body: JSON.stringify({ session_id: targetSid, include_film: true }),
       });
       const data = await res.json();
       if (!res.ok) {
         alert(data.error || "Failed to start post-production");
         return;
       }
-      renderPostproc(data);
+      if (activeSessionId === targetSid) {
+        renderPostproc(data, targetSid);
+      }
     }
 
     async function clearAll(worldId = null) {
-      clearPanesUI(worldId);
+      const targetSid = activeSessionId;
+      clearPanesUI(worldId, targetSid);
+      const body = { session_id: targetSid };
+      if (worldId) body.world_id = worldId;
       await fetch("/api/clear", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(worldId ? { world_id: worldId } : {}),
+        body: JSON.stringify(body),
       });
     }
 
     function connectSSE() {
-      const es = new EventSource("/api/stream");
+      const es = new EventSource(`/api/stream?session_id=${encodeURIComponent(activeSessionId)}`);
+      es.addEventListener("sessions", ev => {
+        applySessionsPayload(JSON.parse(ev.data));
+      });
       es.addEventListener("state", ev => {
         const st = JSON.parse(ev.data);
+        const sid = st.session_id || activeSessionId;
+        sessionStates[sid] = st;
+        seedLogStoreFromState(st);
+        if (sid !== activeSessionId) return;
         if (st.running) previewingDraft = false;
         if (previewingDraft && !st.running) return;
+        logStore = getSessionLogStore(sid);
         buildPanes(st.agents || []);
         applyTick(st);
       });
@@ -1899,25 +2738,141 @@
         applyTick(JSON.parse(ev.data));
       });
       es.addEventListener("agent", ev => {
-        updateAgentCard(JSON.parse(ev.data));
+        const a = JSON.parse(ev.data);
+        const sid = a.session_id || activeSessionId;
+        const st = sessionStates[sid];
+        if (st && Array.isArray(st.agents)) {
+          const idx = st.agents.findIndex(x => x.id === a.id);
+          if (idx >= 0) st.agents[idx] = { ...st.agents[idx], ...a };
+        }
+        if (sid === activeSessionId) {
+          updateAgentCard(a);
+        }
       });
       es.addEventListener("chunk", ev => {
         const msg = JSON.parse(ev.data);
-        appendChunk(msg.id, msg.lines);
+        appendChunk(msg.id, msg.lines, msg.session_id || activeSessionId);
       });
       es.addEventListener("clear", ev => {
         const msg = JSON.parse(ev.data);
-        clearPanesUI(msg.id || null);
+        clearPanesUI(msg.id || null, msg.session_id || activeSessionId);
       });
     }
 
+    async function fetchJsonWithTimeout(url, timeoutMs = 3000) {
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+      try {
+        const res = await fetch(url, { signal: ctrl.signal });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        return await res.json();
+      } finally {
+        clearTimeout(timer);
+      }
+    }
+
+    function summaryFromState(st) {
+      return {
+        session_id: st.session_id || "session-1",
+        session_name: st.session_name || "Session 1",
+        run_id: st.run_id || "",
+        model: st.model || "",
+        provider: st.provider || "",
+        thinking: st.thinking || "",
+        backend: st.backend || "pi",
+        mode: st.mode || "fixed-engine",
+        prompt_style: st.prompt_style || "creative",
+        running: Boolean(st.running),
+        world_count: st.world_count || (st.agents ? st.agents.length : 0),
+        active_agents: st.active_agents || 0,
+        done_agents: st.done_agents || 0,
+        error_agents: st.error_agents || 0,
+        agg_tok_s: st.agg_tok_s || 0,
+        peak_tok_s: st.peak_tok_s || 0,
+        mean_tok_s: st.mean_tok_s || 0,
+        total_output_tokens: st.total_output_tokens || 0,
+        elapsed_s: st.elapsed_s || 0,
+        postproc_status: (st.postproc && st.postproc.status) || "idle",
+      };
+    }
+
     async function init() {
-      const cfg = await (await fetch("/api/config")).json();
+      const hashSid = decodeURIComponent((window.location.hash || "").replace(/^#/, "")).trim();
+      const cfgUrl = hashSid ? `/api/config?session_id=${encodeURIComponent(hashSid)}` : "/api/config";
+      let cfg = null;
+      let degradedPollMode = false;
+      try {
+        cfg = await fetchJsonWithTimeout(cfgUrl, 2500);
+      } catch (_) {
+        degradedPollMode = true;
+        let st = null;
+        for (const cand of [hashSid || "session-1", "session-1"]) {
+          try {
+            st = await fetchJsonWithTimeout(`/api/state?session_id=${encodeURIComponent(cand)}`, 4000);
+            break;
+          } catch (_) {}
+        }
+        if (!st) {
+          st = { session_id: "session-1", session_name: "Session 1", agents: [], postproc: { status: "idle" } };
+        }
+        let piModels = { found: false, path: null, providers: [] };
+        try {
+          piModels = await fetchJsonWithTimeout("/api/pi-models", 2000);
+        } catch (_) {}
+        const sum = summaryFromState(st);
+        cfg = {
+          max_agents: 24,
+          default_agents: 24,
+          default_parallel: 8,
+          max_sessions: 12,
+          backends: { pi: true, demo: true },
+          pi_models: piModels,
+          worlds: (st.agents || []).map(a => ({ id: a.base_id || a.id, index: a.index, title: a.title })),
+          active_session_id: sum.session_id,
+          sessions: {
+            sessions: [sum],
+            active_session_id: sum.session_id,
+            max_sessions: 12,
+            totals: {
+              total_sessions: 1,
+              running_sessions: sum.running ? 1 : 0,
+              total_active_agents: sum.active_agents,
+              total_agents: sum.world_count,
+              total_done_agents: sum.done_agents,
+              total_agg_tok_s: sum.agg_tok_s,
+              total_output_tokens: sum.total_output_tokens,
+            },
+          },
+          state: st,
+        };
+      }
       catalogWorlds = cfg.worlds || [];
       maxAgents = Number(cfg.max_agents) || 24;
+      defaultAgents = Number(cfg.default_agents) || 24;
+      defaultParallel = Math.max(1, Math.min(maxAgents, Number(cfg.default_parallel) || 8));
+      desiredParallel = defaultParallel;
+      defaultMaxPasses = Number(cfg.default_max_passes) || 3;
+      maxSessions = Number(cfg.max_sessions) || 12;
+      if (cfg.state && cfg.state.max_passes != null) {
+        maxPassesInput.value = String(cfg.state.max_passes);
+      } else if (!maxPassesInput.value) {
+        maxPassesInput.value = String(defaultMaxPasses);
+      }
       modelDefaultsRegistry = cfg.model_defaults || [];
       if (cfg.fallback_default) fallbackModelDefault = cfg.fallback_default;
       agentCountInput.max = String(maxAgents);
+
+      if (cfg.sessions && Array.isArray(cfg.sessions.sessions)) {
+        sessionsList = cfg.sessions.sessions;
+        globalTotals = cfg.sessions.totals || {};
+      }
+      activeSessionId = cfg.active_session_id || (cfg.state && cfg.state.session_id) || "session-1";
+      logStore = getSessionLogStore(activeSessionId);
+      if (cfg.state) {
+        sessionStates[activeSessionId] = cfg.state;
+        seedLogStoreFromState(cfg.state);
+        lastState = cfg.state;
+      }
 
       // Mark unavailable CLIs clearly in dropdown
       const avail = cfg.backends || {};
@@ -1927,10 +2882,17 @@
         }
       });
 
+      newSessionBtn.addEventListener("click", createNewSession);
+      stopAllSessionsBtn.addEventListener("click", stopAllSessions);
+
       document.querySelectorAll(".preset-btn").forEach(btn => {
         btn.addEventListener("click", () => syncCountControls(btn.dataset.n));
       });
       agentCountInput.addEventListener("change", () => syncCountControls(agentCountInput.value));
+      parallelInput.addEventListener("change", () => syncParallelControl(parallelInput.value));
+      parallelInput.addEventListener("input", () => {
+        if (parallelInput.value !== "") updateLaunchButtonLabel();
+      });
       worldsInput.addEventListener("change", applyWorldsInputToDraft);
       editWorldsBtn.addEventListener("click", () => {
         if (lastState && lastState.running) return;
@@ -1943,6 +2905,7 @@
         }
         previewingDraft = true;
         buildPanes([]);
+        renderHeroMetrics(lastState);
       });
       rerollSeedsBtn.addEventListener("click", () => {
         if (lastState && lastState.running) return;
@@ -1953,7 +2916,7 @@
       });
       resetWorldsBtn.addEventListener("click", () => {
         if (lastState && lastState.running) return;
-        const n = Math.max(1, Math.min(maxAgents, Number(agentCountInput.value) || 16));
+        const n = Math.max(1, Math.min(maxAgents, Number(agentCountInput.value) || defaultAgents));
         resetDraftToDefaults(n);
         syncWorldsInputFromDraft();
         previewingDraft = true;
@@ -1966,20 +2929,27 @@
       });
       modeSelect.addEventListener("change", syncModeAndPromptHints);
       promptStyleSelect.addEventListener("change", syncModeAndPromptHints);
-      backendSelect.addEventListener("change", syncBackendUI);
+      backendSelect.addEventListener("change", () => {
+        syncBackendUI();
+        renderSessionTabs();
+      });
       piProviderSelect.addEventListener("change", () => {
         piSamplingManual = false;
         renderPiModelsForProvider(piProviderSelect.value);
+        renderSessionTabs();
       });
       piModelSelect.addEventListener("change", () => {
         if (piModelSelect.value) modelInput.value = piModelSelect.value;
         piSamplingManual = false;
         applyPiModelDefaults({ force: true });
+        renderSessionTabs();
       });
+      modelInput.addEventListener("input", () => renderSessionTabs());
       modelInput.addEventListener("change", () => {
         if (backendSelect.value === "pi") {
           applyPiModelDefaults({ force: false });
         }
+        renderSessionTabs();
       });
       [piTempInput, piTopPInput, piTopKInput, piThinkingSelect].forEach(el => {
         el.addEventListener("input", () => {
@@ -2021,7 +2991,7 @@
         modalBox.classList.add("preview-mode");
         modalTabPreview.classList.add("active");
         modalTabStream.classList.remove("active");
-        modalPreview.src = `/preview/${activeModalId}/index.html`;
+        modalPreview.src = `/preview/s/${encodeURIComponent(activeSessionId)}/${activeModalId}/index.html?t=${Date.now()}`;
       });
 
       if (cfg.state && cfg.state.mode) {
@@ -2029,6 +2999,9 @@
       }
       if (cfg.state && cfg.state.prompt_style) {
         promptStyleSelect.value = cfg.state.prompt_style;
+      }
+      if (cfg.state && cfg.state.model) {
+        modelInput.value = cfg.state.model;
       }
       syncModeAndPromptHints();
       if (cfg.state && cfg.state.agents && cfg.state.agents.length) {
@@ -2039,7 +3012,11 @@
         }));
         const n = cfg.state.agents.length;
         agentCountInput.value = String(n);
-        launchBtn.textContent = `Launch ${n} Agent${n === 1 ? "" : "s"}`;
+        const par = Math.max(1, Math.min(n, Number(cfg.state.parallel_agents) || Math.min(n, defaultParallel)));
+        desiredParallel = par;
+        parallelInput.max = String(n);
+        parallelInput.value = String(par);
+        updateLaunchButtonLabel();
         document.querySelectorAll(".preset-btn").forEach(b => {
           b.classList.toggle("active", Number(b.dataset.n) === n);
         });
@@ -2048,9 +3025,69 @@
         buildPanes(cfg.state.agents);
         applyTick(cfg.state);
       } else {
-        syncCountControls(cfg.default_agents || 16);
+        syncCountControls(defaultAgents);
       }
-      connectSSE();
+      captureSessionForm(activeSessionId);
+      renderSessionTabs();
+      if (degradedPollMode) {
+        const pollNote = `<strong>Live polling ${activeSessionId}</strong> · another session's post-proc stalled (restart server after run finishes)`;
+        globalSummaryText.innerHTML = pollNote;
+        setInterval(async () => {
+          try {
+            const fresh = await fetchJsonWithTimeout(`/api/state?session_id=${encodeURIComponent(activeSessionId)}`, 3000);
+            const prevStore = getSessionLogStore(activeSessionId);
+            const changedLogs = {};
+            (fresh.agents || []).forEach(a => {
+              const nextLogs = Array.isArray(a.logs) ? a.logs : [];
+              const prevLogs = prevStore[a.id] || [];
+              if (
+                nextLogs.length !== prevLogs.length ||
+                (nextLogs.length && nextLogs[nextLogs.length - 1] !== prevLogs[prevLogs.length - 1])
+              ) {
+                changedLogs[a.id] = nextLogs;
+              }
+            });
+            sessionStates[activeSessionId] = fresh;
+            seedLogStoreFromState(fresh);
+            const sum = summaryFromState(fresh);
+            sessionsList = [sum];
+            globalTotals = {
+              total_sessions: 1,
+              running_sessions: sum.running ? 1 : 0,
+              total_active_agents: sum.active_agents,
+              total_agents: sum.world_count,
+              total_done_agents: sum.done_agents,
+              total_agg_tok_s: sum.agg_tok_s,
+              total_output_tokens: sum.total_output_tokens,
+            };
+            renderSessionTabs();
+            globalSummaryText.innerHTML = pollNote;
+            if (Array.isArray(fresh.agents) && fresh.agents.length) {
+              const keys = Object.keys(paneNodes);
+              if (keys.length !== fresh.agents.length || fresh.agents.some(a => !paneNodes[a.id])) {
+                buildPanes(fresh.agents);
+              } else {
+                Object.entries(changedLogs).forEach(([id, lines]) => {
+                  const node = paneNodes[id];
+                  if (node && node.stream) {
+                    node.stream.innerHTML = "";
+                    lines.slice(-140).forEach(ln => node.stream.appendChild(makeLogEl(ln)));
+                    node.stream.scrollTop = node.stream.scrollHeight;
+                  }
+                  if (activeModalId === id) {
+                    modalStream.innerHTML = "";
+                    lines.forEach(ln => modalStream.appendChild(makeLogEl(ln)));
+                    modalStream.scrollTop = modalStream.scrollHeight;
+                  }
+                });
+              }
+              applyTick(fresh);
+            }
+          } catch (_) {}
+        }, 3000);
+      } else {
+        connectSSE();
+      }
     }
 
     init();

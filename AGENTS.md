@@ -67,6 +67,7 @@ For every active world `<folder>` in the run:
 
 1. **Read the active prompt for `<folder>`** — by default this benchmark uses **Creative mode** (`prompt_creative` in `worlds.json`, which is also written to `<folder>/prompt.md` by default; use `prompt` only when `tools/run.json` explicitly sets `"prompt_style": "standard"`). Do not modify `prompt.md`.
 2. **Create `<folder>/index.html`** as a **single, completely self-contained HTML file** that anyone can paste into one `.html` file and open directly.
+   - Include a small, unobtrusive, yet clearly visible badge or label in the HTML showing the **model name** and **effort level** used to create the scene (from `tools/run.json`'s `model` and `sampling.effort` / `sampling.thinking`; in `fixed-engine` mode, `src/frame.html` renders this automatically via `tools/build.py`).
 3. **Maximum creative freedom** (unless `mode` is `fixed-engine`, which uses the bundled `src/engine.js`):
    - In `scratch` or `studio` mode you may use any web rendering library (e.g., Three.js, custom WebGL 2, WebGPU, Canvas) and any artistic style, palette, lighting, animation, or interactivity you choose.
    - Aim for high architectural variety, rich color harmony, atmospheric lighting, living animated details, and smooth interactive camera controls (orbit/zoom/pan).
