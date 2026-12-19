@@ -104,6 +104,10 @@
       box-shadow: 0 0 8px rgba(52, 211, 153, 0.85);
       animation: pulse 1.4s ease-in-out infinite;
     }
+    .s-dot.paused {
+      background: var(--amber);
+      box-shadow: 0 0 7px rgba(251, 191, 36, 0.7);
+    }
     .s-dot.done { background: var(--green); }
     .s-dot.error { background: var(--red); }
     .s-name {
@@ -134,6 +138,10 @@
       background: rgba(56, 189, 248, 0.14);
       color: #7dd3fc;
     }
+    .s-stat.paused {
+      background: rgba(251, 191, 36, 0.16);
+      color: #fde68a;
+    }
     .s-stat.done {
       background: rgba(52, 211, 153, 0.14);
       color: #6ee7b7;
@@ -141,6 +149,32 @@
     .s-stat.error {
       background: rgba(251, 113, 133, 0.14);
       color: #fda4af;
+    }
+    .s-pause {
+      appearance: none;
+      border: 1px solid rgba(251, 191, 36, 0.38);
+      background: rgba(251, 191, 36, 0.12);
+      color: #fde68a;
+      font-size: 9.5px;
+      line-height: 1;
+      padding: 2px 5px;
+      border-radius: 5px;
+      cursor: pointer;
+      flex-shrink: 0;
+      transition: background 0.14s, border-color 0.14s;
+    }
+    .s-pause:hover {
+      background: rgba(251, 191, 36, 0.24);
+      border-color: rgba(251, 191, 36, 0.65);
+    }
+    .s-pause.is-paused {
+      border-color: rgba(52, 211, 153, 0.45);
+      background: rgba(52, 211, 153, 0.14);
+      color: #6ee7b7;
+    }
+    .s-pause.is-paused:hover {
+      background: rgba(52, 211, 153, 0.26);
+      border-color: rgba(52, 211, 153, 0.72);
     }
     .s-close {
       appearance: none;
@@ -269,6 +303,15 @@
       box-shadow: 0 0 12px rgba(52, 211, 153, 0.9);
       animation: pulse 1.4s ease-in-out infinite;
     }
+    .live-dot.paused {
+      background: var(--amber);
+      box-shadow: 0 0 10px rgba(251, 191, 36, 0.75);
+    }
+    .live-dot.prefill-on {
+      background: #a78bfa;
+      box-shadow: 0 0 12px rgba(167, 139, 250, 0.9);
+      animation: pulse 1.2s ease-in-out infinite;
+    }
     @keyframes pulse {
       0%, 100% { opacity: 1; transform: scale(1); }
       50% { opacity: 0.55; transform: scale(0.86); }
@@ -280,9 +323,10 @@
       margin-top: 2px;
       white-space: nowrap;
     }
+    .tok-big,
     #aggTokS {
       font-family: var(--mono);
-      font-size: clamp(32px, 2.8vw, 44px);
+      font-size: clamp(30px, 2.5vw, 40px);
       font-weight: 800;
       line-height: 1;
       letter-spacing: -0.04em;
@@ -291,12 +335,52 @@
       -webkit-background-clip: text;
       -webkit-text-fill-color: transparent;
     }
+    .tok-big.prefill {
+      background: linear-gradient(180deg, #ffffff 15%, #c4b5fd 100%);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+    }
     .tok-unit {
       font-family: var(--mono);
-      font-size: 12px;
+      font-size: 11.5px;
       font-weight: 700;
       color: var(--cyan);
       letter-spacing: 0.06em;
+    }
+    .tok-unit.prefill {
+      color: #c4b5fd;
+    }
+    .tok-subrow {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      margin-top: 4px;
+      font-family: var(--mono);
+      font-size: 10.5px;
+      color: var(--muted);
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+    }
+    .tok-subrow strong {
+      color: var(--text);
+      font-weight: 700;
+    }
+    .tok-subrow strong.gold { color: var(--gold); }
+    .tok-subrow strong.violet { color: #c4b5fd; }
+    .prefill-active-pill {
+      font-family: var(--mono);
+      font-size: 9px;
+      font-weight: 700;
+      letter-spacing: 0.06em;
+      padding: 1px 6px;
+      border-radius: 999px;
+      color: #ede9fe;
+      background: rgba(139, 92, 246, 0.25);
+      border: 1px solid rgba(167, 139, 250, 0.55);
+    }
+    .prefill-active-pill.hidden { display: none; }
+    .tok-hero.prefill-hero {
+      min-width: 196px;
     }
 
     .spark-wrap {
@@ -342,6 +426,7 @@
     }
     .kpi-val.gold { color: var(--gold); }
     .kpi-val.green { color: var(--green); }
+    .kpi-val.violet { color: #c4b5fd; }
 
     /* Top-right Launch Controls */
     .controls {
@@ -455,10 +540,32 @@
       color: #fecdd3;
     }
     .btn.danger:hover { background: rgba(251, 113, 133, 0.24); }
+    .btn.warn {
+      background: rgba(251, 191, 36, 0.14);
+      border-color: rgba(251, 191, 36, 0.45);
+      color: #fde68a;
+    }
+    .btn.warn:hover { background: rgba(251, 191, 36, 0.24); }
+    .btn.resume {
+      background: rgba(52, 211, 153, 0.16);
+      border-color: rgba(52, 211, 153, 0.5);
+      color: #a7f3d0;
+    }
+    .btn.resume:hover { background: rgba(52, 211, 153, 0.26); }
+    .btn.hidden { display: none; }
+    .field.live-editable {
+      border-color: rgba(56, 189, 248, 0.36);
+      background: rgba(56, 189, 248, 0.06);
+    }
     .btn.ghost {
       padding: 6px 9px;
       font-size: 11px;
       color: var(--muted);
+    }
+    .btn.ghost.active {
+      background: rgba(56, 189, 248, 0.14);
+      border-color: rgba(56, 189, 248, 0.48);
+      color: #e0f2fe;
     }
 
     .mode-hints {
@@ -570,15 +677,14 @@
       #modeGuideBar.open { grid-template-columns: 1fr; }
     }
 
-    /* Pi provider bar (shown when Agent === pi) */
+    /* Pi provider settings subsection (inside Options panel, shown when Agent === pi) */
     #piBar {
       display: none;
       align-items: center;
       justify-content: space-between;
-      gap: 10px;
-      padding: 7px 18px;
-      background: rgba(14, 22, 36, 0.96);
-      border-bottom: 1px solid rgba(56, 189, 248, 0.22);
+      gap: 7px 10px;
+      padding-bottom: 8px;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.08);
       flex-wrap: wrap;
     }
     #piBar.open { display: flex; }
@@ -706,18 +812,23 @@
     }
     .pp-link:hover { background: rgba(245, 205, 126, 0.24); }
 
-    /* Optional advanced bar */
+    /* Collapsible Options panel (Pi settings + Run options) */
     #advancedBar {
       display: none;
-      align-items: center;
-      justify-content: flex-end;
+      flex-direction: column;
       gap: 8px;
-      padding: 7px 18px;
-      background: rgba(12, 16, 26, 0.96);
-      border-bottom: 1px solid var(--border);
-      flex-wrap: wrap;
+      padding: 8px 18px;
+      background: rgba(12, 18, 30, 0.96);
+      border-bottom: 1px solid rgba(56, 189, 248, 0.22);
     }
     #advancedBar.open { display: flex; }
+    .adv-run-row {
+      display: flex;
+      align-items: center;
+      justify-content: flex-start;
+      gap: 6px 8px;
+      flex-wrap: wrap;
+    }
 
     /* ---------------- Adaptive 1..24 Pane Mosaic ---------------- */
     main {
@@ -773,6 +884,10 @@
     }
     .pane.done {
       border-color: rgba(52, 211, 153, 0.36);
+    }
+    .pane.paused {
+      border-color: rgba(251, 191, 36, 0.48);
+      background: rgba(28, 22, 12, 0.85);
     }
     .pane.error {
       border-color: rgba(251, 113, 133, 0.45);
@@ -935,6 +1050,9 @@
       color: var(--gold);
       font-weight: 700;
     }
+    .pane-rate.prefill {
+      color: #c4b5fd;
+    }
     .pane-toks {
       color: var(--muted);
     }
@@ -953,6 +1071,16 @@
       color: #7dd3fc;
       border-color: rgba(56, 189, 248, 0.45);
       background: rgba(56, 189, 248, 0.12);
+    }
+    .badge.prefill {
+      color: #c4b5fd;
+      border-color: rgba(167, 139, 250, 0.5);
+      background: rgba(167, 139, 250, 0.14);
+    }
+    .badge.paused {
+      color: #fde68a;
+      border-color: rgba(251, 191, 36, 0.5);
+      background: rgba(251, 191, 36, 0.14);
     }
     .badge.done {
       color: #6ee7b7;
@@ -999,6 +1127,7 @@
       transition: width 0.25s ease;
     }
     .pane.done .pane-bar-fill { width: 100%; background: var(--green); }
+    .pane.prefill .pane-bar-fill { background: linear-gradient(90deg, #8b5cf6, #c4b5fd); }
 
     /* ---------------- Expanded Pane Modal ---------------- */
     #modalBackdrop {
@@ -1010,12 +1139,13 @@
       background: rgba(3, 6, 12, 0.78);
       backdrop-filter: blur(8px);
       z-index: 50;
-      padding: 28px;
+      padding: 20px;
     }
     #modalBackdrop.open { display: flex; }
+    #modalBackdrop.maximized { padding: 0; }
     .modal {
-      width: min(1120px, 100%);
-      height: min(760px, 100%);
+      width: min(1240px, 100%);
+      height: min(820px, 100%);
       background: #0c111b;
       border: 1px solid rgba(255, 255, 255, 0.16);
       border-radius: 14px;
@@ -1023,6 +1153,23 @@
       flex-direction: column;
       overflow: hidden;
       box-shadow: 0 24px 80px rgba(0, 0, 0, 0.7);
+      transition: width 0.18s ease, height 0.18s ease, border-radius 0.18s ease;
+    }
+    .modal.preview-mode {
+      width: min(1600px, 96vw);
+      height: min(960px, 92vh);
+    }
+    .modal.maximized {
+      width: 100vw;
+      height: 100vh;
+      border-radius: 0;
+      border: none;
+    }
+    a.btn {
+      text-decoration: none;
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
     }
     .modal-head {
       display: flex;
@@ -1076,8 +1223,8 @@
         gap: 6px;
       }
       header { padding: 8px 12px; }
-      #piBar { padding: 6px 12px; gap: 6px 10px; }
-      #advancedBar, #postprocBar { padding: 6px 12px; }
+      #piBar { gap: 6px 8px; padding-bottom: 6px; }
+      #advancedBar, #postprocBar { padding: 7px 12px; }
       .tok-hero { min-width: 170px; padding-right: 12px; }
       #sparkline { width: 120px; height: 38px; }
       .kpi-strip { gap: 4px 12px; }
@@ -1125,11 +1272,16 @@
       <div class="tok-hero">
         <div class="tok-eyebrow">
           <span id="liveDot" class="live-dot"></span>
-          <span>AGGREGATED THROUGHPUT</span>
+          <span>DECODE THROUGHPUT</span>
         </div>
         <div class="tok-value-row">
-          <span id="aggTokS">0.0</span>
+          <span id="aggTokS" class="tok-big">0.0</span>
           <span class="tok-unit">TOK/S</span>
+        </div>
+        <div class="tok-subrow">
+          <span>Peak <strong id="kpiPeak" class="gold">0.0</strong></span>
+          <span>·</span>
+          <span>Mean <strong id="kpiMean">0.0</strong></span>
         </div>
       </div>
 
@@ -1146,11 +1298,24 @@
         </svg>
       </div>
 
-      <div class="kpi-strip">
-        <div class="kpi">
-          <span class="kpi-label">Peak</span>
-          <span id="kpiPeak" class="kpi-val gold">0.0 tok/s</span>
+      <div id="prefillHero" class="tok-hero prefill-hero" title="Aggregate cluster prefill throughput (uncached prompt tokens / TTFT)">
+        <div class="tok-eyebrow">
+          <span id="prefillDot" class="live-dot"></span>
+          <span>PREFILL THROUGHPUT</span>
+          <span id="prefillLiveBadge" class="prefill-active-pill hidden">0 PF</span>
         </div>
+        <div class="tok-value-row">
+          <span id="aggPrefillTokS" class="tok-big prefill">0.0</span>
+          <span class="tok-unit prefill">TOK/S</span>
+        </div>
+        <div class="tok-subrow">
+          <span>Peak <strong id="kpiPrefillPeak" class="violet">0.0</strong></span>
+          <span>·</span>
+          <span>Mean <strong id="kpiPrefillMean">0.0</strong></span>
+        </div>
+      </div>
+
+      <div class="kpi-strip">
         <div class="kpi">
           <span class="kpi-label">Agents</span>
           <span id="kpiAgents" class="kpi-val">0 / 8 · 24w</span>
@@ -1159,13 +1324,17 @@
           <span class="kpi-label">Output Tokens</span>
           <span id="kpiTokens" class="kpi-val">0</span>
         </div>
-        <div class="kpi">
-          <span class="kpi-label">Mean Rate</span>
-          <span id="kpiMean" class="kpi-val">0.0 tok/s</span>
+        <div class="kpi" title="Total uncached prompt tokens prefilled across all agents">
+          <span class="kpi-label">Prefill Tokens</span>
+          <span id="kpiInputTokens" class="kpi-val violet">0</span>
         </div>
         <div class="kpi">
           <span class="kpi-label">KV Cache Hit</span>
           <span id="kpiCache" class="kpi-val">0.0%</span>
+        </div>
+        <div class="kpi" title="Mean Time-To-First-Token (prefill + queue) and active prefilling count">
+          <span class="kpi-label">Mean TTFT</span>
+          <span id="kpiTtft" class="kpi-val violet">—</span>
         </div>
         <div class="kpi">
           <span class="kpi-label">Wall / Done</span>
@@ -1189,7 +1358,7 @@
             <button class="preset-btn active" data-n="24" type="button">24</button>
           </div>
         </div>
-        <div class="field" title="Max agents coding simultaneously (1..Worlds). Extra worlds stay queued until a slot finishes.">
+        <div id="parallelField" class="field" title="Max agents coding simultaneously (1..Worlds). Editable live mid-run: raising launches queued worlds immediately; lowering drains active worlds gracefully.">
           <label for="parallelInput">Concurrent</label>
           <input id="parallelInput" type="number" min="1" max="24" value="8" />
         </div>
@@ -1219,8 +1388,9 @@
           <label for="modelInput">Model</label>
           <input id="modelInput" type="text" placeholder="e.g. DeepSeek v4.1 Flash" value="16x Parallel Cluster" />
         </div>
-        <button id="advToggleBtn" class="btn ghost" type="button">Options ▾</button>
+        <button id="advToggleBtn" class="btn ghost" type="button" aria-expanded="false" aria-controls="advancedBar" title="Show or hide Pi provider, model, thinking, sampling &amp; run options">Options ▾</button>
         <button id="launchBtn" class="btn primary" type="button">Launch 24 Worlds (8x)</button>
+        <button id="pauseBtn" class="btn warn hidden" type="button" title="Pause this session immediately (releases inference slots; Resume continues from saved Pi sessions)">⏸ Pause</button>
         <button id="stopBtn" class="btn danger" type="button">Stop All</button>
         <button id="finalizeBtn" class="btn ghost" type="button" title="Build contact-sheet.png, benchmark-stats.json, showcase MP4s &amp; highlight-reel.mp4">Finalize</button>
         <button id="clearBtn" class="btn ghost" type="button">Clear All</button>
@@ -1266,72 +1436,74 @@
     </div>
   </div>
 
-  <div id="piBar">
-    <div id="piSourceMeta" class="pi-meta"><strong>Pi models.json</strong> — checking ~/.pi/agent/models.json…</div>
-    <div class="pi-fields">
-      <div class="field">
-        <label for="piProviderSelect">Provider</label>
-        <select id="piProviderSelect">
-          <option value="">auto (default)</option>
-        </select>
+  <div id="advancedBar" role="region" aria-label="Options">
+    <div id="piBar">
+      <div id="piSourceMeta" class="pi-meta"><strong>Pi models.json</strong> — checking ~/.pi/agent/models.json…</div>
+      <div class="pi-fields">
+        <div class="field">
+          <label for="piProviderSelect">Provider</label>
+          <select id="piProviderSelect">
+            <option value="">auto (default)</option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="piModelSelect">Pi Model</label>
+          <select id="piModelSelect">
+            <option value="">custom / use Model box</option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="piThinkingSelect">Thinking</label>
+          <select id="piThinkingSelect">
+            <option value="">default</option>
+            <option value="off">off</option>
+            <option value="minimal">minimal</option>
+            <option value="low">low</option>
+            <option value="medium">medium</option>
+            <option value="high">high</option>
+            <option value="xhigh">xhigh</option>
+            <option value="max">max</option>
+          </select>
+        </div>
+        <div class="field" title="Sampling temperature (auto-selected from model defaults; avoid 0)">
+          <label for="piTempInput">Temp</label>
+          <input id="piTempInput" type="number" min="0" max="2" step="0.05" placeholder="auto" />
+        </div>
+        <div class="field" title="Nucleus sampling top_p (auto-selected from model defaults)">
+          <label for="piTopPInput">Top-P</label>
+          <input id="piTopPInput" type="number" min="0" max="1" step="0.01" placeholder="auto" />
+        </div>
+        <div class="field" title="Top-K sampling (optional; auto-selected when model recommends it)">
+          <label for="piTopKInput">Top-K</label>
+          <input id="piTopKInput" type="number" min="0" max="1000" step="1" placeholder="—" />
+        </div>
+        <button id="piResetDefaultsBtn" class="btn ghost" type="button" title="Restore recommended defaults for the selected model">↺ Defaults</button>
+        <button id="piReloadBtn" class="btn ghost" type="button">↻ Reload models.json</button>
       </div>
-      <div class="field">
-        <label for="piModelSelect">Pi Model</label>
-        <select id="piModelSelect">
-          <option value="">custom / use Model box</option>
-        </select>
-      </div>
-      <div class="field">
-        <label for="piThinkingSelect">Thinking</label>
-        <select id="piThinkingSelect">
-          <option value="">default</option>
-          <option value="off">off</option>
-          <option value="minimal">minimal</option>
-          <option value="low">low</option>
-          <option value="medium">medium</option>
-          <option value="high">high</option>
-          <option value="xhigh">xhigh</option>
-          <option value="max">max</option>
-        </select>
-      </div>
-      <div class="field" title="Sampling temperature (auto-selected from model defaults; avoid 0)">
-        <label for="piTempInput">Temp</label>
-        <input id="piTempInput" type="number" min="0" max="2" step="0.05" placeholder="auto" />
-      </div>
-      <div class="field" title="Nucleus sampling top_p (auto-selected from model defaults)">
-        <label for="piTopPInput">Top-P</label>
-        <input id="piTopPInput" type="number" min="0" max="1" step="0.01" placeholder="auto" />
-      </div>
-      <div class="field" title="Top-K sampling (optional; auto-selected when model recommends it)">
-        <label for="piTopKInput">Top-K</label>
-        <input id="piTopKInput" type="number" min="0" max="1000" step="1" placeholder="—" />
-      </div>
-      <button id="piResetDefaultsBtn" class="btn ghost" type="button" title="Restore recommended defaults for the selected model">↺ Defaults</button>
-      <button id="piReloadBtn" class="btn ghost" type="button">↻ Reload models.json</button>
+      <div id="piDefaultsNote"></div>
     </div>
-    <div id="piDefaultsNote"></div>
-  </div>
 
-  <div id="advancedBar">
-    <div class="field">
-      <label for="worldsInput">Worlds</label>
-      <input id="worldsInput" type="text" placeholder="e.g. 7 or 1,1,7 (duplicates ok)" />
-    </div>
-    <div class="field">
-      <label for="hardwareInput">Hardware</label>
-      <input id="hardwareInput" type="text" placeholder="e.g. 4x DGX Spark" />
-    </div>
-    <div class="field">
-      <label for="runNameInput">Run ID</label>
-      <input id="runNameInput" type="text" placeholder="auto-generated" />
-    </div>
-    <div class="field">
-      <label for="maxPassesInput">Max Passes</label>
-      <input id="maxPassesInput" type="number" min="1" max="20" value="3" placeholder="3" />
-    </div>
-    <div class="field">
-      <input id="autoFinalizeInput" type="checkbox" checked />
-      <label for="autoFinalizeInput">Auto Sheet + MP4s</label>
+    <div class="adv-run-row">
+      <div class="field">
+        <label for="worldsInput">Worlds</label>
+        <input id="worldsInput" type="text" placeholder="e.g. 7 or 1,1,7 (duplicates ok)" />
+      </div>
+      <div class="field">
+        <label for="hardwareInput">Hardware</label>
+        <input id="hardwareInput" type="text" placeholder="e.g. 4x DGX Spark" />
+      </div>
+      <div class="field">
+        <label for="runNameInput">Run ID</label>
+        <input id="runNameInput" type="text" placeholder="auto-generated" />
+      </div>
+      <div class="field">
+        <label for="maxPassesInput">Max Passes</label>
+        <input id="maxPassesInput" type="number" min="1" max="20" value="3" placeholder="3" />
+      </div>
+      <div class="field">
+        <input id="autoFinalizeInput" type="checkbox" checked />
+        <label for="autoFinalizeInput">Auto Sheet + MP4s</label>
+      </div>
     </div>
   </div>
 
@@ -1354,16 +1526,19 @@
           <strong id="modalTitle">World</strong>
           <span id="modalMeta" style="margin-left:10px; font-family:var(--mono); font-size:11.5px; color:var(--muted);"></span>
         </div>
-        <div style="display:flex; gap:8px; align-items:center;">
+        <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
           <button id="modalTabStream" class="btn active" type="button">Live Stream</button>
           <button id="modalTabPreview" class="btn" type="button">3D Preview</button>
+          <button id="modalFullscreenBtn" class="btn" type="button" title="Toggle fullscreen 3D preview">⛶ Fullscreen</button>
+          <a id="modalNewTabBtn" class="btn" href="#" target="_blank" rel="noopener" title="Open 3D scene in a separate browser tab">↗ New Tab</a>
+          <button id="modalPauseBtn" class="btn warn hidden" type="button" title="Pause or resume just this agent">⏸ Pause Agent</button>
           <button id="modalStopBtn" class="btn danger" type="button">Stop Agent</button>
           <button id="modalCloseBtn" class="btn" type="button">Close</button>
         </div>
       </div>
       <div class="modal-body">
         <div id="modalStream"></div>
-        <iframe id="modalPreview" title="Live 3D Preview"></iframe>
+        <iframe id="modalPreview" title="Live 3D Preview" allow="fullscreen" allowfullscreen></iframe>
       </div>
     </div>
   </div>
@@ -1375,13 +1550,22 @@
     const kpiPeak = document.getElementById("kpiPeak");
     const kpiAgents = document.getElementById("kpiAgents");
     const kpiTokens = document.getElementById("kpiTokens");
+    const kpiInputTokens = document.getElementById("kpiInputTokens");
     const kpiMean = document.getElementById("kpiMean");
     const kpiCache = document.getElementById("kpiCache");
+    const kpiTtft = document.getElementById("kpiTtft");
     const kpiWall = document.getElementById("kpiWall");
+    const prefillHero = document.getElementById("prefillHero");
+    const prefillDot = document.getElementById("prefillDot");
+    const prefillLiveBadge = document.getElementById("prefillLiveBadge");
+    const aggPrefillTokSEl = document.getElementById("aggPrefillTokS");
+    const kpiPrefillPeak = document.getElementById("kpiPrefillPeak");
+    const kpiPrefillMean = document.getElementById("kpiPrefillMean");
     const sparkLine = document.getElementById("sparkLine");
     const sparkArea = document.getElementById("sparkArea");
 
     const agentCountInput = document.getElementById("agentCount");
+    const parallelField = document.getElementById("parallelField");
     const parallelInput = document.getElementById("parallelInput");
     const backendSelect = document.getElementById("backendSelect");
     const modeSelect = document.getElementById("modeSelect");
@@ -1416,6 +1600,7 @@
     const piDefaultsNote = document.getElementById("piDefaultsNote");
     const piReloadBtn = document.getElementById("piReloadBtn");
     const launchBtn = document.getElementById("launchBtn");
+    const pauseBtn = document.getElementById("pauseBtn");
     const stopBtn = document.getElementById("stopBtn");
     const finalizeBtn = document.getElementById("finalizeBtn");
     const clearBtn = document.getElementById("clearBtn");
@@ -1438,6 +1623,9 @@
     const modalPreview = document.getElementById("modalPreview");
     const modalTabStream = document.getElementById("modalTabStream");
     const modalTabPreview = document.getElementById("modalTabPreview");
+    const modalFullscreenBtn = document.getElementById("modalFullscreenBtn");
+    const modalNewTabBtn = document.getElementById("modalNewTabBtn");
+    const modalPauseBtn = document.getElementById("modalPauseBtn");
     const modalStopBtn = document.getElementById("modalStopBtn");
     const modalCloseBtn = document.getElementById("modalCloseBtn");
 
@@ -1531,8 +1719,8 @@
 
     function classifyLine(line) {
       if (line.startsWith("$ ")) return "cmd";
-      if (line.startsWith("[tool]")) return "tool";
-      if (line.startsWith("[verify]") || line.startsWith("[preview]") || line.startsWith("[done]")) return "ok";
+      if (line.startsWith("[tool]") || line.startsWith("[paused]")) return "tool";
+      if (line.startsWith("[verify]") || line.startsWith("[preview]") || line.startsWith("[done]") || line.startsWith("[resume]")) return "ok";
       if (line.startsWith("[error]")) return "err";
       if (line.trim().startsWith("//")) return "comment";
       return "";
@@ -1681,15 +1869,18 @@
       resetWorldsBtn.classList.toggle("hidden", running || showingPastRun || !isCustom);
 
       if (running) {
-        if (lastState.mode === "studio" && lastState.phase === "engine") {
+        if (lastState.paused) {
+          worldsHintBadge.textContent = "paused";
+          worldsHintText.textContent = "Session paused — inference slots released. Click ▶ Resume to continue from saved sessions, or adjust Concurrent.";
+        } else if (lastState.mode === "studio" && lastState.phase === "engine") {
           worldsHintBadge.textContent = "phase 0 · shared engine";
           worldsHintText.textContent = "Lead Engine Architect is building src/engine.js, src/controls.js, src/frame.html & docs/SCENE_GUIDE.md before launching world workers.";
         } else {
           const activeDups = (lastState.agents || []).filter(a => a.role !== "engine" && a.variant != null).length;
           worldsHintBadge.textContent = activeDups ? `${activeDups} seeded variants` : "worlds locked";
           worldsHintText.textContent = activeDups
-            ? "Running duplicated worlds with distinct per-agent seeds."
-            : "Run in progress.";
+            ? "Running duplicated worlds with distinct per-agent seeds. You can adjust Concurrent or Pause live."
+            : "Run in progress. You can adjust Concurrent or Pause live to ease inference load.";
         }
       } else if (showingPastRun) {
         worldsHintBadge.textContent = "run complete";
@@ -1873,22 +2064,83 @@
           stream: streamEl,
           fill: pane.querySelector(".pane-bar-fill"),
         };
+        if (!isDraft) updateAgentCard(a);
       });
       syncWorldsSelectionUI();
+    }
+
+    function fmtSec(sec) {
+      const s = Number(sec || 0);
+      if (s <= 0) return "0.0s";
+      if (s < 10) return `${s.toFixed(1)}s`;
+      const total = Math.round(s);
+      if (total < 60) return `${total}s`;
+      const m = Math.floor(total / 60);
+      const r = total % 60;
+      return `${m}m ${r}s`;
+    }
+
+    function fmtCompactTokS(rate) {
+      const r = Number(rate || 0);
+      if (r <= 0) return "0.0";
+      if (r >= 10000) return `${(r / 1000).toFixed(1)}k`;
+      if (r >= 1000) return `${(r / 1000).toFixed(2)}k`;
+      return r.toFixed(1);
+    }
+
+    function fmtPrefillRate(rate) {
+      const r = Number(rate || 0);
+      if (r <= 0) return "—";
+      if (r >= 1000) return `${(r / 1000).toFixed(1)}k t/s`;
+      return `${Math.round(r)} t/s`;
+    }
+
+    function formatAgentModalMeta(a) {
+      const seedPart = a.seed != null ? ` · seed ${a.seed}` : "";
+      const errPart = a.error ? ` · ${a.error.slice(0, 120)}` : "";
+      let prefillPart = "";
+      if (a.prefilling) {
+        prefillPart = ` · prefilling ${fmtSec(a.live_prefill_s)}`;
+      } else if (a.prefill_tok_s > 0 || a.mean_ttft_s > 0) {
+        const pfRate = a.prefill_tok_s > 0 ? `prefill ${fmtPrefillRate(a.prefill_tok_s)}` : "";
+        const ttftTxt = a.mean_ttft_s > 0 ? `TTFT ${fmtSec(a.mean_ttft_s)}` : "";
+        const joined = [pfRate, ttftTxt].filter(Boolean).join(" / ");
+        if (joined) prefillPart = ` · ${joined}`;
+      }
+      const wallPart = a.elapsed_s != null ? ` · ${fmtWall(a.elapsed_s)}` : "";
+      return `${(a.prefilling ? "PREFILL" : (a.status || "queued").toUpperCase())}${seedPart} · ${(a.tok_s || 0).toFixed(1)} tok/s${prefillPart} · ${(a.output_tokens || 0).toLocaleString()} tokens${wallPart}${errPart}`;
     }
 
     function updateAgentCard(a) {
       const node = paneNodes[a.id];
       if (!node) return;
       const isEngine = a.role === "engine" || node.pane.dataset.role === "engine";
-      node.pane.className = `pane ${a.status || "queued"}${isEngine ? " engine-pane" : ""}`;
-      if (node.rate) node.rate.textContent = `${(a.tok_s || 0).toFixed(1)} t/s`;
+      const isPrefill = Boolean(a.prefilling && a.status === "coding");
+      node.pane.className = `pane ${a.status || "queued"}${isPrefill ? " prefill" : ""}${isEngine ? " engine-pane" : ""}`;
+      if (node.rate) {
+        node.rate.className = `pane-rate${isPrefill ? " prefill" : ""}`;
+        node.rate.textContent = isPrefill
+          ? `pf ${fmtSec(a.live_prefill_s)}`
+          : `${(a.tok_s || 0).toFixed(1)} t/s`;
+        if (a.prefill_tok_s > 0 || a.mean_ttft_s > 0 || isPrefill) {
+          const bits = [];
+          if (isPrefill) bits.push(`Prefilling now: ${fmtSec(a.live_prefill_s)}`);
+          if (a.prefill_tok_s > 0) bits.push(`Prefill: ${a.prefill_tok_s} tok/s`);
+          if (a.mean_ttft_s > 0) bits.push(`Mean TTFT: ${fmtSec(a.mean_ttft_s)}`);
+          if (a.input_tokens > 0) bits.push(`Uncached in: ${a.input_tokens.toLocaleString()} tok`);
+          node.rate.title = bits.join(" · ");
+        } else {
+          node.rate.title = "";
+        }
+      }
       if (node.toks) node.toks.textContent = fmtTok(a.output_tokens || 0);
-      node.badge.className = `badge ${a.status || "queued"}`;
-      node.badge.textContent = a.status || "queued";
+      node.badge.className = `badge ${isPrefill ? "prefill" : (a.status || "queued")}`;
+      node.badge.textContent = isPrefill ? "prefill" : (a.status || "queued");
       node.badge.title = a.error || "";
       if (a.status === "coding") {
-        const pct = Math.min(100, Math.max(8, (a.tok_s || 0) * 2.4));
+        const pct = isPrefill
+          ? Math.min(100, Math.max(14, 14 + (a.live_prefill_s || 0) * 2.5))
+          : Math.min(100, Math.max(8, (a.tok_s || 0) * 2.4));
         node.fill.style.width = `${pct.toFixed(0)}%`;
       } else if (a.status === "done") {
         node.fill.style.width = "100%";
@@ -1896,9 +2148,8 @@
         node.fill.style.width = "0%";
       }
       if (activeModalId === a.id) {
-        const seedPart = a.seed != null ? ` · seed ${a.seed}` : "";
-        const errPart = a.error ? ` · ${a.error.slice(0, 120)}` : "";
-        modalMeta.textContent = `${a.status.toUpperCase()}${seedPart} · ${(a.tok_s || 0).toFixed(1)} tok/s · ${(a.output_tokens || 0).toLocaleString()} tokens · ${fmtWall(a.elapsed_s)}${errPart}`;
+        modalMeta.textContent = formatAgentModalMeta(a);
+        syncModalAgentControls(a);
       }
     }
 
@@ -1954,11 +2205,35 @@
         ? getEffectiveParallel(totalN)
         : Math.min(totalN, Number(st.parallel_agents) || totalN);
       const activeN = isDraftView ? 0 : (st.active_agents || 0);
+      const pausedN = isDraftView ? 0 : (st.paused_agents || 0);
       const queuedN = isDraftView ? 0 : (st.queued_agents || 0);
+      const isPaused = Boolean(!isDraftView && st.running && st.paused);
       aggTokSEl.textContent = isDraftView ? "0.0" : Number(st.agg_tok_s || 0).toFixed(1);
-      liveDot.classList.toggle("on", Boolean(!isDraftView && st.running && st.active_agents > 0));
-      kpiPeak.textContent = `${isDraftView ? "0.0" : Number(st.peak_tok_s || 0).toFixed(1)} tok/s`;
-      if (parN < totalN) {
+      liveDot.classList.toggle("on", Boolean(!isDraftView && st.running && !st.paused && st.active_agents > 0));
+      liveDot.classList.toggle("paused", isPaused);
+      pauseBtn.classList.toggle("hidden", !st.running);
+      pauseBtn.classList.toggle("warn", !isPaused);
+      pauseBtn.classList.toggle("resume", isPaused);
+      pauseBtn.textContent = isPaused ? "▶ Resume" : "⏸ Pause";
+      pauseBtn.title = isPaused
+        ? "Resume this paused session from saved Pi sessions"
+        : "Pause this session immediately (releases inference slots; Resume continues from saved Pi sessions)";
+      parallelField.classList.toggle("live-editable", Boolean(st.running));
+      if (st.running && st.parallel_agents && document.activeElement !== parallelInput) {
+        const livePar = Math.max(1, Math.min(totalN, Number(st.parallel_agents) || parN));
+        parallelInput.max = String(totalN);
+        parallelInput.value = String(livePar);
+        desiredParallel = livePar;
+        updateLaunchButtonLabel();
+      }
+      kpiPeak.textContent = isDraftView ? "0.0" : Number(st.peak_tok_s || 0).toFixed(1);
+      kpiMean.textContent = isDraftView ? "0.0" : Number(st.mean_tok_s || 0).toFixed(1);
+      if (isPaused) {
+        kpiAgents.textContent = `PAUSED · ${pausedN}p/${queuedN}q`;
+      } else if (pausedN > 0) {
+        const qBit = queuedN > 0 ? `/${queuedN}q` : "";
+        kpiAgents.textContent = `${activeN} / ${parN} · ${pausedN}p${qBit}`;
+      } else if (parN < totalN) {
         kpiAgents.textContent = isDraftView
           ? `0 / ${parN} · ${totalN}w`
           : (queuedN > 0 ? `${activeN} / ${parN} · ${queuedN}q` : `${activeN} / ${parN}`);
@@ -1966,7 +2241,41 @@
         kpiAgents.textContent = `${activeN} / ${totalN}`;
       }
       kpiTokens.textContent = isDraftView ? "0" : Number(st.total_output_tokens || 0).toLocaleString();
-      kpiMean.textContent = `${isDraftView ? "0.0" : Number(st.mean_tok_s || 0).toFixed(1)} tok/s`;
+      kpiInputTokens.textContent = isDraftView ? "0" : Number(st.total_input_tokens || 0).toLocaleString();
+
+      const aggPf = isDraftView ? 0 : Number(st.agg_prefill_tok_s || 0);
+      const peakPf = isDraftView ? 0 : Number(st.peak_prefill_tok_s || 0);
+      const meanPf = isDraftView ? 0 : Number(st.mean_prefill_tok_s || 0);
+      const perAgPf = isDraftView ? 0 : Number(st.prefill_tok_s || 0);
+      const pfCount = isDraftView ? 0 : Number(st.prefilling_agents || 0);
+      const meanTtft = isDraftView ? 0 : Number(st.mean_ttft_s || 0);
+      const maxLivePf = isDraftView ? 0 : Number(st.max_live_prefill_s || 0);
+      prefillDot.classList.toggle("prefill-on", Boolean(!isDraftView && st.running && !st.paused && pfCount > 0));
+      prefillDot.classList.toggle("paused", isPaused);
+      prefillLiveBadge.classList.toggle("hidden", isDraftView || pfCount <= 0);
+      if (pfCount > 0) {
+        prefillLiveBadge.textContent = `${pfCount} PF · ${fmtSec(maxLivePf)}`;
+      }
+      aggPrefillTokSEl.textContent = fmtCompactTokS(aggPf);
+      kpiPrefillPeak.textContent = fmtCompactTokS(peakPf);
+      kpiPrefillMean.textContent = fmtCompactTokS(meanPf);
+      const pfTok = st.total_prefill_tokens != null ? Number(st.total_prefill_tokens || 0) : Number(st.total_input_tokens || 0);
+      prefillHero.title = isDraftView
+        ? "Aggregate cluster prefill throughput (uncached prompt tokens / TTFT)"
+        : `Live: ${aggPf.toFixed(1)} tok/s · Peak: ${peakPf.toFixed(1)} tok/s · Cluster Mean: ${meanPf.toFixed(1)} tok/s · Per-agent Mean: ${perAgPf.toFixed(1)} tok/s · Prefilled in: ${pfTok.toLocaleString()} tok over ${Number(st.prefill_wall_s || 0).toFixed(1)}s wall`;
+
+      if (pfCount > 0 && meanTtft > 0) {
+        kpiTtft.textContent = `${fmtSec(meanTtft)} · ${pfCount}pf`;
+      } else if (pfCount > 0) {
+        kpiTtft.textContent = `${fmtSec(maxLivePf)} · ${pfCount}pf`;
+      } else if (meanTtft > 0) {
+        kpiTtft.textContent = fmtSec(meanTtft);
+      } else {
+        kpiTtft.textContent = "—";
+      }
+      kpiTtft.title = isDraftView
+        ? "Mean Time-To-First-Token (prefill + queue)"
+        : `Mean TTFT: ${fmtSec(meanTtft)} · Prefilling now: ${pfCount}${pfCount > 0 ? ` (longest ${fmtSec(maxLivePf)})` : ""}`;
       kpiCache.textContent = `${isDraftView ? "0.0" : ((st.cache_hit_ratio || 0) * 100).toFixed(1)}%`;
       kpiWall.textContent = `${isDraftView ? "0s" : fmtWall(st.elapsed_s)} · ${isDraftView ? 0 : (st.done_agents || 0)}/${totalN}`;
       updateSparkline(isDraftView ? [] : st.history);
@@ -2199,7 +2508,11 @@
         let dotCls = "s-dot";
         let statCls = "s-stat";
         let statText = "ready";
-        if (s.running) {
+        if (s.running && s.paused) {
+          dotCls += " paused";
+          statCls += " paused";
+          statText = `paused · ${s.done_agents || 0}/${s.world_count || 0}`;
+        } else if (s.running) {
           dotCls += " running";
           statCls += " running";
           statText = s.mode === "studio" && s.phase === "engine"
@@ -2224,6 +2537,9 @@
         const modelHtml = shownModel
           ? `<span class="s-model">${shownModel.replace(/[<>&"]/g, c => ({ "<": "&lt;", ">": "&gt;", "&": "&amp;", "\"": "&quot;" }[c]))}</span>`
           : "";
+        const pauseHtml = s.running
+          ? `<button class="s-pause${s.paused ? " is-paused" : ""}" type="button" title="${s.paused ? "Resume " : "Pause "}${s.session_name}" aria-label="${s.paused ? "Resume " : "Pause "}${s.session_name}">${s.paused ? "▶" : "⏸"}</button>`
+          : "";
         const closeHtml = canClose
           ? `<button class="s-close" type="button" title="Close ${s.session_name}" aria-label="Close ${s.session_name}">×</button>`
           : "";
@@ -2233,6 +2549,7 @@
           <span class="s-name"></span>
           ${modelHtml}
           <span class="${statCls}">${statText}</span>
+          ${pauseHtml}
           ${closeHtml}
         `;
         const nameEl = tab.querySelector(".s-name");
@@ -2242,6 +2559,14 @@
           renameSessionById(s.session_id);
         });
         tab.addEventListener("click", () => selectSession(s.session_id));
+
+        const tabPauseBtn = tab.querySelector(".s-pause");
+        if (tabPauseBtn) {
+          tabPauseBtn.addEventListener("click", ev => {
+            ev.stopPropagation();
+            togglePauseSession(s.session_id, Boolean(s.paused));
+          });
+        }
 
         const closeBtn = tab.querySelector(".s-close");
         if (closeBtn) {
@@ -2257,12 +2582,14 @@
       stopBtn.textContent = sessionsList.length > 1 ? "Stop Session" : "Stop All";
 
       const runningCount = Number(globalTotals.running_sessions || 0);
+      const pausedCount = Number(globalTotals.paused_sessions || 0);
       const totalTokS = Number(globalTotals.total_agg_tok_s || 0);
       const totalActive = Number(globalTotals.total_active_agents || 0);
       const totalOut = Number(globalTotals.total_output_tokens || 0);
       if (sessionsList.length > 1 || runningCount > 1) {
         if (runningCount > 0) {
-          globalSummaryText.innerHTML = `<strong>${runningCount}/${sessionsList.length}</strong> running · ${totalActive} active · <strong>${totalTokS.toFixed(1)} tok/s</strong> total · ${fmtTok(totalOut)} tok`;
+          const pausedNote = pausedCount > 0 ? ` (${pausedCount} paused)` : "";
+          globalSummaryText.innerHTML = `<strong>${runningCount}/${sessionsList.length}</strong> running${pausedNote} · ${totalActive} active · <strong>${totalTokS.toFixed(1)} tok/s</strong> total · ${fmtTok(totalOut)} tok`;
         } else {
           globalSummaryText.textContent = `${sessionsList.length} sessions · idle`;
         }
@@ -2368,7 +2695,7 @@
         globalTotals = data.sessions.totals || globalTotals;
       }
       await selectSession(newSid, { fetchRemote: false });
-      if (backendSelect.value === "pi" && piModelSelect.options.length > 1) {
+      if (advancedBar.classList.contains("open") && backendSelect.value === "pi" && piModelSelect.options.length > 1) {
         piModelSelect.focus();
       } else {
         modelInput.focus();
@@ -2441,6 +2768,55 @@
       }
     }
 
+    function syncModalAgentControls(agent) {
+      if (!agent || !lastState || !lastState.running) {
+        modalPauseBtn.classList.add("hidden");
+        return;
+      }
+      const st = agent.status || "";
+      if (st === "coding" || st === "queued") {
+        modalPauseBtn.classList.remove("hidden", "resume");
+        modalPauseBtn.classList.add("warn");
+        modalPauseBtn.textContent = "⏸ Pause Agent";
+        modalPauseBtn.title = "Pause just this agent immediately (releases its inference slot; Resume continues from saved Pi session)";
+      } else if (st === "paused") {
+        modalPauseBtn.classList.remove("hidden", "warn");
+        modalPauseBtn.classList.add("resume");
+        modalPauseBtn.textContent = "▶ Resume Agent";
+        modalPauseBtn.title = lastState.paused
+          ? "Unpark this agent to resume first when session resumes"
+          : "Resume this agent from its saved Pi session";
+      } else {
+        modalPauseBtn.classList.add("hidden");
+      }
+    }
+
+    async function togglePauseAgent(worldId) {
+      if (!worldId || !lastState || !lastState.agents) return;
+      const agent = lastState.agents.find(a => a.id === worldId);
+      if (!agent) return;
+      const isPaused = agent.status === "paused";
+      const endpoint = isPaused ? "/api/resume" : "/api/pause";
+      try {
+        const res = await fetch(endpoint, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ session_id: activeSessionId, world_id: worldId }),
+        });
+        if (res.ok) {
+          const st = await res.json();
+          sessionStates[activeSessionId] = st;
+          applyTick(st);
+          const updated = (st.agents || []).find(a => a.id === worldId);
+          if (updated && activeModalId === worldId) {
+            modalMeta.textContent = formatAgentModalMeta(updated);
+            syncModalAgentControls(updated);
+          }
+          renderSessionTabs();
+        }
+      } catch (_) {}
+    }
+
     function openModal(id) {
       activeModalId = id;
       const agent = lastState && lastState.agents ? lastState.agents.find(a => a.id === id) : null;
@@ -2449,28 +2825,87 @@
       const item = agent || draftMatch;
       modalTitle.textContent = `${item ? item.index : ""} · ${item ? item.title : (world ? world.title : id)}`;
       if (agent) {
-        const seedPart = agent.seed != null ? ` · seed ${agent.seed}` : "";
-        const errPart = agent.error ? ` · ${agent.error.slice(0, 120)}` : "";
-        modalMeta.textContent = `${agent.status.toUpperCase()}${seedPart} · ${(agent.tok_s || 0).toFixed(1)} tok/s · ${(agent.output_tokens || 0).toLocaleString()} tokens${errPart}`;
+        modalMeta.textContent = formatAgentModalMeta(agent);
       } else if (draftMatch && draftMatch.duplicateCount > 1) {
         modalMeta.textContent = `READY · VARIANT #${draftMatch.variant} · SEED ${draftMatch.seed}`;
       } else {
         modalMeta.textContent = "READY";
       }
+      syncModalAgentControls(agent);
       modalStream.innerHTML = "";
       (logStore[id] || []).forEach(ln => modalStream.appendChild(makeLogEl(ln)));
       modalStream.scrollTop = modalStream.scrollHeight;
-      modalBox.classList.remove("preview-mode");
+      modalBox.classList.remove("preview-mode", "maximized");
+      modalBackdrop.classList.remove("maximized");
       modalTabStream.classList.add("active");
       modalTabPreview.classList.remove("active");
       const isEngineModal = Boolean(agent && agent.role === "engine") || id === "__studio_engine__";
       modalTabPreview.style.display = isEngineModal ? "none" : "";
+      modalFullscreenBtn.style.display = isEngineModal ? "none" : "";
+      modalNewTabBtn.style.display = isEngineModal ? "none" : "";
+      modalFullscreenBtn.textContent = "⛶ Fullscreen";
+      modalNewTabBtn.href = isEngineModal
+        ? "#"
+        : `/preview/s/${encodeURIComponent(activeSessionId)}/${encodeURIComponent(id)}/index.html`;
       modalPreview.src = "about:blank";
       modalBackdrop.classList.add("open");
     }
 
+    function openPreviewTabInModal() {
+      if (!activeModalId) return;
+      const previewUrl = `/preview/s/${encodeURIComponent(activeSessionId)}/${encodeURIComponent(activeModalId)}/index.html`;
+      modalBox.classList.add("preview-mode");
+      modalTabPreview.classList.add("active");
+      modalTabStream.classList.remove("active");
+      modalNewTabBtn.href = previewUrl;
+      modalPreview.src = `${previewUrl}?t=${Date.now()}`;
+    }
+
+    function syncFullscreenButton() {
+      const isFs = Boolean(document.fullscreenElement) || modalBox.classList.contains("maximized");
+      modalFullscreenBtn.textContent = isFs ? "⤢ Exit Fullscreen" : "⛶ Fullscreen";
+    }
+
+    async function toggleModalFullscreen() {
+      if (!activeModalId) return;
+      if (!modalBox.classList.contains("preview-mode")) {
+        openPreviewTabInModal();
+      }
+      if (document.fullscreenElement) {
+        try {
+          await document.exitFullscreen();
+        } catch (_) {}
+        modalBox.classList.remove("maximized");
+        modalBackdrop.classList.remove("maximized");
+        syncFullscreenButton();
+        return;
+      }
+      if (modalBox.classList.contains("maximized")) {
+        modalBox.classList.remove("maximized");
+        modalBackdrop.classList.remove("maximized");
+        syncFullscreenButton();
+        return;
+      }
+      if (modalPreview.requestFullscreen) {
+        try {
+          await modalPreview.requestFullscreen();
+          syncFullscreenButton();
+          return;
+        } catch (_) {}
+      }
+      modalBox.classList.add("maximized");
+      modalBackdrop.classList.add("maximized");
+      syncFullscreenButton();
+    }
+
     function closeModal() {
+      if (document.fullscreenElement) {
+        document.exitFullscreen().catch(() => {});
+      }
       activeModalId = null;
+      modalBox.classList.remove("maximized");
+      modalBackdrop.classList.remove("maximized");
+      modalFullscreenBtn.textContent = "⛶ Fullscreen";
       modalPreview.src = "about:blank";
       modalBackdrop.classList.remove("open");
     }
@@ -2494,17 +2929,56 @@
       }
     }
 
-    function syncParallelControl(val) {
-      const n = Math.max(1, Math.min(maxAgents, Number(agentCountInput.value) || defaultAgents));
-      const parsed = Math.floor(Number(val) || Math.min(n, defaultParallel));
-      const clamped = Math.max(1, Math.min(n, parsed));
+    async function syncParallelControl(val) {
+      const worldTotal = (lastState && lastState.running && lastState.world_count)
+        ? Number(lastState.world_count)
+        : Math.max(1, Math.min(maxAgents, Number(agentCountInput.value) || defaultAgents));
+      const parsed = Math.floor(Number(val) || Math.min(worldTotal, defaultParallel));
+      const clamped = Math.max(1, Math.min(worldTotal, parsed));
       desiredParallel = clamped;
-      parallelInput.max = String(n);
+      parallelInput.max = String(worldTotal);
       parallelInput.value = String(clamped);
       updateLaunchButtonLabel();
-      if (!lastState || !lastState.running) {
+      if (lastState && lastState.running) {
+        try {
+          const res = await fetch("/api/parallel", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ session_id: activeSessionId, parallel: clamped }),
+          });
+          if (res.ok) {
+            const st = await res.json();
+            applyTick(st);
+          }
+        } catch (_) {}
+      } else {
         renderHeroMetrics(lastState);
       }
+    }
+
+    async function togglePauseSession(sessionId = activeSessionId, currentlyPaused = null) {
+      const sid = sessionId || activeSessionId;
+      const sessInfo = sessionsList.find(s => s.session_id === sid);
+      const stObj = sessionStates[sid];
+      const isPaused = currentlyPaused !== null
+        ? Boolean(currentlyPaused)
+        : Boolean((stObj && stObj.paused) || (sessInfo && sessInfo.paused));
+      const endpoint = isPaused ? "/api/resume" : "/api/pause";
+      try {
+        const res = await fetch(endpoint, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ session_id: sid }),
+        });
+        if (res.ok) {
+          const st = await res.json();
+          sessionStates[sid] = st;
+          if (sid === activeSessionId) {
+            applyTick(st);
+          }
+          renderSessionTabs();
+        }
+      } catch (_) {}
     }
 
     function renderPiModelsForProvider(providerId, { autoSelect = true } = {}) {
@@ -2648,6 +3122,9 @@
         } else {
           applyPiModelDefaults({ force: false });
         }
+      }
+      if (advancedBar.classList.contains("open")) {
+        applyGridLayout(currentGridCount, currentGridHasEngine);
       }
     }
 
@@ -2971,10 +3448,17 @@
         previewingDraft = true;
         buildPanes([]);
       });
-      advToggleBtn.addEventListener("click", () => advancedBar.classList.toggle("open"));
+      advToggleBtn.addEventListener("click", () => {
+        const open = advancedBar.classList.toggle("open");
+        advToggleBtn.classList.toggle("active", open);
+        advToggleBtn.setAttribute("aria-expanded", String(open));
+        advToggleBtn.textContent = open ? "Options ▴" : "Options ▾";
+        applyGridLayout(currentGridCount, currentGridHasEngine);
+      });
       modeGuideBtn.addEventListener("click", () => {
         const open = modeGuideBar.classList.toggle("open");
         modeGuideBtn.textContent = open ? "✕ Hide Guide" : "? Guide";
+        applyGridLayout(currentGridCount, currentGridHasEngine);
       });
       modeSelect.addEventListener("change", syncModeAndPromptHints);
       promptStyleSelect.addEventListener("change", syncModeAndPromptHints);
@@ -3023,24 +3507,38 @@
       applyPiModelsConfig(cfg.pi_models);
       syncBackendUI();
       launchBtn.addEventListener("click", launchRun);
+      pauseBtn.addEventListener("click", () => togglePauseSession(activeSessionId));
       stopBtn.addEventListener("click", () => stopRun());
       finalizeBtn.addEventListener("click", finalizeRun);
       clearBtn.addEventListener("click", () => clearAll());
 
       modalCloseBtn.addEventListener("click", closeModal);
       modalBackdrop.addEventListener("click", ev => { if (ev.target === modalBackdrop) closeModal(); });
+      modalPauseBtn.addEventListener("click", () => { if (activeModalId) togglePauseAgent(activeModalId); });
       modalStopBtn.addEventListener("click", () => { if (activeModalId) stopRun(activeModalId); });
       modalTabStream.addEventListener("click", () => {
-        modalBox.classList.remove("preview-mode");
+        if (document.fullscreenElement) {
+          document.exitFullscreen().catch(() => {});
+        }
+        modalBox.classList.remove("preview-mode", "maximized");
+        modalBackdrop.classList.remove("maximized");
         modalTabStream.classList.add("active");
         modalTabPreview.classList.remove("active");
+        syncFullscreenButton();
       });
-      modalTabPreview.addEventListener("click", () => {
-        if (!activeModalId) return;
-        modalBox.classList.add("preview-mode");
-        modalTabPreview.classList.add("active");
-        modalTabStream.classList.remove("active");
-        modalPreview.src = `/preview/s/${encodeURIComponent(activeSessionId)}/${activeModalId}/index.html?t=${Date.now()}`;
+      modalTabPreview.addEventListener("click", openPreviewTabInModal);
+      modalFullscreenBtn.addEventListener("click", toggleModalFullscreen);
+      document.addEventListener("fullscreenchange", syncFullscreenButton);
+      document.addEventListener("keydown", ev => {
+        if (ev.key === "Escape" && modalBackdrop.classList.contains("open") && !document.fullscreenElement) {
+          if (modalBox.classList.contains("maximized")) {
+            modalBox.classList.remove("maximized");
+            modalBackdrop.classList.remove("maximized");
+            syncFullscreenButton();
+          } else {
+            closeModal();
+          }
+        }
       });
 
       if (cfg.state && cfg.state.mode) {

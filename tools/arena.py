@@ -18,6 +18,7 @@ import json
 import os
 import queue
 import random
+import re
 import shlex
 import shutil
 import signal
@@ -86,6 +87,125 @@ DEMO_STUDIO_SNIPPETS = [
 
 def utc_now():
     return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def _merge_intervals_wall(spans):
+    """Return total union wall-clock duration of (start, end) intervals."""
+    if not spans:
+        return 0.0
+    ordered = sorted(spans, key=lambda x: x[0])
+    total = 0.0
+    cur_s, cur_e = ordered[0][0], ordered[0][1]
+    for s, e in ordered[1:]:
+        if s <= cur_e:
+            if e > cur_e:
+                cur_e = e
+        else:
+            total += max(0.0, cur_e - cur_s)
+            cur_s, cur_e = s, e
+    total += max(0.0, cur_e - cur_s)
+    return total
+
+
+def compute_prefill_aggregates(
+    intervals,
+    now_mono,
+    *,
+    prefilling_agents=0,
+    per_agent_prefill_tok_s=0.0,
+    window_s=ROLLING_WINDOW_S,
+    active=True,
+):
+    """Compute exact aggregate prefill Peak, Mean, and Live tok/s from (start, end, input_toks) intervals.
+
+    - peak_prefill_tok_s: sweep-line max of overlapping turn prefill rates (tokens / max(0.01, dur)).
+    - mean_prefill_tok_s: total uncached prefill tokens divided by union wall-clock prefill duration.
+    - agg_prefill_tok_s: live cluster prefill rate over active prefill wall time in the rolling window
+      (or active prefilling estimate, bounded by measured cluster peak); 0.0 when paused/stopped.
+    """
+    valid = []
+    for s, e, tok in intervals:
+        tok_i = int(tok or 0)
+        if tok_i <= 0:
+            continue
+        start = float(s)
+        dur = max(0.01, float(e) - start)
+        end = start + dur
+        valid.append((start, end, dur, tok_i))
+
+    if not valid:
+        return {
+            "agg_prefill_tok_s": 0.0,
+            "peak_prefill_tok_s": 0.0,
+            "mean_prefill_tok_s": 0.0,
+            "prefill_wall_s": 0.0,
+        }
+
+    # 1. Union wall-clock prefill duration for true aggregate cluster mean prefill tok/s
+    total_tok = sum(v[3] for v in valid)
+    merged_wall = _merge_intervals_wall([(v[0], v[1]) for v in valid])
+    mean_prefill = round(total_tok / max(0.01, merged_wall), 1)
+
+    # 2. Exact sweep-line peak overlapping aggregate prefill tok/s
+    # Prefer substantial turns (>= 32 uncached tokens) so tiny cache-hit headers don't distort peak
+    peak_items = [v for v in valid if v[3] >= 32] or valid
+    events = []
+    for start, end, dur, tok_i in peak_items:
+        rate = float(tok_i) / dur
+        events.append((start, 1, rate))
+        events.append((end, 0, -rate))
+    # Process ends (0) before starts (1) at identical timestamps so back-to-back turns don't overlap
+    events.sort(key=lambda x: (x[0], x[1]))
+    active_count = 0
+    running_rate = 0.0
+    peak_prefill = 0.0
+    for idx, (ts, kind, delta) in enumerate(events):
+        if kind == 1:
+            active_count += 1
+            running_rate += delta
+        else:
+            active_count = max(0, active_count - 1)
+            running_rate = 0.0 if active_count == 0 else max(0.0, running_rate + delta)
+        next_ts = events[idx + 1][0] if idx + 1 < len(events) else ts
+        if next_ts - ts >= 0.02 and running_rate > peak_prefill:
+            peak_prefill = running_rate
+    if peak_prefill == 0.0:
+        peak_prefill = max(float(v[3]) / v[2] for v in peak_items)
+    peak_prefill = round(max(peak_prefill, mean_prefill), 1)
+
+    # 3. Live / recent cluster prefill tok/s over active prefill wall time inside the rolling window
+    if not active:
+        agg_prefill = 0.0
+    else:
+        win_start = now_mono - float(window_s)
+        recent_tok = 0.0
+        recent_spans = []
+        for start, end, dur, tok_i in valid:
+            ov_s = max(start, win_start)
+            ov_e = min(end, now_mono)
+            if ov_e > ov_s:
+                ov = ov_e - ov_s
+                recent_tok += tok_i * (ov / dur)
+                recent_spans.append((ov_s, ov_e))
+        recent_wall = _merge_intervals_wall(recent_spans)
+        rolling_live = (
+            recent_tok / max(0.01, recent_wall)
+            if (recent_tok > 0.0 and recent_wall > 0.0)
+            else 0.0
+        )
+        active_est = (
+            float(prefilling_agents) * float(per_agent_prefill_tok_s)
+            if (prefilling_agents > 0 and per_agent_prefill_tok_s > 0.0)
+            else 0.0
+        )
+        agg_prefill = round(min(max(rolling_live, active_est), peak_prefill), 1)
+
+    return {
+        "agg_prefill_tok_s": agg_prefill,
+        "peak_prefill_tok_s": peak_prefill,
+        "mean_prefill_tok_s": mean_prefill,
+        "prefill_wall_s": round(merged_wall, 2),
+    }
 
 
 VALID_THINKING = ("off", "minimal", "low", "medium", "high", "xhigh", "max")
@@ -326,6 +446,13 @@ def build_worker_prompt(
     )
 
 
+def sanitize_pi_session_id(raw):
+    """Normalize a Pi --session-id: non-empty, [A-Za-z0-9._-], starting and ending with alphanumeric."""
+    cleaned = re.sub(r"[^A-Za-z0-9._-]+", "-", str(raw or ""))
+    cleaned = re.sub(r"^[^A-Za-z0-9]+|[^A-Za-z0-9]+$", "", cleaned)
+    return cleaned or "agent-session"
+
+
 def build_command(
     backend,
     prompt,
@@ -335,6 +462,8 @@ def build_command(
     provider="",
     thinking="",
     sampling=None,
+    session_dir=None,
+    session_id=None,
 ):
     if backend == "pi":
         cmd = ["pi", "--mode", "json"]
@@ -346,6 +475,10 @@ def build_command(
             if thinking not in VALID_THINKING:
                 raise ValueError(f"Unsupported thinking level: {thinking!r}")
             cmd.extend(["--thinking", thinking])
+        if session_dir:
+            cmd.extend(["--session-dir", str(session_dir)])
+        if session_id:
+            cmd.extend(["--session-id", sanitize_pi_session_id(session_id)])
         cmd.append(prompt)
         return cmd
     raise ValueError(f"Unsupported backend: {backend!r} (supported: {', '.join(SUPPORTED_BACKENDS)})")
@@ -375,14 +508,21 @@ def _usage_from_dict(u):
         or _safe_int(u.get("prompt_tokens"))
         or _safe_int(u.get("input"))
     )
+    cache_write = (
+        _safe_int(u.get("cache_creation_input_tokens"))
+        or _safe_int(u.get("cache_write_input_tokens"))
+        or _safe_int(u.get("cacheWrite"))
+    )
+    # Prompt-cache write tokens (Anthropic / Bedrock / Vertex) are uncached tokens freshly prefilled
+    uncached_inp = inp + cache_write
     cache = (
         _safe_int(u.get("cache_read_tokens"))
         or _safe_int(u.get("cache_read_input_tokens"))
         or _safe_int(u.get("cached_input_tokens"))
         or _safe_int(u.get("cacheRead"))
     )
-    if out or inp or cache:
-        return {"output": out, "input": inp, "cache": cache}
+    if out or uncached_inp or cache:
+        return {"output": out, "input": uncached_inp, "cache": cache}
     return None
 
 
@@ -434,10 +574,31 @@ def parse_stream_event(raw_line, *, json_only=False):
     ev_type = str(obj.get("type") or obj.get("event") or "")
 
     # ---------------- Pi (--mode json) events ----------------
+    if ev_type == "turn_start":
+        # Emitted immediately before the LLM HTTP request (captures full TTFT/prefill even on
+        # providers or proxies that hold HTTP headers / message_start until prefill completes).
+        return {
+            "kind": "turn_start",
+            "turn_source": "turn",
+            "text": "",
+            "delta_chars": 0,
+            "usage": None,
+            "scope": "turn",
+            "msg_id": None,
+        }
+
     if ev_type == "message_start":
         msg = obj.get("message") or {}
         if msg.get("role") == "assistant":
-            return {"kind": "turn_start", "text": "", "delta_chars": 0, "usage": None, "scope": "turn", "msg_id": None}
+            return {
+                "kind": "turn_start",
+                "turn_source": "message",
+                "text": "",
+                "delta_chars": 0,
+                "usage": None,
+                "scope": "turn",
+                "msg_id": None,
+            }
         return {"kind": "ignore", "text": "", "delta_chars": 0, "usage": None, "scope": "turn", "msg_id": None}
 
     if ev_type == "message_update":
@@ -464,7 +625,34 @@ def parse_stream_event(raw_line, *, json_only=False):
                 tc = ame.get("partial") or {}
                 name = ame.get("toolName") or tc.get("name") or ""
                 if name:
-                    return {"kind": "log", "text": f"[tool] {name}", "delta_chars": 0, "usage": None, "scope": "turn", "msg_id": None}
+                    return {
+                        "kind": "log",
+                        "text": f"[tool] {name}",
+                        "delta_chars": 0,
+                        "usage": None,
+                        "scope": "turn",
+                        "msg_id": None,
+                        "first_token": True,
+                    }
+                return {
+                    "kind": "ignore",
+                    "text": "",
+                    "delta_chars": 0,
+                    "usage": None,
+                    "scope": "turn",
+                    "msg_id": None,
+                    "first_token": True,
+                }
+            if ame_type in ("text_start", "thinking_start"):
+                return {
+                    "kind": "ignore",
+                    "text": "",
+                    "delta_chars": 0,
+                    "usage": None,
+                    "scope": "turn",
+                    "msg_id": None,
+                    "first_token": True,
+                }
         return {"kind": "ignore", "text": "", "delta_chars": 0, "usage": None, "scope": "turn", "msg_id": None}
 
     if ev_type == "message_end":
@@ -531,8 +719,11 @@ def parse_stream_event(raw_line, *, json_only=False):
         hint_s = f" {str(hint)[:90]}" if hint else ""
         return {"kind": "log", "text": f"[tool] {tool_name}{hint_s}", "delta_chars": 0, "usage": None, "scope": "turn", "msg_id": None}
 
-    if ev_type in ("turn_end", "agent_end", "turn_start", "agent_start", "tool_execution_update", "tool_execution_end"):
-        # Avoid double-counting usage already committed by message_end
+    if ev_type in ("turn_end", "agent_end"):
+        # Never double-count usage already committed by message_end; only clear stale turn timers
+        return {"kind": "turn_end", "text": "", "delta_chars": 0, "usage": None, "scope": "turn", "msg_id": None}
+
+    if ev_type in ("agent_start", "tool_execution_update", "tool_execution_end"):
         return {"kind": "ignore", "text": "", "delta_chars": 0, "usage": None, "scope": "turn", "msg_id": None}
 
     # ---------------- Anthropic / Claude stream-json events ----------------
@@ -629,20 +820,36 @@ class AgentSlot:
         self.title = world["title"]
         self.tag = world.get("tag", "Voxel")
         self.role = world.get("role") or "scene"  # scene | engine
-        self.status = "queued"  # queued | coding | done | error | stopped
+        self.status = "queued"  # queued | coding | paused | done | error | stopped
         self.started_at = None
         self.finished_at = None
         self.started_mono = None
         self.finished_mono = None
+        self.paused_total_s = 0.0
+        self.paused_since_mono = None
+        self.manually_paused = False
+        self.holds_slot = False
+        self.in_flight = False
+        self.slot_idx = 0
+        self.resume_count = 0
+        self.demo_step = 0
+        self.demo_total_steps = 0
         self.output_tokens = 0
         self.committed_output_tokens = 0
         self.turn_est_tokens = 0
         self.turn_chars = 0
         self.chars_per_token = 4.0
         self.turn_started_mono = None
+        self.turn_has_start_ts = False
         self.turn_first_delta_mono = None
         self.model_call_seconds = 0.0
         self.decode_seconds = 0.0
+        self.prefill_seconds = 0.0
+        self.prefill_input_tokens = 0
+        self.prefill_intervals = []
+        self.ttft_samples = []
+        self.last_ttft_s = 0.0
+        self.last_prefill_tok_s = 0.0
         self.call_durations = []
         self.seen_msg_ids = set()
         self.line_buf = ""
@@ -717,15 +924,35 @@ class AgentSlot:
             if self.status == "stopped":
                 return out_lines
             if kind == "turn_start":
-                self.turn_started_mono = now_mono
+                if (
+                    ev.get("turn_source") == "message"
+                    and self.turn_started_mono is not None
+                    and self.turn_first_delta_mono is None
+                ):
+                    # Preserve the earlier turn_start timestamp so providers that hold HTTP headers
+                    # or SSE message_start until prefill completes still measure true TTFT.
+                    self.turn_has_start_ts = True
+                else:
+                    self.turn_started_mono = now_mono
+                    self.turn_has_start_ts = True
+                    self.turn_first_delta_mono = None
+                    self.turn_est_tokens = 0
+                    self.turn_chars = 0
+            elif kind == "turn_end":
+                # Clear any stale in-flight turn timers if a turn ended without message_end
+                self.turn_started_mono = None
+                self.turn_has_start_ts = False
                 self.turn_first_delta_mono = None
                 self.turn_est_tokens = 0
                 self.turn_chars = 0
             elif kind == "delta":
                 if self.turn_started_mono is None:
                     self.turn_started_mono = now_mono
+                    self.turn_has_start_ts = False
                 if self.turn_first_delta_mono is None:
                     self.turn_first_delta_mono = now_mono
+                    if self.turn_has_start_ts:
+                        self.last_ttft_s = round(max(0.01, now_mono - self.turn_started_mono), 2)
                 chars = ev["delta_chars"]
                 if chars > 0:
                     self.turn_chars += chars
@@ -746,11 +973,20 @@ class AgentSlot:
                         out_lines.append(self.line_buf)
                         self.line_buf = ""
             elif kind == "log":
+                if ev.get("first_token") and self.turn_started_mono is not None and self.turn_first_delta_mono is None:
+                    self.turn_first_delta_mono = now_mono
+                    if self.turn_has_start_ts:
+                        self.last_ttft_s = round(max(0.01, now_mono - self.turn_started_mono), 2)
                 if self.line_buf.strip():
                     out_lines.append(self.line_buf)
                     self.line_buf = ""
                 if ev["text"]:
                     out_lines.extend(ln for ln in ev["text"].splitlines() if ln.strip())
+            elif ev.get("first_token"):
+                if self.turn_started_mono is not None and self.turn_first_delta_mono is None:
+                    self.turn_first_delta_mono = now_mono
+                    if self.turn_has_start_ts:
+                        self.last_ttft_s = round(max(0.01, now_mono - self.turn_started_mono), 2)
 
             # Track terminal provider/stream errors even when the agent CLI exits 0
             ev_err = str(ev.get("error") or "").strip()
@@ -803,6 +1039,15 @@ class AgentSlot:
                             self.call_durations.append(round(call_dur, 3))
                             dec_dur = max(0.01, now_mono - (first_delta or turn_start))
                             self.decode_seconds += dec_dur
+                            if self.turn_has_start_ts and first_delta is not None:
+                                ttft = max(0.01, first_delta - turn_start)
+                                self.ttft_samples.append(round(ttft, 3))
+                                self.last_ttft_s = round(ttft, 2)
+                                if u["input"] > 0:
+                                    self.prefill_seconds += ttft
+                                    self.prefill_input_tokens += u["input"]
+                                    self.prefill_intervals.append((turn_start, turn_start + ttft, u["input"]))
+                                    self.last_prefill_tok_s = round(u["input"] / ttft, 1)
                         self.committed_output_tokens += turn_out
                         self.turn_est_tokens = 0
                         self.turn_chars = 0
@@ -811,12 +1056,14 @@ class AgentSlot:
                         self.input_tokens += u["input"]
                         self.cache_read_tokens += u["cache"]
                     self.turn_started_mono = None
+                    self.turn_has_start_ts = False
                     self.turn_first_delta_mono = None
             elif kind == "usage":
                 # Turn ended with zero usage (e.g. provider error/abort): clear in-flight timers
                 self.turn_est_tokens = 0
                 self.turn_chars = 0
                 self.turn_started_mono = None
+                self.turn_has_start_ts = False
                 self.turn_first_delta_mono = None
 
             for ln in out_lines:
@@ -856,8 +1103,10 @@ class AgentSlot:
     def elapsed_s(self, now_mono=None):
         if self.started_mono is None:
             return 0.0
-        end = self.finished_mono if self.finished_mono is not None else (now_mono or time.monotonic())
-        return round(max(0.0, end - self.started_mono), 1)
+        ref = now_mono or time.monotonic()
+        end = self.finished_mono if self.finished_mono is not None else ref
+        paused_cur = max(0.0, ref - self.paused_since_mono) if self.paused_since_mono is not None else 0.0
+        return round(max(0.0, end - self.started_mono - self.paused_total_s - paused_cur), 1)
 
     def to_dict(self, include_logs=False, now_mono=None):
         now_mono = now_mono or time.monotonic()
@@ -876,6 +1125,22 @@ class AgentSlot:
             )
             model_s = self.model_call_seconds + in_flight_model
             decode_s = self.decode_seconds + in_flight_decode
+            is_prefilling = bool(
+                self.status == "coding"
+                and self.turn_started_mono is not None
+                and self.turn_first_delta_mono is None
+            )
+            live_prefill_s = round(max(0.0, now_mono - self.turn_started_mono), 1) if is_prefilling else 0.0
+            mean_ttft_s = (
+                round(sum(self.ttft_samples) / len(self.ttft_samples), 2)
+                if self.ttft_samples
+                else 0.0
+            )
+            prefill_tok_s = (
+                round(self.prefill_input_tokens / self.prefill_seconds, 1)
+                if (self.prefill_seconds > 0.0 and self.prefill_input_tokens > 0)
+                else 0.0
+            )
             d = {
                 "id": self.id,
                 "base_id": self.base_id,
@@ -892,12 +1157,21 @@ class AgentSlot:
                 "model_call_s": round(model_s, 2),
                 "decode_s": round(decode_s, 2),
                 "model_tok_s": round(self.output_tokens / model_s, 1) if model_s > 0.2 else 0.0,
+                "prefilling": is_prefilling,
+                "live_prefill_s": live_prefill_s,
+                "prefill_s": round(self.prefill_seconds, 2),
+                "prefill_input_tokens": self.prefill_input_tokens,
+                "prefill_tok_s": prefill_tok_s,
+                "last_prefill_tok_s": self.last_prefill_tok_s,
+                "mean_ttft_s": mean_ttft_s,
+                "last_ttft_s": self.last_ttft_s,
                 "output_tokens": self.output_tokens,
                 "input_tokens": self.input_tokens,
                 "cache_read_tokens": self.cache_read_tokens,
                 "cache_hit_ratio": cache_hit,
                 "calls": self.calls,
                 "passes": self.passes,
+                "resume_count": self.resume_count,
                 "tok_s": 0.0,
                 "exit_code": self.exit_code,
                 "error": self.error,
@@ -928,6 +1202,11 @@ class ArenaManager:
         self._index_lock = index_lock
         self._closed = threading.Event()
         self.lock = threading.RLock()
+        self._work_cond = threading.Condition(self.lock)
+        self._work_queue = collections.deque()
+        self._active_workers = 0
+        self._coding_scene_workers = 0
+        self._run_seq = 0
         self.run_id = ""
         self.run_dir = None
         self.model = ""
@@ -943,6 +1222,9 @@ class ArenaManager:
         self.auto_finalize = True
         self.phase = "idle"  # idle | engine | scenes | done
         self.running = False
+        self.paused = False
+        self.paused_total_s = 0.0
+        self.paused_since_mono = None
         self.stop_event = threading.Event()
         self.started_at = None
         self.started_mono = None
@@ -1025,6 +1307,9 @@ class ArenaManager:
             prompt_style = self.prompt_style
             sampling = dict(self.sampling)
             running = self.running
+            paused = self.paused
+            paused_total_s = self.paused_total_s
+            paused_since_mono = self.paused_since_mono
             parallel_agents = self.parallel_agents
             started_at = self.started_at
             started_mono = self.started_mono
@@ -1034,9 +1319,14 @@ class ArenaManager:
         agent_dicts = [s.to_dict(include_logs=include_logs, now_mono=now_mono) for s in slots]
         agg_tok_s = round(sum(a["tok_s"] for a in agent_dicts), 1)
         end_mono = finished_mono if finished_mono is not None else now_mono
-        elapsed = round(max(0.0, end_mono - started_mono), 1) if started_mono is not None else 0.0
+        paused_cur = max(0.0, now_mono - paused_since_mono) if (paused and paused_since_mono is not None) else 0.0
+        elapsed = (
+            round(max(0.0, end_mono - started_mono - paused_total_s - paused_cur), 1)
+            if started_mono is not None
+            else 0.0
+        )
         with self.lock:
-            if running and agg_tok_s > 0.0:
+            if running and not paused and agg_tok_s > 0.0:
                 if backend == "demo":
                     self.agg_samples.append(agg_tok_s)
                     peak_candidate = agg_tok_s
@@ -1058,8 +1348,35 @@ class ArenaManager:
         total_cache = sum(a["cache_read_tokens"] for a in agent_dicts)
         total_prompt = total_in + total_cache
         cache_hit = round(total_cache / total_prompt, 4) if total_prompt else 0.0
+        total_prefill_s = 0.0
+        total_prefill_in = 0
+        all_ttfts = []
+        all_prefill_intervals = []
+        for s in slots:
+            with s.lock:
+                total_prefill_s += s.prefill_seconds
+                total_prefill_in += s.prefill_input_tokens
+                all_ttfts.extend(s.ttft_samples)
+                all_prefill_intervals.extend(s.prefill_intervals)
+        prefilling_agents = sum(1 for a in agent_dicts if a.get("prefilling"))
+        max_live_prefill_s = round(max((a.get("live_prefill_s", 0.0) for a in agent_dicts), default=0.0), 1)
+        mean_ttft_s = round(sum(all_ttfts) / len(all_ttfts), 2) if all_ttfts else 0.0
+        prefill_tok_s = (
+            round(total_prefill_in / total_prefill_s, 1)
+            if (total_prefill_s > 0.0 and total_prefill_in > 0)
+            else 0.0
+        )
+        pf_agg = compute_prefill_aggregates(
+            all_prefill_intervals,
+            now_mono,
+            prefilling_agents=prefilling_agents,
+            per_agent_prefill_tok_s=prefill_tok_s,
+            window_s=ROLLING_WINDOW_S,
+            active=bool(running and not paused),
+        )
         scene_dicts = [a for a in agent_dicts if a.get("role") != "engine"]
         active = sum(1 for a in agent_dicts if a["status"] == "coding")
+        paused_agents = sum(1 for a in agent_dicts if a["status"] == "paused")
         queued = sum(1 for a in agent_dicts if a["status"] == "queued")
         done = sum(1 for a in scene_dicts if a["status"] == "done")
         errors = sum(1 for a in agent_dicts if a["status"] == "error")
@@ -1083,19 +1400,31 @@ class ArenaManager:
             "sampling": sampling,
             "max_passes": self.max_passes,
             "running": running,
+            "paused": paused,
             "started_at": started_at,
             "elapsed_s": elapsed,
             "world_count": world_count,
             "parallel_agents": effective_parallel,
             "active_agents": active,
+            "paused_agents": paused_agents,
+            "prefilling_agents": prefilling_agents,
             "queued_agents": queued,
             "done_agents": done,
             "error_agents": errors,
             "agg_tok_s": agg_tok_s,
             "peak_tok_s": round(peak, 1),
             "mean_tok_s": mean_tok_s,
+            "prefill_tok_s": prefill_tok_s,
+            "agg_prefill_tok_s": pf_agg["agg_prefill_tok_s"],
+            "peak_prefill_tok_s": pf_agg["peak_prefill_tok_s"],
+            "mean_prefill_tok_s": pf_agg["mean_prefill_tok_s"],
+            "prefill_wall_s": pf_agg["prefill_wall_s"],
+            "mean_ttft_s": mean_ttft_s,
+            "total_prefill_s": round(total_prefill_s, 2),
+            "max_live_prefill_s": max_live_prefill_s,
             "total_output_tokens": total_out,
             "total_input_tokens": total_in,
+            "total_prefill_tokens": total_prefill_in,
             "total_cache_tokens": total_cache,
             "cache_hit_ratio": cache_hit,
             "auto_finalize": self.auto_finalize,
@@ -1118,9 +1447,11 @@ class ArenaManager:
             "phase": snap["phase"],
             "prompt_style": snap["prompt_style"],
             "running": snap["running"],
+            "paused": snap["paused"],
             "world_count": snap["world_count"],
             "parallel_agents": snap["parallel_agents"],
             "active_agents": snap["active_agents"],
+            "paused_agents": snap["paused_agents"],
             "queued_agents": snap["queued_agents"],
             "done_agents": snap["done_agents"],
             "error_agents": snap["error_agents"],
@@ -1283,6 +1614,8 @@ class ArenaManager:
             run_dir = self.root
 
         scene_slots = [AgentSlot(w) for w in selected]
+        for i, sc in enumerate(scene_slots):
+            sc.slot_idx = i
         lead_slot = None
         if mode == "studio":
             lead_slot = AgentSlot(
@@ -1315,8 +1648,16 @@ class ArenaManager:
             self.auto_finalize = auto_finalize
             self.postproc = self._empty_postproc()
             run_stop_event = threading.Event()
+            self._run_seq += 1
+            run_seq = self._run_seq
             self.stop_event = run_stop_event
             self.running = True
+            self.paused = False
+            self.paused_total_s = 0.0
+            self.paused_since_mono = None
+            self._work_queue.clear()
+            self._active_workers = 0
+            self._coding_scene_workers = 0
             self.started_at = utc_now()
             self.started_mono = time.monotonic()
             self.finished_mono = None
@@ -1334,22 +1675,52 @@ class ArenaManager:
                 self._append_log(sc, "// Waiting for Phase 0 Lead Engine Architect (src/engine.js, src/controls.js, src/frame.html, docs/SCENE_GUIDE.md)…")
             t = threading.Thread(
                 target=self._run_studio_pipeline,
-                args=(lead_slot, scene_slots, parallel_agents, run_stop_event),
+                args=(lead_slot, scene_slots, run_seq, run_stop_event),
                 daemon=True,
             )
             t.start()
         else:
-            self._spawn_scene_workers(scene_slots, parallel_agents, run_stop_event)
+            self._spawn_scene_workers(scene_slots, run_seq, run_stop_event)
 
         return self.aggregate_snapshot(include_logs=False)
 
-    def _spawn_scene_workers(self, scene_slots, parallel_agents, run_stop_event):
-        work_q = queue.Queue()
-        for idx, slot in enumerate(scene_slots):
-            work_q.put((idx, slot))
-        for _ in range(max(1, min(parallel_agents, len(scene_slots)))):
-            t = threading.Thread(target=self._worker_loop, args=(work_q, run_stop_event), daemon=True)
+    def _effective_parallel_locked(self):
+        held = sum(
+            1
+            for s in self.slots
+            if s.role != "engine" and s.status == "paused" and s.manually_paused and s.holds_slot
+        )
+        return max(0, self.parallel_agents - held)
+
+    def _ensure_workers_locked(self, run_seq, run_stop_event):
+        if self.paused or run_stop_event.is_set() or run_seq != self._run_seq:
+            return
+        pending_paused = sum(
+            1
+            for s in self.slots
+            if s.role != "engine" and s.status == "paused" and not s.manually_paused
+        )
+        cap = self._effective_parallel_locked()
+        needed = min(cap, len(self._work_queue) + self._coding_scene_workers + pending_paused)
+        to_spawn = max(0, needed - self._active_workers)
+        for _ in range(to_spawn):
+            self._active_workers += 1
+            t = threading.Thread(
+                target=self._worker_loop,
+                args=(run_seq, run_stop_event),
+                daemon=True,
+            )
             t.start()
+
+    def _spawn_scene_workers(self, scene_slots, run_seq, run_stop_event):
+        with self._work_cond:
+            if run_seq != self._run_seq or run_stop_event.is_set():
+                return
+            self._work_queue.clear()
+            for idx, slot in enumerate(scene_slots):
+                self._work_queue.append((idx, slot))
+            self._ensure_workers_locked(run_seq, run_stop_event)
+            self._work_cond.notify_all()
 
     def _update_studio_timeline_ready(self, ready_iso):
         if self.backend == "demo" or not self.run_dir:
@@ -1364,9 +1735,17 @@ class ArenaManager:
         tl_path.parent.mkdir(parents=True, exist_ok=True)
         tl_path.write_text(json.dumps(tl, indent=2) + "\n", encoding="utf-8")
 
-    def _run_studio_pipeline(self, lead_slot, scene_slots, parallel_agents, run_stop_event):
+    def _run_studio_pipeline(self, lead_slot, scene_slots, run_seq, run_stop_event):
         """Two-phase Studio runner: Phase 0 builds shared engine, then Phase 1 fans out scene workers."""
-        self._run_slot(lead_slot, 0, trigger_finish_check=False)
+        while not run_stop_event.is_set():
+            with self._work_cond:
+                while (self.paused or lead_slot.manually_paused) and not run_stop_event.is_set() and run_seq == self._run_seq:
+                    self._work_cond.wait(timeout=0.25)
+                if run_stop_event.is_set() or run_seq != self._run_seq:
+                    return
+            self._run_slot(lead_slot, 0, trigger_finish_check=False)
+            if lead_slot.status != "paused":
+                break
 
         lead_ok = (lead_slot.status == "done") and not run_stop_event.is_set()
         if not lead_ok:
@@ -1380,7 +1759,7 @@ class ArenaManager:
             target_status = "error" if lead_slot.status == "error" else "stopped"
             for sc in scene_slots:
                 with sc.lock:
-                    if sc.status == "queued":
+                    if sc.status in ("queued", "paused"):
                         sc.status = target_status
                         sc.error = reason if target_status == "error" else ""
                         sc.finished_at = now_iso
@@ -1396,18 +1775,209 @@ class ArenaManager:
         with self.lock:
             self.phase = "scenes"
         self.broadcast("tick", self.aggregate_snapshot(include_logs=False))
-        self._spawn_scene_workers(scene_slots, parallel_agents, run_stop_event)
+        self._spawn_scene_workers(scene_slots, run_seq, run_stop_event)
 
-    def _worker_loop(self, work_q, run_stop_event):
-        while not run_stop_event.is_set():
-            try:
-                idx, slot = work_q.get_nowait()
-            except queue.Empty:
-                return
-            try:
-                self._run_slot(slot, idx)
-            finally:
-                work_q.task_done()
+    def _worker_loop(self, run_seq, run_stop_event):
+        try:
+            while True:
+                with self._work_cond:
+                    while True:
+                        if run_stop_event.is_set() or run_seq != self._run_seq:
+                            return
+                        if self.paused:
+                            self._work_cond.wait(timeout=0.25)
+                            continue
+                        if self._active_workers > self._effective_parallel_locked():
+                            return
+                        if not self._work_queue:
+                            if any(
+                                s.role != "engine" and s.status == "paused" and not s.manually_paused
+                                for s in self.slots
+                            ):
+                                self._work_cond.wait(timeout=0.1)
+                                continue
+                            return
+                        idx, slot = self._work_queue.popleft()
+                        with slot.lock:
+                            if slot.manually_paused or slot.status in ("stopped", "done", "error"):
+                                continue
+                            slot.in_flight = True
+                        self._coding_scene_workers += 1
+                        break
+                try:
+                    self._run_slot(slot, idx)
+                finally:
+                    with self._work_cond:
+                        self._coding_scene_workers = max(0, self._coding_scene_workers - 1)
+                        with slot.lock:
+                            slot.in_flight = False
+                            should_requeue = (
+                                slot.status == "paused"
+                                and not slot.manually_paused
+                                and not run_stop_event.is_set()
+                                and run_seq == self._run_seq
+                            )
+                        if should_requeue:
+                            if not any(q_slot.id == slot.id for _, q_slot in self._work_queue):
+                                self._work_queue.appendleft((idx, slot))
+                            if not self.paused:
+                                self._ensure_workers_locked(run_seq, run_stop_event)
+                            self._work_cond.notify_all()
+        finally:
+            with self._work_cond:
+                if run_seq == self._run_seq:
+                    self._active_workers = max(0, self._active_workers - 1)
+
+    def pause_run(self, world_id=None, grace_s=1.5):
+        """Pause the whole session or a single agent immediately to free GPU/KV slots."""
+        now_mono = time.monotonic()
+        procs = []
+        paused_slots = []
+        with self._work_cond:
+            if not self.running:
+                return self.aggregate_snapshot(include_logs=False)
+            if world_id:
+                slot = self.slots_by_id.get(world_id)
+                if slot is None:
+                    raise KeyError(f"Unknown world in session: {world_id}")
+                with slot.lock:
+                    if slot.status not in ("coding", "queued"):
+                        return self.aggregate_snapshot(include_logs=False)
+                    was_coding = slot.status == "coding"
+                    slot.status = "paused"
+                    slot.manually_paused = True
+                    slot.holds_slot = was_coding
+                    slot.paused_since_mono = now_mono
+                    slot.window.clear()
+                    slot.turn_started_mono = None
+                    slot.turn_has_start_ts = False
+                    slot.turn_first_delta_mono = None
+                    slot.turn_est_tokens = 0
+                    slot.turn_chars = 0
+                    paused_slots.append(slot)
+                    if slot.proc and slot.proc.poll() is None:
+                        procs.append(slot.proc)
+                self._work_queue = collections.deque(
+                    (i, s) for (i, s) in self._work_queue if s.id != slot.id
+                )
+                self._work_cond.notify_all()
+            else:
+                if self.paused:
+                    return self.aggregate_snapshot(include_logs=False)
+                self.paused = True
+                self.paused_since_mono = now_mono
+                for slot in self.slots:
+                    with slot.lock:
+                        if slot.status == "coding":
+                            slot.status = "paused"
+                            slot.manually_paused = False
+                            slot.holds_slot = False
+                            slot.paused_since_mono = now_mono
+                            slot.window.clear()
+                            slot.turn_started_mono = None
+                            slot.turn_has_start_ts = False
+                            slot.turn_first_delta_mono = None
+                            slot.turn_est_tokens = 0
+                            slot.turn_chars = 0
+                            paused_slots.append(slot)
+                            if slot.proc and slot.proc.poll() is None:
+                                procs.append(slot.proc)
+                self._work_cond.notify_all()
+
+        msg = (
+            "[paused] Agent paused individually — releasing inference slot (click ▶ Resume Agent to continue)"
+            if world_id
+            else "[paused] Session paused — releasing inference slot (will resume from saved session on Play)"
+        )
+        for slot in paused_slots:
+            self._append_log(slot, msg)
+            self.broadcast("agent", slot.to_dict(include_logs=False))
+
+        if procs:
+            threads = [
+                threading.Thread(target=self._kill_proc_group, args=(p, grace_s), daemon=True)
+                for p in procs
+            ]
+            for t in threads:
+                t.start()
+            for t in threads:
+                t.join(timeout=grace_s + 1.5)
+
+        try:
+            self._persist_run_telemetry()
+        except Exception:
+            pass
+        snap = self.aggregate_snapshot(include_logs=False)
+        self.broadcast("tick", snap)
+        return snap
+
+    def resume_run(self, world_id=None):
+        """Resume a paused session or a single paused agent from its saved session."""
+        now_mono = time.monotonic()
+        with self._work_cond:
+            if not self.running:
+                return self.aggregate_snapshot(include_logs=False)
+            if world_id:
+                slot = self.slots_by_id.get(world_id)
+                if slot is None:
+                    raise KeyError(f"Unknown world in session: {world_id}")
+                with slot.lock:
+                    if slot.status != "paused":
+                        return self.aggregate_snapshot(include_logs=False)
+                    slot.manually_paused = False
+                    slot.holds_slot = False
+                    is_engine = slot.role == "engine"
+                    in_flight = slot.in_flight
+                if not is_engine and not in_flight:
+                    if not any(q_slot.id == slot.id for _, q_slot in self._work_queue):
+                        self._work_queue.appendleft((slot.slot_idx, slot))
+                if not self.paused and self.phase == "scenes":
+                    self._ensure_workers_locked(self._run_seq, self.stop_event)
+                self._work_cond.notify_all()
+            else:
+                if not self.paused:
+                    # Also allow session-level resume to unpause any individually paused agents
+                    any_manual = any(s.status == "paused" and s.manually_paused for s in self.slots)
+                    if not any_manual:
+                        return self.aggregate_snapshot(include_logs=False)
+                if self.paused_since_mono is not None:
+                    self.paused_total_s += max(0.0, now_mono - self.paused_since_mono)
+                    self.paused_since_mono = None
+                self.paused = False
+                for slot in reversed(self.slots):
+                    with slot.lock:
+                        if slot.status == "paused":
+                            slot.manually_paused = False
+                            slot.holds_slot = False
+                            requeue = slot.role != "engine" and not slot.in_flight
+                        else:
+                            requeue = False
+                    if requeue and not any(q_slot.id == slot.id for _, q_slot in self._work_queue):
+                        self._work_queue.appendleft((slot.slot_idx, slot))
+                if self.phase == "scenes":
+                    self._ensure_workers_locked(self._run_seq, self.stop_event)
+                self._work_cond.notify_all()
+        snap = self.aggregate_snapshot(include_logs=False)
+        self.broadcast("tick", snap)
+        return snap
+
+    def set_parallel(self, parallel):
+        """Adjust max concurrent scene workers live (scales up immediately, drains down gracefully)."""
+        try:
+            val = int(parallel)
+        except (TypeError, ValueError) as exc:
+            raise ValueError(f"Invalid parallel count: {parallel!r}") from exc
+        with self._work_cond:
+            scene_count = sum(1 for s in self.slots if s.role != "engine")
+            upper = min(MAX_AGENTS, scene_count) if scene_count else MAX_AGENTS
+            clamped = max(1, min(upper, val))
+            self.parallel_agents = clamped
+            if self.running and self.phase == "scenes" and not self.paused:
+                self._ensure_workers_locked(self._run_seq, self.stop_event)
+            self._work_cond.notify_all()
+        snap = self.aggregate_snapshot(include_logs=False)
+        self.broadcast("tick", snap)
+        return snap
 
     def _kill_proc_group(self, proc, grace_s=1.5):
         """Terminate a worker's entire process group and escalate to SIGKILL if it lingers."""
@@ -1456,23 +2026,34 @@ class ArenaManager:
 
     def stop_all(self, world_id=None, grace_s=1.5):
         now_mono = time.monotonic()
-        with self.lock:
+        with self._work_cond:
             targets = [self.slots_by_id[world_id]] if (world_id and world_id in self.slots_by_id) else list(self.slots)
             if not world_id:
                 self.stop_event.set()
                 self.running = False
+                if self.paused and self.paused_since_mono is not None:
+                    self.paused_total_s += max(0.0, now_mono - self.paused_since_mono)
+                self.paused = False
+                self.paused_since_mono = None
+                self._work_queue.clear()
                 if self.started_mono is not None and self.finished_mono is None:
                     self.finished_mono = now_mono
                 pp_proc = self.postproc_proc
             else:
                 pp_proc = None
+            self._work_cond.notify_all()
         procs = []
         if pp_proc and pp_proc.poll() is None:
             procs.append(pp_proc)
         for slot in targets:
             with slot.lock:
                 proc = slot.proc
-                if slot.status in ("queued", "coding"):
+                if slot.status in ("queued", "coding", "paused"):
+                    if slot.paused_since_mono is not None:
+                        slot.paused_total_s += max(0.0, now_mono - slot.paused_since_mono)
+                        slot.paused_since_mono = None
+                    slot.manually_paused = False
+                    slot.holds_slot = False
                     slot.status = "stopped"
                     slot.finished_at = utc_now()
                     slot.finished_mono = now_mono
@@ -1480,12 +2061,17 @@ class ArenaManager:
                 procs.append(proc)
 
         if world_id:
-            with self.lock:
-                still_running = any(s.status in ("queued", "coding") for s in self.slots)
+            with self._work_cond:
+                still_running = any(s.status in ("queued", "coding", "paused") for s in self.slots)
                 if self.slots and not still_running:
                     self.running = False
+                    self.paused = False
+                    self.paused_since_mono = None
                     if self.started_mono is not None and self.finished_mono is None:
                         self.finished_mono = now_mono
+                elif self.running and not self.paused and self.phase == "scenes":
+                    self._ensure_workers_locked(self._run_seq, self.stop_event)
+                self._work_cond.notify_all()
 
         # Send SIGTERM to all process groups in parallel, then escalate stragglers to SIGKILL
         threads = [
@@ -1523,6 +2109,7 @@ class ArenaManager:
         self.broadcast("chunk", {"id": slot.id, "lines": [ln[:260] for ln in lines]})
 
     def _run_slot(self, slot, slot_idx, trigger_finish_check=True):
+        now_mono = time.monotonic()
         with slot.lock:
             if self.stop_event.is_set() or slot.status == "stopped":
                 if slot.status != "stopped":
@@ -1530,11 +2117,24 @@ class ArenaManager:
                 if slot.finished_at is None:
                     slot.finished_at = utc_now()
                 if slot.finished_mono is None:
-                    slot.finished_mono = time.monotonic()
+                    slot.finished_mono = now_mono
                 return
+            if self.paused or slot.manually_paused:
+                if slot.status == "coding":
+                    slot.status = "paused"
+                    slot.paused_since_mono = now_mono
+                return
+            was_paused = slot.status == "paused"
+            if was_paused:
+                slot.resume_count += 1
+                if slot.paused_since_mono is not None:
+                    slot.paused_total_s += max(0.0, now_mono - slot.paused_since_mono)
+                    slot.paused_since_mono = None
             slot.status = "coding"
-            slot.started_at = utc_now()
-            slot.started_mono = time.monotonic()
+            if slot.started_at is None:
+                slot.started_at = utc_now()
+            if slot.started_mono is None:
+                slot.started_mono = now_mono
         self.broadcast("agent", slot.to_dict(include_logs=False))
 
         try:
@@ -1544,15 +2144,22 @@ class ArenaManager:
                 self._run_subprocess_slot(slot)
         except Exception as exc:
             with slot.lock:
-                if slot.status != "stopped":
+                if slot.status not in ("stopped", "paused"):
                     slot.status = "error"
                     slot.error = f"{type(exc).__name__}: {exc}"
-                if slot.finished_at is None:
-                    slot.finished_at = utc_now()
-                if slot.finished_mono is None:
-                    slot.finished_mono = time.monotonic()
+                if slot.status != "paused":
+                    if slot.finished_at is None:
+                        slot.finished_at = utc_now()
+                    if slot.finished_mono is None:
+                        slot.finished_mono = time.monotonic()
             if slot.error:
                 self._append_log(slot, f"[error] {slot.error}")
+
+        with slot.lock:
+            is_paused = slot.status == "paused"
+        if is_paused:
+            self.broadcast("agent", slot.to_dict(include_logs=False))
+            return
 
         self._persist_slot_timing(slot)
         self.broadcast("agent", slot.to_dict(include_logs=False))
@@ -1561,17 +2168,25 @@ class ArenaManager:
 
     def _run_demo_slot(self, slot, slot_idx):
         demo_seed = slot.seed if slot.seed is not None else (1000 + slot_idx * 97)
-        rng = random.Random(demo_seed)
+        rng = random.Random(demo_seed + slot.resume_count * 13)
         is_engine = slot.role == "engine"
         base_rate = rng.uniform(28.0, 42.0) if is_engine else rng.uniform(24.0, 38.0)
         snippets = DEMO_STUDIO_SNIPPETS if is_engine else DEMO_SNIPPETS
-        total_steps = len(DEMO_STUDIO_SNIPPETS) if is_engine else rng.randint(24, 34)
+        with slot.lock:
+            if slot.demo_total_steps <= 0:
+                slot.demo_total_steps = len(DEMO_STUDIO_SNIPPETS) if is_engine else rng.randint(24, 34)
+            total_steps = slot.demo_total_steps
+            start_step = slot.demo_step
+            resumed = slot.resume_count > 0
         seed_flag = f" --seed {slot.seed}" if slot.seed is not None else ""
         role_flag = " --phase engine" if is_engine else f" --world {slot.id}"
-        self._append_log(slot, f"$ {self.backend}{role_flag} --mode {self.mode} --prompt-style {self.prompt_style}{seed_flag}")
+        if resumed:
+            self._append_log(slot, f"[resume] Resuming demo agent at step {start_step + 1}/{total_steps} (resume #{slot.resume_count})…")
+        else:
+            self._append_log(slot, f"$ {self.backend}{role_flag} --mode {self.mode} --prompt-style {self.prompt_style}{seed_flag}")
         offset = 0 if is_engine else (slot_idx % len(snippets))
-        for step in range(total_steps):
-            if self.stop_event.is_set() or slot.status == "stopped":
+        for step in range(start_step, total_steps):
+            if self.stop_event.is_set() or slot.status in ("stopped", "paused"):
                 return
             snippet = snippets[(step + offset) % len(snippets)].replace("{world}", slot.id)
             if slot.seed is not None:
@@ -1581,29 +2196,57 @@ class ArenaManager:
                     slot.passes += 1
             # Stream sub-chunks to make rolling tok/s smooth
             sub_ticks = 2 if is_engine else 4
+            prefill_in = rng.randint(180, 620) if step > 0 else rng.randint(2400, 4800)
+            prefill_dt = rng.uniform(0.06, 0.14)
+            with slot.lock:
+                slot.turn_started_mono = time.monotonic()
+                slot.turn_has_start_ts = True
+                slot.turn_first_delta_mono = None
+                slot.turn_est_tokens = 0
+            time.sleep(prefill_dt)
+            pf_end_m = time.monotonic()
+            with slot.lock:
+                if self.stop_event.is_set() or slot.status in ("stopped", "paused"):
+                    return
+                pf_start = slot.turn_started_mono or (pf_end_m - prefill_dt)
+                ttft = max(0.01, pf_end_m - pf_start)
+                slot.turn_first_delta_mono = pf_end_m
+                slot.prefill_seconds += ttft
+                slot.prefill_input_tokens += prefill_in
+                slot.prefill_intervals.append((pf_start, pf_start + ttft, prefill_in))
+                slot.ttft_samples.append(round(ttft, 3))
+                slot.last_ttft_s = round(ttft, 2)
+                slot.last_prefill_tok_s = round(prefill_in / ttft, 1)
+                slot.input_tokens += prefill_in
+                slot.cache_read_tokens += rng.randint(1800, 4200) if step > 0 else 0
+                slot.model_call_seconds += ttft
+                slot.calls += 1
             for st in range(sub_ticks):
-                if self.stop_event.is_set() or slot.status == "stopped":
+                if self.stop_event.is_set() or slot.status in ("stopped", "paused"):
                     return
                 dt = rng.uniform(0.10, 0.16) if is_engine else rng.uniform(0.16, 0.28)
                 time.sleep(dt)
                 toks = max(3, int(round(base_rate * dt * rng.uniform(0.75, 1.25))))
                 now_m = time.monotonic()
                 with slot.lock:
-                    if self.stop_event.is_set() or slot.status == "stopped":
+                    if self.stop_event.is_set() or slot.status in ("stopped", "paused"):
                         return
+                    slot.turn_est_tokens += toks
                     slot.committed_output_tokens += toks
                     slot.output_tokens = slot.committed_output_tokens
                     slot.model_call_seconds += dt
-                    slot.decode_seconds += dt * 0.96
-                    slot.input_tokens += rng.randint(15, 45)
-                    slot.cache_read_tokens += rng.randint(1800, 4200)
-                    if st == 0:
-                        slot.calls += 1
+                    slot.decode_seconds += dt
                     slot.record_tokens(toks, now_m)
                 if st == 0:
                     self._append_log(slot, snippet)
+            with slot.lock:
+                slot.turn_started_mono = None
+                slot.turn_has_start_ts = False
+                slot.turn_first_delta_mono = None
+                slot.turn_est_tokens = 0
+                slot.demo_step = step + 1
         with slot.lock:
-            if self.stop_event.is_set() or slot.status == "stopped":
+            if self.stop_event.is_set() or slot.status in ("stopped", "paused"):
                 return
             slot.status = "done"
             slot.exit_code = 0
@@ -1642,14 +2285,36 @@ class ArenaManager:
 
     def _run_subprocess_slot(self, slot):
         with slot.lock:
-            if self.stop_event.is_set() or slot.status == "stopped":
+            if self.stop_event.is_set() or slot.status in ("stopped", "paused"):
                 return
+            resume_count = slot.resume_count
         effort = (
             self.thinking
             or str(self.sampling.get("effort") or "").strip()
             or str(self.sampling.get("thinking") or "").strip()
         )
-        if slot.role == "engine":
+        sess_dir = None
+        sess_id = None
+        has_saved_session = False
+        if self.backend == "pi" and self.run_dir:
+            sess_dir = Path(self.run_dir) / ".captures" / "agents" / slot.id / "pi-sessions"
+            sess_dir.mkdir(parents=True, exist_ok=True)
+            sess_id = sanitize_pi_session_id(slot.id)
+            has_saved_session = resume_count > 0 and any(sess_dir.glob("*.jsonl"))
+
+        if has_saved_session:
+            if slot.role == "engine":
+                prompt = (
+                    "Session resumed after pause. Inspect existing files in `src/` and `docs/`, continue right where you left off "
+                    "to complete `src/engine.js`, `src/controls.js`, `src/frame.html`, and `docs/SCENE_GUIDE.md`, and stop once all 4 are verified."
+                )
+            else:
+                prompt = (
+                    f"Session resumed after pause. Inspect your existing files for world `{slot.id}`, continue right where you left off, "
+                    f"verify with `python3 tools/verify.py {slot.id}` until zero browser errors, and save `.captures/agents/{slot.id}/timing.json`."
+                )
+            self._append_log(slot, f"[resume] Resuming saved Pi session (resume #{resume_count})…")
+        elif slot.role == "engine":
             scene_worlds = [s.world for s in self.slots if s.role != "engine"]
             prompt = build_studio_engine_prompt(
                 scene_worlds,
@@ -1675,6 +2340,8 @@ class ArenaManager:
             provider=self.provider,
             thinking=self.thinking,
             sampling=self.sampling,
+            session_dir=sess_dir,
+            session_id=sess_id,
         )
         self._append_log(slot, f"$ {' '.join(shlex.quote(c) for c in cmd[:4])} ...")
 
@@ -1712,7 +2379,7 @@ class ArenaManager:
         aborted_early = False
         with slot.lock:
             slot.proc = proc
-            if self.stop_event.is_set() or slot.status == "stopped":
+            if self.stop_event.is_set() or slot.status in ("stopped", "paused"):
                 aborted_early = True
         if aborted_early:
             self._kill_proc_group(proc, grace_s=0.5)
@@ -1722,7 +2389,7 @@ class ArenaManager:
         assert proc.stdout is not None
         try:
             for raw_line in proc.stdout:
-                if self.stop_event.is_set() or slot.status == "stopped":
+                if self.stop_event.is_set() or slot.status in ("stopped", "paused"):
                     break
                 ev = parse_stream_event(raw_line, json_only=json_only)
                 lines = slot.apply_stream_event(ev, time.monotonic())
@@ -1734,7 +2401,7 @@ class ArenaManager:
             except Exception:
                 pass
 
-        if self.stop_event.is_set() or slot.status == "stopped":
+        if self.stop_event.is_set() or slot.status in ("stopped", "paused"):
             self._kill_proc_group(proc, grace_s=0.5)
 
         with slot.lock:
@@ -1744,9 +2411,14 @@ class ArenaManager:
             self._append_log(slot, tail)
 
         code = proc.wait()
+        with slot.lock:
+            if slot.status == "paused":
+                slot.proc = None
+                return
         missing_rel = self._missing_deliverable(slot) if code == 0 else None
         extra_err_log = ""
         with slot.lock:
+            slot.proc = None
             slot.exit_code = code
             if slot.finished_at is None:
                 slot.finished_at = utc_now()
@@ -1798,19 +2470,32 @@ class ArenaManager:
         tel_path.parent.mkdir(parents=True, exist_ok=True)
         agents = []
         lead_engine = None
+        scene_pf_intervals = []
+        scene_pf_in = 0
+        scene_pf_s = 0.0
         for s in self.slots:
             d = s.to_dict(include_logs=False)
             wall = max(0.1, d["elapsed_s"])
             with s.lock:
                 steps = list(s.call_durations)
-            # Pure model generation time (message_start -> message_end), excluding tool execution time
-            step_sum = d["model_call_s"] if d["model_call_s"] > 0 else wall
-            decode_sum = d["decode_s"] if d["decode_s"] > 0 else step_sum
+                committed_model_s = s.model_call_seconds
+                committed_decode_s = s.decode_seconds
+                pf_s = s.prefill_seconds
+                pf_in = s.prefill_input_tokens
+                ttft_samples = list(s.ttft_samples)
+                if s.role != "engine":
+                    scene_pf_intervals.extend(s.prefill_intervals)
+                    scene_pf_in += pf_in
+                    scene_pf_s += pf_s
+            # Pure model generation time (turn_start/message_start -> message_end), excluding tool execution time
+            step_sum = committed_model_s if committed_model_s > 0 else (d["model_call_s"] if d["model_call_s"] > 0 else wall)
+            decode_sum = committed_decode_s if committed_decode_s > 0 else (d["decode_s"] if d["decode_s"] > 0 else step_sum)
             sorted_steps = sorted(steps)
             med_call = round(sorted_steps[len(sorted_steps) // 2], 2) if sorted_steps else 0.0
             max_call = round(sorted_steps[-1], 2) if sorted_steps else 0.0
             p95_idx = min(len(sorted_steps) - 1, int(round(0.95 * (len(sorted_steps) - 1)))) if sorted_steps else 0
             p95_call = round(sorted_steps[p95_idx], 2) if sorted_steps else 0.0
+            ttft_sum = round(sum(ttft_samples), 3)
             entry = {
                 "scene": s.id,
                 "calls": d["calls"],
@@ -1819,6 +2504,12 @@ class ArenaManager:
                 "cache": d["cache_read_tokens"],
                 "step_sum": round(step_sum, 3),
                 "decode_sum": round(decode_sum, 3),
+                "prefill_sum": round(pf_s, 3),
+                "prefill_input": pf_in,
+                "prefill_tok_s": d["prefill_tok_s"],
+                "ttft_sum": ttft_sum,
+                "ttft_calls": len(ttft_samples),
+                "mean_ttft_s": d["mean_ttft_s"],
                 "active_wall": round(wall, 3),
                 "steps": steps,
                 "median_call_s": med_call,
@@ -1832,9 +2523,19 @@ class ArenaManager:
                 lead_engine = entry
             else:
                 agents.append(entry)
+        scene_pf_per_agent = round(scene_pf_in / scene_pf_s, 1) if (scene_pf_s > 0.0 and scene_pf_in > 0) else 0.0
+        scene_pf_agg = compute_prefill_aggregates(scene_pf_intervals, time.monotonic(), active=False)
         payload = {
             "generated_at": utc_now(),
             "source": f"tools/arena.py live stream telemetry ({self.backend}); step_sum excludes tool execution time",
+            "prefill": {
+                "prefill_input_tokens": scene_pf_in,
+                "prefill_seconds": round(scene_pf_s, 3),
+                "prefill_wall_seconds": scene_pf_agg["prefill_wall_s"],
+                "prefill_tok_s_per_agent": scene_pf_per_agent,
+                "mean_prefill_tok_s": scene_pf_agg["mean_prefill_tok_s"],
+                "peak_prefill_tok_s": scene_pf_agg["peak_prefill_tok_s"],
+            },
             "agents": agents,
         }
         if lead_engine is not None:
@@ -1990,11 +2691,13 @@ class ArenaManager:
         with self.lock:
             if not self.slots:
                 return
-            still_running = any(s.status in ("queued", "coding") for s in self.slots)
+            still_running = any(s.status in ("queued", "coding", "paused") for s in self.slots)
             if not still_running:
                 was_running = self.running
                 if self.running:
                     self.running = False
+                self.paused = False
+                self.paused_since_mono = None
                 self.phase = "done"
                 if self.started_mono is not None and self.finished_mono is None:
                     self.finished_mono = time.monotonic()
@@ -2025,7 +2728,7 @@ class ArenaManager:
                 break
             snap = self.aggregate_snapshot(include_logs=False)
             now = time.monotonic()
-            if snap["running"] and now - last_hist >= 1.0:
+            if snap["running"] and not snap.get("paused") and now - last_hist >= 1.0:
                 last_hist = now
                 with self.lock:
                     self.history.append(
@@ -2035,7 +2738,7 @@ class ArenaManager:
                             "active": snap["active_agents"],
                         }
                     )
-            if snap["running"] and now - last_persist >= 10.0:
+            if snap["running"] and not snap.get("paused") and now - last_persist >= 10.0:
                 last_persist = now
                 try:
                     self._persist_run_telemetry()
@@ -2182,6 +2885,7 @@ class ArenaHub:
             "totals": {
                 "total_sessions": len(summaries),
                 "running_sessions": sum(1 for s in summaries if s["running"]),
+                "paused_sessions": sum(1 for s in summaries if s["running"] and s.get("paused")),
                 "total_active_agents": sum(s["active_agents"] for s in summaries),
                 "total_agents": sum(s["world_count"] for s in summaries),
                 "total_done_agents": sum(s["done_agents"] for s in summaries),
@@ -2218,6 +2922,21 @@ class ArenaHub:
             self.stop_all_sessions(grace_s=grace_s)
             return
         self.get_session(session_id).stop_all(world_id=world_id, grace_s=grace_s)
+
+    def pause_session(self, session_id=None, world_id=None, grace_s=1.5):
+        snap = self.get_session(session_id).pause_run(world_id=world_id, grace_s=grace_s)
+        self.broadcast("sessions", self.list_sessions())
+        return snap
+
+    def resume_session(self, session_id=None, world_id=None):
+        snap = self.get_session(session_id).resume_run(world_id=world_id)
+        self.broadcast("sessions", self.list_sessions())
+        return snap
+
+    def set_parallel(self, parallel, session_id=None):
+        snap = self.get_session(session_id).set_parallel(parallel)
+        self.broadcast("sessions", self.list_sessions())
+        return snap
 
     def clear_logs(self, world_id=None, session_id=None):
         self.get_session(session_id).clear_logs(world_id=world_id)
@@ -2586,6 +3305,39 @@ def make_handler(manager):
                 try:
                     state = hub.start_run(body, session_id=sid)
                     self._send_json(state)
+                except KeyError as exc:
+                    self._send_json({"error": str(exc)}, status=HTTPStatus.NOT_FOUND)
+                except Exception as exc:
+                    self._send_json({"error": str(exc)}, status=HTTPStatus.BAD_REQUEST)
+                return
+
+            if parsed.path == "/api/pause":
+                sid = body.get("session_id")
+                try:
+                    snap = hub.pause_session(session_id=sid, world_id=body.get("world_id"))
+                    self._send_json(snap)
+                except KeyError as exc:
+                    self._send_json({"error": str(exc)}, status=HTTPStatus.NOT_FOUND)
+                except Exception as exc:
+                    self._send_json({"error": str(exc)}, status=HTTPStatus.BAD_REQUEST)
+                return
+
+            if parsed.path == "/api/resume":
+                sid = body.get("session_id")
+                try:
+                    snap = hub.resume_session(session_id=sid, world_id=body.get("world_id"))
+                    self._send_json(snap)
+                except KeyError as exc:
+                    self._send_json({"error": str(exc)}, status=HTTPStatus.NOT_FOUND)
+                except Exception as exc:
+                    self._send_json({"error": str(exc)}, status=HTTPStatus.BAD_REQUEST)
+                return
+
+            if parsed.path == "/api/parallel":
+                sid = body.get("session_id")
+                try:
+                    snap = hub.set_parallel(body.get("parallel"), session_id=sid)
+                    self._send_json(snap)
                 except KeyError as exc:
                     self._send_json({"error": str(exc)}, status=HTTPStatus.NOT_FOUND)
                 except Exception as exc:

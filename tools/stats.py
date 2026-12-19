@@ -284,9 +284,25 @@ def compile_stats(root=ROOT):
         count = ver.get("rendered_voxels", info.get("count", 0))
         model_seconds = float(tel.get("step_sum", 0.0))
         decode_seconds = float(tel.get("decode_sum", 0.0))
-        ttft_total = max(0.0, model_seconds - decode_seconds) if (model_seconds and decode_seconds) else 0.0
         calls = int(tel.get("calls", 0))
-        mean_ttft = round(ttft_total / calls, 2) if calls and ttft_total else 0.0
+        if "ttft_sum" in tel:
+            ttft_total = max(0.0, float(tel.get("ttft_sum") or 0.0))
+            ttft_calls = int(tel.get("ttft_calls") or 0)
+        else:
+            ttft_total = max(0.0, model_seconds - decode_seconds) if (model_seconds and decode_seconds) else 0.0
+            ttft_calls = calls if ttft_total > 0 else 0
+        mean_ttft = round(ttft_total / ttft_calls, 2) if (ttft_calls > 0 and ttft_total > 0) else 0.0
+        if "prefill_sum" in tel:
+            prefill_seconds = max(0.0, float(tel.get("prefill_sum") or 0.0))
+            prefill_input = int(tel.get("prefill_input") or 0)
+        else:
+            prefill_seconds = ttft_total if input_tokens > 0 else 0.0
+            prefill_input = input_tokens if ttft_total > 0 else 0
+        prefill_tok_s = (
+            round(prefill_input / prefill_seconds, 2)
+            if (prefill_seconds > 0.0 and prefill_input > 0)
+            else 0.0
+        )
 
         steps = tel.get("steps") or []
         all_step_durations.extend(steps)
@@ -328,7 +344,11 @@ def compile_stats(root=ROOT):
             "cache_hit_ratio": cache_hit_ratio,
             "model_call_seconds": round(model_seconds),
             "decode_seconds": round(decode_seconds),
-            "ttft_seconds_total": round(ttft_total, 1),
+            "prefill_seconds": round(prefill_seconds, 2),
+            "prefill_input_tokens": prefill_input,
+            "prefill_tok_s": prefill_tok_s,
+            "ttft_seconds_total": round(ttft_total, 2),
+            "ttft_calls": ttft_calls,
             "mean_ttft_seconds": mean_ttft,
             "model_tok_s": round(output_tokens / model_seconds, 2) if model_seconds else 0.0,
             "decode_tok_s": round(output_tokens / decode_seconds, 2) if decode_seconds else 0.0,
@@ -368,7 +388,10 @@ def compile_stats(root=ROOT):
     total_output = sum(s["output_tokens"] for s in scenes)
     total_model_seconds = sum(s["model_call_seconds"] for s in scenes)
     total_decode_seconds = sum(s["decode_seconds"] for s in scenes)
+    total_prefill_seconds = sum(s["prefill_seconds"] for s in scenes)
+    total_prefill_input = sum(s["prefill_input_tokens"] for s in scenes)
     total_ttft_seconds = sum(s["ttft_seconds_total"] for s in scenes)
+    total_ttft_calls = sum(s["ttft_calls"] for s in scenes)
     total_calls = sum(s["model_calls"] for s in scenes)
     total_input = sum(s["input_tokens"] for s in scenes)
     total_cache = sum(s["cache_read_tokens"] for s in scenes)
@@ -378,6 +401,15 @@ def compile_stats(root=ROOT):
     per_agent_rates = [s["model_tok_s"] for s in scenes if s["model_tok_s"]]
     aggregate_model_rate = total_output / total_model_seconds if total_model_seconds else 0.0
     aggregate_decode_rate = total_output / total_decode_seconds if total_decode_seconds else 0.0
+    aggregate_prefill_per_agent = (
+        round(total_prefill_input / total_prefill_seconds, 2)
+        if (total_prefill_seconds > 0.0 and total_prefill_input > 0)
+        else 0.0
+    )
+    telem_prefill = telem_raw.get("prefill") if isinstance(telem_raw.get("prefill"), dict) else {}
+    prefill_wall_seconds = round(float(telem_prefill.get("prefill_wall_seconds") or 0.0), 2)
+    mean_prefill_tok_s = round(float(telem_prefill.get("mean_prefill_tok_s") or 0.0), 2)
+    peak_prefill_tok_s = round(float(telem_prefill.get("peak_prefill_tok_s") or 0.0), 2)
     parallel_rate = total_output / agent_team_wall if agent_team_wall else 0.0
     full_run_rate = total_output / total_wall if total_wall else 0.0
 
@@ -399,7 +431,11 @@ def compile_stats(root=ROOT):
         if all_step_durations
         else (round(max(agent_maxes), 1) if agent_maxes else 0.0)
     )
-    mean_ttft_all = round(total_ttft_seconds / total_calls, 2) if total_calls and total_ttft_seconds else 0.0
+    mean_ttft_all = (
+        round(total_ttft_seconds / total_ttft_calls, 2)
+        if (total_ttft_calls > 0 and total_ttft_seconds > 0)
+        else (round(total_ttft_seconds / total_calls, 2) if (total_calls and total_ttft_seconds) else 0.0)
+    )
 
     bench_name = run_cfg.get("benchmark") or catalog.benchmark_title(n)
     rate_lo = min(per_agent_rates) if per_agent_rates else 0.0
@@ -432,6 +468,8 @@ def compile_stats(root=ROOT):
                 "cache_hit_ratio": s["cache_hit_ratio"],
                 "model_call_seconds": s["model_call_seconds"],
                 "decode_seconds": s["decode_seconds"],
+                "prefill_seconds": s["prefill_seconds"],
+                "prefill_tok_s": s["prefill_tok_s"],
                 "mean_ttft_seconds": s["mean_ttft_seconds"],
                 "model_tok_s": s["model_tok_s"],
                 "decode_tok_s": s["decode_tok_s"],
@@ -457,6 +495,11 @@ def compile_stats(root=ROOT):
             "model_call_label": label(total_model_seconds),
             "decode_seconds": round(total_decode_seconds),
             "decode_label": label(total_decode_seconds),
+            "prefill_seconds": round(total_prefill_seconds, 2),
+            "prefill_wall_seconds": prefill_wall_seconds,
+            "prefill_tok_s_per_agent": aggregate_prefill_per_agent,
+            "mean_prefill_tok_s": mean_prefill_tok_s,
+            "peak_prefill_tok_s": peak_prefill_tok_s,
             "mean_ttft_seconds": mean_ttft_all,
             "median_call_seconds": overall_median_call,
             "p95_call_seconds": overall_p95_call,
@@ -542,6 +585,9 @@ def compile_stats(root=ROOT):
             "straggler_ratio": conc["straggler_ratio"],
             "model_tok_s_per_agent": round(aggregate_model_rate, 2),
             "decode_tok_s_per_agent": round(aggregate_decode_rate, 2),
+            "prefill_tok_s_per_agent": aggregate_prefill_per_agent,
+            "mean_prefill_tok_s": mean_prefill_tok_s,
+            "peak_prefill_tok_s": peak_prefill_tok_s,
             "mean_ttft_seconds": mean_ttft_all,
             "median_call_seconds": overall_median_call,
             "p95_call_seconds": overall_p95_call,

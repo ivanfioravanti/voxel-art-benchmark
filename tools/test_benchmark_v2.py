@@ -1467,5 +1467,538 @@ class MultiSessionArenaTests(unittest.TestCase):
             mgr.close()
 
 
+    def test_prefill_live_state_and_throughput_metrics(self):
+        slot = arena.AgentSlot({"id": "medieval-castle", "index": "01", "title": "Medieval Castle"})
+        slot.status = "coding"
+        t0 = 20000.0
+        slot.started_mono = t0
+
+        # 1. Turn starts -> agent is actively prefilling
+        slot.apply_stream_event(
+            arena.parse_stream_event(json.dumps({"type": "message_start", "message": {"role": "assistant"}})),
+            t0,
+        )
+        d_pf = slot.to_dict(now_mono=t0 + 3.5)
+        self.assertTrue(d_pf["prefilling"])
+        self.assertAlmostEqual(d_pf["live_prefill_s"], 3.5, delta=0.1)
+
+        # 2. First delta arrives at t0 + 4.0s -> prefilling ends, last_ttft_s recorded immediately
+        slot.apply_stream_event(
+            arena.parse_stream_event(
+                json.dumps({"type": "message_update", "assistantMessageEvent": {"type": "text_delta", "delta": "Hello"}})
+            ),
+            t0 + 4.0,
+        )
+        d_dec = slot.to_dict(now_mono=t0 + 5.0)
+        self.assertFalse(d_dec["prefilling"])
+        self.assertEqual(d_dec["live_prefill_s"], 0.0)
+        self.assertAlmostEqual(d_dec["last_ttft_s"], 4.0, delta=0.05)
+
+        # 3. Turn finishes with 4,000 uncached input tokens -> prefill_tok_s = 1000.0 tok/s, mean_ttft_s = 4.0s
+        slot.apply_stream_event(
+            arena.parse_stream_event(
+                json.dumps(
+                    {
+                        "type": "message_end",
+                        "message": {
+                            "id": "pf-1",
+                            "role": "assistant",
+                            "stopReason": "stop",
+                            "usage": {"input": 4000, "output": 200, "cacheRead": 12000},
+                        },
+                    }
+                )
+            ),
+            t0 + 10.0,
+        )
+        d_done = slot.to_dict(now_mono=t0 + 10.0)
+        self.assertAlmostEqual(d_done["prefill_tok_s"], 1000.0, delta=1.0)
+        self.assertAlmostEqual(d_done["mean_ttft_s"], 4.0, delta=0.05)
+        self.assertAlmostEqual(d_done["prefill_s"], 4.0, delta=0.05)
+
+        mgr = arena.ArenaManager()
+        try:
+            mgr.backend = "pi"
+            mgr.running = True
+            mgr.started_mono = t0
+            mgr.slots = [slot]
+            mgr.slots_by_id = {slot.id: slot}
+            snap = mgr.aggregate_snapshot(include_logs=False)
+            self.assertEqual(snap["prefilling_agents"], 0)
+            self.assertAlmostEqual(snap["prefill_tok_s"], 1000.0, delta=1.0)
+            self.assertAlmostEqual(snap["mean_ttft_s"], 4.0, delta=0.05)
+            self.assertAlmostEqual(snap["total_prefill_s"], 4.0, delta=0.05)
+            self.assertAlmostEqual(snap["peak_prefill_tok_s"], 1000.0, delta=1.0)
+            self.assertAlmostEqual(snap["mean_prefill_tok_s"], 1000.0, delta=1.0)
+
+            # 4. Overlapping prefill across 2 concurrent agents doubles Peak & Cluster Mean
+            # Agent 1: [t0, t0+4] 4,000 tok (1,000 tok/s)
+            # Agent 2: [t0, t0+4] 8,000 tok (2,000 tok/s) -> overlap Peak = 3,000 tok/s
+            # Agent 2 later turn: [t0+60, t0+64] 4,000 tok (1,000 tok/s) -> union wall = 8s, total = 16,000 -> Mean = 2,000 tok/s
+            agg = arena.compute_prefill_aggregates(
+                [(t0, t0 + 4.0, 4000), (t0, t0 + 4.0, 8000), (t0 + 60.0, t0 + 64.0, 4000)],
+                now_mono=t0 + 65.0,
+                prefilling_agents=2,
+                per_agent_prefill_tok_s=1333.3,
+            )
+            self.assertAlmostEqual(agg["peak_prefill_tok_s"], 3000.0, delta=1.0)
+            self.assertAlmostEqual(agg["mean_prefill_tok_s"], 2000.0, delta=1.0)
+            self.assertAlmostEqual(agg["prefill_wall_s"], 8.0, delta=0.05)
+            self.assertGreater(agg["agg_prefill_tok_s"], 2000.0)
+        finally:
+            mgr.close()
+
+    def test_prefill_edge_cases_and_invariants(self):
+        # 1. Provider holding HTTP headers / message_start until prefill finishes (Anthropic/Hunyuan/proxy):
+        #    turn_start fires at t0, message_start arrives 5.0s later, first delta 0.01s after that -> TTFT must be 5.01s, NOT 0.01s!
+        slot = arena.AgentSlot({"id": "pirate-cove", "index": "04", "title": "Pirate Cove"})
+        slot.status = "coding"
+        t0 = 30000.0
+        slot.started_mono = t0
+        slot.apply_stream_event(arena.parse_stream_event(json.dumps({"type": "turn_start"})), t0)
+        slot.apply_stream_event(arena.parse_stream_event(json.dumps({"type": "message_start", "message": {"role": "user"}})), t0 + 0.001)
+        slot.apply_stream_event(arena.parse_stream_event(json.dumps({"type": "message_end", "message": {"role": "user"}})), t0 + 0.002)
+        self.assertTrue(slot.to_dict(now_mono=t0 + 2.5)["prefilling"])
+        slot.apply_stream_event(arena.parse_stream_event(json.dumps({"type": "message_start", "message": {"role": "assistant"}})), t0 + 5.0)
+        slot.apply_stream_event(
+            arena.parse_stream_event(json.dumps({"type": "message_update", "assistantMessageEvent": {"type": "thinking_delta", "delta": "Plan"}})),
+            t0 + 5.01,
+        )
+        slot.apply_stream_event(
+            arena.parse_stream_event(
+                json.dumps(
+                    {
+                        "type": "message_end",
+                        "message": {
+                            "id": "hdr-1",
+                            "role": "assistant",
+                            "stopReason": "stop",
+                            "usage": {"input": 5010, "output": 200, "cacheRead": 10000},
+                        },
+                    }
+                )
+            ),
+            t0 + 15.0,
+        )
+        d1 = slot.to_dict(now_mono=t0 + 15.0)
+        self.assertAlmostEqual(d1["mean_ttft_s"], 5.01, delta=0.05)
+        self.assertAlmostEqual(d1["prefill_tok_s"], 1000.0, delta=5.0)
+        self.assertAlmostEqual(d1["model_call_s"], 15.0, delta=0.05)
+
+        # 2. 100% cache-hit turn (input == 0) records TTFT without diluting prefill_seconds or prefill_tok_s
+        slot.apply_stream_event(arena.parse_stream_event(json.dumps({"type": "turn_start"})), t0 + 20.0)
+        slot.apply_stream_event(
+            arena.parse_stream_event(json.dumps({"type": "message_update", "assistantMessageEvent": {"type": "text_delta", "delta": "OK"}})),
+            t0 + 21.0,
+        )
+        slot.apply_stream_event(
+            arena.parse_stream_event(
+                json.dumps(
+                    {
+                        "type": "message_end",
+                        "message": {
+                            "id": "cache-100",
+                            "role": "assistant",
+                            "stopReason": "stop",
+                            "usage": {"input": 0, "output": 50, "cacheRead": 15000},
+                        },
+                    }
+                )
+            ),
+            t0 + 22.0,
+        )
+        d2 = slot.to_dict(now_mono=t0 + 22.0)
+        self.assertAlmostEqual(d2["prefill_tok_s"], 1000.0, delta=5.0)
+        self.assertAlmostEqual(d2["prefill_s"], 5.01, delta=0.05)
+        self.assertAlmostEqual(d2["mean_ttft_s"], (5.01 + 1.0) / 2.0, delta=0.05)
+
+        # 3. cacheWrite (Anthropic/Bedrock/Vertex) counts as freshly prefilled uncached input
+        slot_cw = arena.AgentSlot({"id": "jungle-temple", "index": "05", "title": "Jungle Temple"})
+        slot_cw.status = "coding"
+        slot_cw.started_mono = t0
+        slot_cw.apply_stream_event(arena.parse_stream_event(json.dumps({"type": "turn_start"})), t0)
+        slot_cw.apply_stream_event(
+            arena.parse_stream_event(json.dumps({"type": "message_update", "assistantMessageEvent": {"type": "toolcall_start", "toolName": "list_files"}})),
+            t0 + 3.0,
+        )
+        slot_cw.apply_stream_event(
+            arena.parse_stream_event(
+                json.dumps(
+                    {
+                        "type": "message_end",
+                        "message": {
+                            "id": "cw-1",
+                            "role": "assistant",
+                            "stopReason": "toolUse",
+                            "usage": {"input": 10, "cacheWrite": 8990, "cacheRead": 3000, "output": 80},
+                        },
+                    }
+                )
+            ),
+            t0 + 4.0,
+        )
+        d_cw = slot_cw.to_dict(now_mono=t0 + 4.0)
+        self.assertEqual(d_cw["input_tokens"], 9000)
+        self.assertAlmostEqual(d_cw["prefill_tok_s"], 3000.0, delta=5.0)
+        self.assertAlmostEqual(d_cw["cache_hit_ratio"], 3000 / 12000, places=4)
+
+        # 4. Missing turn_start/message_start before first delta must NOT fabricate 0.01s TTFT or 1M tok/s prefill
+        slot_nostart = arena.AgentSlot({"id": "alpine-village", "index": "08", "title": "Alpine Village"})
+        slot_nostart.status = "coding"
+        slot_nostart.started_mono = t0
+        slot_nostart.apply_stream_event(
+            arena.parse_stream_event(json.dumps({"type": "content_block_delta", "delta": {"text": "Hello"}})),
+            t0 + 2.0,
+        )
+        slot_nostart.apply_stream_event(
+            arena.parse_stream_event(
+                json.dumps({"type": "assistant", "message": {"id": "ns-1", "usage": {"input_tokens": 12000, "output_tokens": 100}}})
+            ),
+            t0 + 5.0,
+        )
+        d_ns = slot_nostart.to_dict(now_mono=t0 + 5.0)
+        self.assertEqual(d_ns["prefill_tok_s"], 0.0)
+        self.assertEqual(d_ns["mean_ttft_s"], 0.0)
+        self.assertEqual(d_ns["last_ttft_s"], 0.0)
+
+        # 5. Fast prefill (< 0.1s): cluster Mean must equal Per-Agent Mean (no 0.1s floor inflation)
+        slot_fast = arena.AgentSlot({"id": "desert-oasis", "index": "12", "title": "Desert Oasis"})
+        slot_fast.status = "coding"
+        slot_fast.started_mono = t0
+        slot_fast.apply_stream_event(arena.parse_stream_event(json.dumps({"type": "turn_start"})), t0)
+        slot_fast.apply_stream_event(
+            arena.parse_stream_event(json.dumps({"type": "message_update", "assistantMessageEvent": {"type": "text_delta", "delta": "x"}})),
+            t0 + 0.05,
+        )
+        slot_fast.apply_stream_event(
+            arena.parse_stream_event(
+                json.dumps({"type": "message_end", "message": {"id": "fast-1", "role": "assistant", "usage": {"input": 400, "output": 20}}})
+            ),
+            t0 + 0.25,
+        )
+        d_fast = slot_fast.to_dict(now_mono=t0 + 0.25)
+        self.assertAlmostEqual(d_fast["prefill_tok_s"], 8000.0, delta=5.0)
+        agg_fast = arena.compute_prefill_aggregates(slot_fast.prefill_intervals, now_mono=t0 + 0.25)
+        self.assertAlmostEqual(agg_fast["mean_prefill_tok_s"], 8000.0, delta=5.0)
+        self.assertAlmostEqual(agg_fast["peak_prefill_tok_s"], 8000.0, delta=5.0)
+
+        # 6. Rolling live rate uses active prefill union wall time inside window (not window_s=15s),
+        #    active_est is bounded by peak_prefill_tok_s, and paused/stopped runs report 0.0 live rate
+        agg_recent = arena.compute_prefill_aggregates(
+            [(t0, t0 + 2.0, 6000)],
+            now_mono=t0 + 5.0,
+            prefilling_agents=0,
+            per_agent_prefill_tok_s=3000.0,
+            window_s=15.0,
+            active=True,
+        )
+        self.assertAlmostEqual(agg_recent["agg_prefill_tok_s"], 3000.0, delta=1.0)
+        agg_capped = arena.compute_prefill_aggregates(
+            [(t0, t0 + 2.0, 4000)],
+            now_mono=t0 + 5.0,
+            prefilling_agents=15,
+            per_agent_prefill_tok_s=2000.0,
+            active=True,
+        )
+        self.assertLessEqual(agg_capped["agg_prefill_tok_s"], agg_capped["peak_prefill_tok_s"])
+        agg_paused = arena.compute_prefill_aggregates(
+            [(t0, t0 + 2.0, 6000)],
+            now_mono=t0 + 5.0,
+            prefilling_agents=0,
+            per_agent_prefill_tok_s=3000.0,
+            active=False,
+        )
+        self.assertEqual(agg_paused["agg_prefill_tok_s"], 0.0)
+        self.assertAlmostEqual(agg_paused["mean_prefill_tok_s"], 3000.0, delta=1.0)
+        self.assertAlmostEqual(agg_paused["peak_prefill_tok_s"], 3000.0, delta=1.0)
+
+        # 7. _persist_run_telemetry + stats.compile_stats preserve exact prefill & TTFT stats
+        with tempfile.TemporaryDirectory() as tmp:
+            dest = Path(tmp) / "pf-run"
+            prepare_run.prepare("pf-run", "TestModel", worlds_count=1, parallel=1, mode="scratch", dest_root=Path(tmp))
+            (dest / "medieval-castle" / "index.html").write_text("<!doctype html><canvas></canvas>")
+            mgr = arena.ArenaManager(root=dest)
+            try:
+                mgr.backend = "pi"
+                mgr.run_dir = dest
+                slot_p = arena.AgentSlot({"id": "medieval-castle", "index": "01", "title": "Medieval Castle"})
+                slot_p.status = "done"
+                slot_p.started_at = "2026-12-19T07:00:00Z"
+                slot_p.finished_at = "2026-12-19T07:01:00Z"
+                slot_p.started_mono = t0
+                slot_p.finished_mono = t0 + 60.0
+                slot_p.apply_stream_event(arena.parse_stream_event(json.dumps({"type": "turn_start"})), t0)
+                slot_p.apply_stream_event(
+                    arena.parse_stream_event(json.dumps({"type": "message_update", "assistantMessageEvent": {"type": "text_delta", "delta": "hi"}})),
+                    t0 + 4.0,
+                )
+                slot_p.apply_stream_event(
+                    arena.parse_stream_event(
+                        json.dumps({"type": "message_end", "message": {"id": "p1", "role": "assistant", "usage": {"input": 8000, "output": 400, "cacheRead": 12000}}})
+                    ),
+                    t0 + 14.0,
+                )
+                mgr.slots = [slot_p]
+                mgr.slots_by_id = {slot_p.id: slot_p}
+                mgr._persist_run_telemetry()
+            finally:
+                mgr.close()
+            compiled = stats.compile_stats(dest)
+            self.assertAlmostEqual(compiled["totals"]["mean_ttft_seconds"], 4.0, delta=0.05)
+            self.assertAlmostEqual(compiled["totals"]["prefill_tok_s_per_agent"], 2000.0, delta=1.0)
+            self.assertAlmostEqual(compiled["totals"]["mean_prefill_tok_s"], 2000.0, delta=1.0)
+            self.assertAlmostEqual(compiled["totals"]["peak_prefill_tok_s"], 2000.0, delta=1.0)
+
+    def test_session_pause_resume_and_live_concurrency_api(self):
+        import io
+        import threading
+        import time
+        from unittest import mock
+
+        # 1. Verify build_command includes --session-dir and --session-id for Pi resume
+        cmd = arena.build_command(
+            "pi",
+            "Build world",
+            {"id": "medieval-castle"},
+            Path("/tmp"),
+            model="test-model",
+            provider="local",
+            session_dir="/tmp/run/.captures/agents/medieval-castle/pi-sessions",
+            session_id="medieval-castle",
+        )
+        self.assertIn("--session-dir", cmd)
+        self.assertIn("/tmp/run/.captures/agents/medieval-castle/pi-sessions", cmd)
+        self.assertIn("--session-id", cmd)
+        self.assertIn("medieval-castle", cmd)
+
+        # Studio Lead Engine Architect ID (__studio_engine__) must be sanitized to start/end with alphanumeric
+        studio_cmd = arena.build_command(
+            "pi",
+            "Build studio engine",
+            {"id": arena.STUDIO_ENGINE_ID},
+            Path("/tmp"),
+            model="test-model",
+            session_id=arena.STUDIO_ENGINE_ID,
+        )
+        sid_idx = studio_cmd.index("--session-id") + 1
+        self.assertEqual(studio_cmd[sid_idx], "studio_engine")
+        self.assertRegex(studio_cmd[sid_idx], r"^[A-Za-z0-9][A-Za-z0-9._-]*[A-Za-z0-9]$")
+
+        # 2. Verify Pause/Resume + Live Concurrency via HTTP endpoints
+        hub = arena.ArenaHub()
+        handler_cls = arena.make_handler(hub)
+
+        class FakeSocket:
+            def __init__(self, raw_req: bytes):
+                self._rfile = io.BytesIO(raw_req)
+                self._wfile = io.BytesIO()
+
+            def makefile(self, mode, *args, **kwargs):
+                return self._rfile if "r" in mode else self._wfile
+
+            def sendall(self, data):
+                self._wfile.write(data)
+
+        def post_json(path, payload):
+            body_bytes = json.dumps(payload).encode("utf-8")
+            raw = (
+                f"POST {path} HTTP/1.1\r\n"
+                f"Host: 127.0.0.1\r\n"
+                f"Content-Type: application/json\r\n"
+                f"Content-Length: {len(body_bytes)}\r\n\r\n"
+            ).encode("utf-8") + body_bytes
+            sock = FakeSocket(raw)
+            handler_cls(sock, ("127.0.0.1", 0), None)
+            resp = sock._wfile.getvalue()
+            head, _, resp_body = resp.partition(b"\r\n\r\n")
+            status = int(head.split(b"\r\n", 1)[0].decode("utf-8").split(" ", 2)[1])
+            return status, json.loads(resp_body.decode("utf-8"))
+
+        gate = threading.Event()
+        active_now = 0
+        max_active = 0
+        lock = threading.Lock()
+
+        def controllable_demo(mgr_self, slot, slot_idx):
+            nonlocal active_now, max_active
+            with lock:
+                active_now += 1
+                max_active = max(max_active, active_now)
+            try:
+                while slot.demo_step < 4:
+                    if mgr_self.stop_event.is_set() or slot.status in ("stopped", "paused"):
+                        return
+                    time.sleep(0.05)
+                    if gate.is_set():
+                        with slot.lock:
+                            slot.demo_step += 1
+                            slot.committed_output_tokens += 50
+                            slot.output_tokens = slot.committed_output_tokens
+                with slot.lock:
+                    if mgr_self.stop_event.is_set() or slot.status in ("stopped", "paused"):
+                        return
+                    slot.status = "done"
+                    slot.exit_code = 0
+                    slot.finished_at = arena.utc_now()
+                    slot.finished_mono = time.monotonic()
+            finally:
+                with lock:
+                    active_now -= 1
+
+        try:
+            sess = hub.get_session()
+            sid = sess.session_id
+            with mock.patch.object(arena.ArenaManager, "_run_demo_slot", controllable_demo):
+                # Start 4 worlds with parallel=1
+                code, st = post_json(
+                    "/api/start",
+                    {
+                        "session_id": sid,
+                        "count": 4,
+                        "parallel": 1,
+                        "backend": "demo",
+                        "mode": "fixed-engine",
+                        "model": "Pause Test",
+                        "auto_finalize": False,
+                    },
+                )
+                self.assertEqual(code, 200)
+                time.sleep(0.15)
+                snap1 = sess.aggregate_snapshot()
+                self.assertEqual(snap1["active_agents"], 1)
+                self.assertEqual(snap1["queued_agents"], 3)
+
+                # Scale concurrency up live from 1 -> 3
+                code_p, st_p = post_json("/api/parallel", {"session_id": sid, "parallel": 3})
+                self.assertEqual(code_p, 200)
+                self.assertEqual(st_p["parallel_agents"], 3)
+                deadline = time.monotonic() + 2.0
+                while time.monotonic() < deadline and sess.aggregate_snapshot()["active_agents"] < 3:
+                    time.sleep(0.05)
+                self.assertEqual(sess.aggregate_snapshot()["active_agents"], 3)
+
+                # Pause the session -> active drops to 0, paused=True, running=True
+                code_pause, st_pause = post_json("/api/pause", {"session_id": sid})
+                self.assertEqual(code_pause, 200)
+                self.assertTrue(st_pause["running"])
+                self.assertTrue(st_pause["paused"])
+                self.assertEqual(st_pause["active_agents"], 0)
+                self.assertEqual(st_pause["paused_agents"], 3)
+                elapsed_at_pause = st_pause["elapsed_s"]
+                time.sleep(0.25)
+                self.assertAlmostEqual(sess.aggregate_snapshot()["elapsed_s"], elapsed_at_pause, delta=0.15)
+
+                # Lower concurrency to 2 while paused, then Resume and open completion gate
+                code_p2, _ = post_json("/api/parallel", {"session_id": sid, "parallel": 2})
+                self.assertEqual(code_p2, 200)
+                gate.set()
+                code_res, st_res = post_json("/api/resume", {"session_id": sid})
+                self.assertEqual(code_res, 200)
+                self.assertFalse(st_res["paused"])
+
+                deadline = time.monotonic() + 5.0
+                while time.monotonic() < deadline and sess.running:
+                    time.sleep(0.05)
+
+                final = sess.aggregate_snapshot()
+                self.assertFalse(final["running"])
+                self.assertFalse(final["paused"])
+                self.assertEqual(final["done_agents"], 4)
+                resumed_slots = [a for a in final["agents"] if a.get("resume_count", 0) >= 1]
+                self.assertEqual(len(resumed_slots), 3)
+                self.assertGreaterEqual(max_active, 3)
+        finally:
+            hub.close_all()
+
+    def test_single_agent_pause_and_resume_preserves_other_agents(self):
+        import threading
+        import time
+        from unittest import mock
+
+        hub = arena.ArenaHub()
+        gate_all = threading.Event()
+
+        def controlled_demo(mgr_self, slot, slot_idx):
+            target_steps = 3
+            while slot.demo_step < target_steps:
+                if mgr_self.stop_event.is_set() or slot.status in ("stopped", "paused"):
+                    return
+                time.sleep(0.04)
+                if gate_all.is_set():
+                    with slot.lock:
+                        slot.demo_step += 1
+                        slot.committed_output_tokens += 40
+                        slot.output_tokens = slot.committed_output_tokens
+            with slot.lock:
+                if mgr_self.stop_event.is_set() or slot.status in ("stopped", "paused"):
+                    return
+                slot.status = "done"
+                slot.exit_code = 0
+                slot.finished_at = arena.utc_now()
+                slot.finished_mono = time.monotonic()
+
+        try:
+            sess = hub.get_session()
+            sid = sess.session_id
+            with mock.patch.object(arena.ArenaManager, "_run_demo_slot", controlled_demo):
+                # 5 worlds with parallel=3 -> 3 coding, 2 queued
+                hub.start_run(
+                    {
+                        "count": 5,
+                        "parallel": 3,
+                        "backend": "demo",
+                        "mode": "fixed-engine",
+                        "model": "Single Pause Test",
+                        "auto_finalize": False,
+                    },
+                    session_id=sid,
+                )
+                deadline = time.monotonic() + 2.0
+                while time.monotonic() < deadline and sess.aggregate_snapshot()["active_agents"] < 3:
+                    time.sleep(0.03)
+                snap0 = sess.aggregate_snapshot()
+                self.assertEqual(snap0["active_agents"], 3)
+                self.assertEqual(snap0["queued_agents"], 2)
+
+                first_id = sess.slots[0].id
+                # Pause ONLY the first active agent -> active MUST drop to 2 and NOT backfill from queued
+                st_p = hub.pause_session(session_id=sid, world_id=first_id)
+                self.assertTrue(st_p["running"])
+                self.assertFalse(st_p["paused"])
+                self.assertEqual(st_p["paused_agents"], 1)
+                time.sleep(0.25)
+                snap_held = sess.aggregate_snapshot()
+                self.assertEqual(snap_held["active_agents"], 2, "Pausing an active agent must reduce active count without backfilling")
+                self.assertEqual(snap_held["queued_agents"], 2, "Queued worlds must NOT backfill a manually paused slot")
+                self.assertEqual(snap_held["paused_agents"], 1)
+
+                # Let the remaining 4 non-paused worlds finish (still capped at 2 concurrent!)
+                gate_all.set()
+                deadline = time.monotonic() + 4.0
+                while time.monotonic() < deadline and sess.aggregate_snapshot()["done_agents"] < 4:
+                    time.sleep(0.05)
+
+                mid = sess.aggregate_snapshot()
+                self.assertEqual(mid["done_agents"], 4)
+                self.assertEqual(mid["paused_agents"], 1)
+                self.assertTrue(mid["running"], "Session must stay alive while 1 agent is individually paused")
+                self.assertEqual(sess.slots_by_id[first_id].status, "paused")
+
+                # Resume just that single agent and let it finish
+                hub.resume_session(session_id=sid, world_id=first_id)
+
+                deadline = time.monotonic() + 3.0
+                while time.monotonic() < deadline and sess.running:
+                    time.sleep(0.05)
+
+                end = sess.aggregate_snapshot()
+                self.assertFalse(end["running"])
+                self.assertEqual(end["done_agents"], 5)
+                self.assertEqual(end["paused_agents"], 0)
+                self.assertEqual(sess.slots_by_id[first_id].resume_count, 1)
+        finally:
+            hub.close_all()
+
+
 if __name__ == "__main__":
     unittest.main()
