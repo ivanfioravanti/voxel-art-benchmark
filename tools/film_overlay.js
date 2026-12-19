@@ -46,12 +46,39 @@ function fitText(c, text, weight, size, maxW, family = '"Avenir Next","Helvetica
 function canvas2d() {
   if (!cv) {
     cv = document.createElement('canvas');
+    cv.id = '__voxel_film_compositor__';
     cv.width = W; cv.height = H;
     cv.style.position = 'fixed'; cv.style.left = '-9999px'; cv.style.top = '0';
     document.body.appendChild(cv);
     ctx = cv.getContext('2d');
   }
   return ctx;
+}
+function hasWorldEngine() {
+  return Boolean(
+    window.world &&
+    typeof window.world.present === 'function' &&
+    Array.isArray(window.world.hero) &&
+    window.world.canvas
+  );
+}
+function findSceneCanvas() {
+  if (window.world && window.world.canvas && window.world.canvas !== cv) {
+    return window.world.canvas;
+  }
+  const all = Array.from(document.querySelectorAll('canvas')).filter((el) => el !== cv);
+  if (!all.length) return null;
+  let best = all[0];
+  let bestArea = (best.width || best.clientWidth || 0) * (best.height || best.clientHeight || 0);
+  for (let i = 1; i < all.length; i++) {
+    const el = all[i];
+    const area = (el.width || el.clientWidth || 0) * (el.height || el.clientHeight || 0);
+    if (area > bestArea) {
+      best = el;
+      bestArea = area;
+    }
+  }
+  return best;
 }
 function scrims(c) {
   let g = c.createLinearGradient(0, 0, 0, 200);
@@ -70,8 +97,31 @@ function scrims(c) {
   g.addColorStop(1, 'rgba(4,7,13,0)');
   c.fillStyle = g; c.fillRect(0, 0, 680, H);
 }
+function modeBadgePalette(runMode) {
+  const m = String(runMode || '').toLowerCase();
+  if (m === 'studio') {
+    return { fg: '#fde68a', bg: 'rgba(245,205,126,0.20)', bd: 'rgba(245,205,126,0.62)' };
+  }
+  if (m === 'scratch') {
+    return { fg: '#ddd6fe', bg: 'rgba(167,139,250,0.22)', bd: 'rgba(167,139,250,0.66)' };
+  }
+  return { fg: '#7dd3fc', bg: 'rgba(56,189,248,0.18)', bd: 'rgba(56,189,248,0.60)' };
+}
+function drawChip(c, x, y, text, fg, bg, bd, font = '700 12px Menlo,monospace', ph = 26, padX = 12, radius = 13) {
+  c.font = font;
+  const tw = c.measureText(text).width;
+  const pw = tw + padX * 2;
+  c.beginPath();
+  if (c.roundRect) c.roundRect(x, y, pw, ph, radius); else c.rect(x, y, pw, ph);
+  c.fillStyle = bg; c.fill();
+  c.lineWidth = 1.1; c.strokeStyle = bd; c.stroke();
+  c.fillStyle = fg; c.textBaseline = 'middle';
+  c.fillText(text, x + padX, y + ph / 2 + 0.5);
+  return pw;
+}
 function modelPill(c, opts, alpha = 1) {
-  const text = opts.model || '';
+  const effortSuffix = opts.effort ? `  ·  ${opts.effort}` : '';
+  const text = `${opts.model || ''}${effortSuffix}`;
   c.save();
   c.globalAlpha = alpha;
   c.font = '600 16px "Avenir Next","Helvetica Neue",Arial,sans-serif';
@@ -81,12 +131,40 @@ function modelPill(c, opts, alpha = 1) {
   const px = W - 64 - pw, py = 54;
   c.beginPath();
   if (c.roundRect) c.roundRect(px, py, pw, ph, 20); else c.rect(px, py, pw, ph);
-  c.fillStyle = 'rgba(6,10,18,0.58)'; c.fill();
+  c.fillStyle = 'rgba(6,10,18,0.62)'; c.fill();
   c.lineWidth = 1.2; c.strokeStyle = 'rgba(255,255,255,0.26)'; c.stroke();
   c.beginPath(); c.arc(px + 19, py + ph / 2, 4.2, 0, Math.PI * 2);
   c.fillStyle = opts.accent || '#f5cd7e'; c.fill();
   c.fillStyle = '#ffffff'; c.textBaseline = 'middle';
   c.fillText(text, px + padL, py + ph / 2 + 0.5);
+
+  // Secondary row right below the model pill: Mode (FIXED-ENGINE / STUDIO / SCRATCH) + Prompt Style
+  const chips = [];
+  if (opts.runMode) {
+    const pal = modeBadgePalette(opts.runMode);
+    chips.push({ text: String(opts.runMode).toUpperCase(), fg: pal.fg, bg: pal.bg, bd: pal.bd });
+  }
+  if (opts.promptStyle) {
+    chips.push({
+      text: `${String(opts.promptStyle).toUpperCase()} PROMPTS`,
+      fg: 'rgba(255,255,255,0.86)',
+      bg: 'rgba(6,10,18,0.56)',
+      bd: 'rgba(255,255,255,0.24)',
+    });
+  }
+  if (chips.length) {
+    const chipFont = '700 12px Menlo,monospace';
+    const chipGap = 8;
+    c.font = chipFont;
+    const widths = chips.map((ch) => c.measureText(ch.text).width + 24);
+    const totalW = widths.reduce((a, b) => a + b, 0) + chipGap * (chips.length - 1);
+    let cx = W - 64 - totalW;
+    const cy = py + ph + 10;
+    chips.forEach((ch, idx) => {
+      drawChip(c, cx, cy, ch.text, ch.fg, ch.bg, ch.bd, chipFont, 26, 12, 13);
+      cx += widths[idx] + chipGap;
+    });
+  }
   c.restore();
 }
 function titleBlock(c, opts, alpha = 1, slide = 0) {
@@ -171,8 +249,9 @@ function featureCaption(c, opts, u) {
   const fout = 1 - smooth(0.84, 0.97, u);
   const a = fin * fout;
   if (a <= 0.005) return;
-  const slide = (1 - fin) * 18;
   const feat = (opts.features || [])[opts.seg || 0] || '';
+  if (!feat) return;
+  const slide = (1 - fin) * 18;
   const accent = opts.accent || '#f5cd7e';
   c.save();
   c.globalAlpha = a;
@@ -237,11 +316,16 @@ function drawScene(t, opts) {
   const dur = opts.duration || 14;
   const seg = Math.min(3, Math.floor(t / 3.5));
   const u = Math.max(0, Math.min(1, (t - seg * 3.5) / 3.5));
-  const cam = sceneCam(world.hero, world.shots, seg, u);
-  world.present(2.0 + t, cam);
   const c = canvas2d();
   c.clearRect(0, 0, W, H);
-  c.drawImage(world.canvas, 0, 0, W, H);
+  if (hasWorldEngine()) {
+    const cam = sceneCam(world.hero, world.shots, seg, u);
+    world.present(2.0 + t, cam);
+    c.drawImage(world.canvas, 0, 0, W, H);
+  } else {
+    const src = findSceneCanvas();
+    if (src) c.drawImage(src, 0, 0, W, H);
+  }
   scrims(c);
   const fade = smooth(0, 0.32, t) * (1 - smooth(dur - 0.32, dur, t));
   titleBlock(c, opts, Math.min(1, 0.25 + fade * 1.2), 0);
@@ -262,11 +346,16 @@ function overlayReelScene(t, opts) {
   const reelDur = opts.reelDuration || (introSec + totalWorlds * segSec + (opts.outroSeconds || 1.5));
   const start = introSec + seg * segSec;
   const u = Math.max(0, Math.min(1, (t - start) / segSec));
-  const cam = reelCam(world.hero, world.shots, u, seg);
-  world.present(2.5 + t * 0.9 + seg * 0.7, cam);
   const c = canvas2d();
   c.clearRect(0, 0, W, H);
-  c.drawImage(world.canvas, 0, 0, W, H);
+  if (hasWorldEngine()) {
+    const cam = reelCam(world.hero, world.shots, u, seg);
+    world.present(2.5 + t * 0.9 + seg * 0.7, cam);
+    c.drawImage(world.canvas, 0, 0, W, H);
+  } else {
+    const src = findSceneCanvas();
+    if (src) c.drawImage(src, 0, 0, W, H);
+  }
   scrims(c);
   const fin = smooth(0, 0.18, u), fout = 1 - smooth(0.86, 1, u);
   const a = Math.min(fin, fout);
@@ -347,7 +436,8 @@ function drawIntro(t, opts) {
   c.fillStyle = 'rgba(255,255,255,0.7)';
   const totalWorlds = opts.totalWorlds || (opts.sceneNames ? opts.sceneNames.length : 8);
   const reelSec = Math.round(opts.reelDuration || 32);
-  tracked(c, `AUTONOMOUS VOXEL SCENE STUDY  ·  ${totalWorlds} WORLDS`, 122, 194, 3.2);
+  const modeSuffix = opts.runMode ? `  ·  ${String(opts.runMode).toUpperCase()} MODE` : '';
+  tracked(c, `AUTONOMOUS VOXEL SCENE STUDY  ·  ${totalWorlds} WORLDS${modeSuffix}`, 122, 194, 3.2);
   c.font = '700 96px "Avenir Next","Helvetica Neue",Arial,sans-serif';
   c.fillStyle = '#ffffff';
   c.fillText(`${totalWorlds} Worlds.`, 116, 330);
@@ -355,10 +445,20 @@ function drawIntro(t, opts) {
   c.fillText('One Voxel Benchmark.', 116, 438);
   c.font = '500 24px "Avenir Next",Arial,sans-serif';
   c.fillStyle = 'rgba(255,255,255,0.78)';
-  c.fillText(`${reelSec} seconds through ${totalWorlds} handcrafted, single-file WebGL 2 voxel worlds.`, 122, 506);
+  c.fillText(`${reelSec} seconds through ${totalWorlds} handcrafted, single-file voxel worlds.`, 122, 506);
   c.font = '600 16px Menlo,monospace';
   c.fillStyle = rgba(opts.accent || '#f5cd7e', 0.95);
-  tracked(c, (opts.model || '').toUpperCase(), 122, 566, 1.5);
+  const modelLine = `${(opts.model || '').toUpperCase()}${opts.effort ? `  ·  EFFORT: ${String(opts.effort).toUpperCase()}` : ''}`;
+  let mx = tracked(c, modelLine, 122, 566, 1.5);
+  if (opts.runMode) {
+    const pal = modeBadgePalette(opts.runMode);
+    mx += 16;
+    mx += drawChip(c, mx, 546, String(opts.runMode).toUpperCase(), pal.fg, pal.bg, pal.bd, '700 13px Menlo,monospace', 28, 12, 14) + 10;
+  }
+  if (opts.promptStyle) {
+    drawChip(c, mx, 546, `${String(opts.promptStyle).toUpperCase()} PROMPTS`, 'rgba(255,255,255,0.86)', 'rgba(255,255,255,0.08)', 'rgba(255,255,255,0.24)', '700 13px Menlo,monospace', 28, 12, 14);
+  }
+  c.textBaseline = 'alphabetic';
   const tot = opts.totals || {};
   c.font = '600 18px "Avenir Next",Arial,sans-serif';
   c.fillStyle = 'rgba(255,255,255,0.8)';
@@ -443,7 +543,17 @@ function drawOutro(t, opts) {
   c.fillStyle = 'rgba(255,255,255,0.12)'; c.fillRect(122, 596, W - 244, 1);
   c.font = '600 17px "Avenir Next",Arial,sans-serif';
   c.fillStyle = 'rgba(255,255,255,0.86)';
-  tracked(c, `${(opts.model || '').toUpperCase()}`, 122, 652, 1.5);
+  const outroModelLine = `${(opts.model || '').toUpperCase()}${opts.effort ? `  ·  EFFORT: ${String(opts.effort).toUpperCase()}` : ''}`;
+  let ox = tracked(c, outroModelLine, 122, 652, 1.5);
+  if (opts.runMode) {
+    const pal = modeBadgePalette(opts.runMode);
+    ox += 16;
+    ox += drawChip(c, ox, 632, String(opts.runMode).toUpperCase(), pal.fg, pal.bg, pal.bd, '700 13px Menlo,monospace', 28, 12, 14) + 10;
+  }
+  if (opts.promptStyle) {
+    drawChip(c, ox, 632, `${String(opts.promptStyle).toUpperCase()} PROMPTS`, 'rgba(255,255,255,0.86)', 'rgba(255,255,255,0.08)', 'rgba(255,255,255,0.24)', '700 13px Menlo,monospace', 28, 12, 14);
+  }
+  c.textBaseline = 'alphabetic';
   c.font = '500 16px Menlo,monospace';
   c.fillStyle = 'rgba(255,255,255,0.55)';
   tracked(c, `${opts.run || ''}  ·  contact-sheet.png  ·  benchmark-stats.json  ·  ${totalWorlds} × showcase.mp4`, 122, 688, 1.0);

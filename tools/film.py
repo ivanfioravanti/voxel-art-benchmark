@@ -1,11 +1,16 @@
 """Render 14-second X-ready showcase videos and a dynamic N-world highlight reel.
 
+Supports all three benchmark modes automatically:
+  1. Studio / fixed-engine (`window.world.present`)
+  2. Scratch with benchmark hook (`window.__VOXEL_BENCH__`)
+  3. Generic scratch fallback (any single-file HTML canvas scene)
+
 Usage:
   .venv/bin/python tools/film.py                # all configured showcase clips
   .venv/bin/python tools/film.py 3 7            # selected scene numbers or ids
   .venv/bin/python tools/film.py --reel         # highlight reel + showcases
   .venv/bin/python tools/film.py --reel --no-scenes
-  .venv/bin/python tools/film.py --jobs 4
+  .venv/bin/python tools/film.py --jobs 4 --root runs/my-run
 """
 
 import argparse
@@ -21,9 +26,16 @@ import catalog
 
 ROOT = Path(__file__).resolve().parents[1]
 TOOLS = ROOT / "tools"
-CAP = ROOT / ".captures" / "film"
-STATS_PATH = ROOT / "benchmark-stats.json"
 OVERLAY_JS = (TOOLS / "film_overlay.js").read_text(encoding="utf-8")
+PRESERVE_BUFFER_JS = """(() => {
+  const orig = HTMLCanvasElement.prototype.getContext;
+  HTMLCanvasElement.prototype.getContext = function(type, attrs) {
+    if (type === 'webgl' || type === 'webgl2' || type === 'experimental-webgl') {
+      attrs = Object.assign({}, attrs || {}, { preserveDrawingBuffer: true });
+    }
+    return orig.call(this, type, attrs);
+  };
+})();"""
 FFMPEG = shutil.which("ffmpeg") or "ffmpeg"
 FFPROBE = shutil.which("ffprobe") or "ffprobe"
 FPS = 30
@@ -42,14 +54,19 @@ FFMPEG_ARGS = [
 ]
 
 
-def load_stats():
-    if not STATS_PATH.exists():
-        raise SystemExit("benchmark-stats.json missing — run tools/stats.py first")
-    return json.loads(STATS_PATH.read_text(encoding="utf-8"))
+def load_stats(root=ROOT):
+    stats_path = Path(root) / "benchmark-stats.json"
+    if not stats_path.exists():
+        raise SystemExit(f"benchmark-stats.json missing in {root} — run tools/stats.py first")
+    return json.loads(stats_path.read_text(encoding="utf-8"))
 
 
-def video_tags():
-    return {w["id"]: w.get("video_tag", "VOXEL STUDY") for w in catalog.load_catalog(ROOT).get("worlds", [])}
+def catalog_worlds_by_id(root=ROOT):
+    return {w["id"]: w for w in catalog.load_catalog(root).get("worlds", [])}
+
+
+def video_tags(root=ROOT):
+    return {w["id"]: w.get("video_tag", "VOXEL STUDY") for w in catalog.load_catalog(root).get("worlds", [])}
 
 
 def reel_timing(world_count, seg_seconds=REEL_SCENE_SECONDS):
@@ -70,10 +87,40 @@ def reel_timing(world_count, seg_seconds=REEL_SCENE_SECONDS):
     }
 
 
-def scene_opts(scene, stats, mode="scene", seg=0, timing=None):
-    tags = video_tags()
+def _fallback_features(scene, cat_world):
+    feats = [f for f in (scene.get("features") or []) if f]
+    if feats:
+        return feats
+    labels = [s for s in (scene.get("shot_labels") or []) if isinstance(s, str) and s.strip()]
+    if labels:
+        return [lbl.replace("_", " ").replace("-", " ").title() for lbl in labels[:4]]
+    desc = (cat_world.get("desc") or "").strip()
+    if desc:
+        return [desc]
+    return []
+
+
+def _run_meta(stats):
+    run_mode = str(stats.get("mode") or "").strip()
+    prompt_style = str(stats.get("prompt_style") or "").strip()
+    effort = ""
+    try:
+        effort = catalog.resolve_run_effort(stats, fallback_model=stats.get("model", ""))
+        if effort == "default":
+            effort = ""
+    except Exception:
+        effort = ""
+    return run_mode, prompt_style, effort
+
+
+def scene_opts(scene, stats, mode="scene", seg=0, timing=None, root=ROOT):
+    tags = video_tags(root)
+    cat_world = catalog_worlds_by_id(root).get(scene["id"], {})
     total_worlds = len(stats.get("scenes", []))
     timing = timing or reel_timing(total_worlds)
+    subtitle = scene.get("subtitle") or cat_world.get("desc", "")
+    features = _fallback_features(scene, cat_world)
+    run_mode, prompt_style, effort = _run_meta(stats)
     return {
         "mode": mode,
         "seg": seg,
@@ -81,8 +128,8 @@ def scene_opts(scene, stats, mode="scene", seg=0, timing=None):
         "totalWorlds": total_worlds,
         "benchmarkTitle": stats.get("benchmark") or catalog.benchmark_title(total_worlds),
         "title": scene["title"],
-        "subtitle": scene.get("subtitle", ""),
-        "features": scene.get("features", []),
+        "subtitle": subtitle,
+        "features": features,
         "accent": scene.get("accent", "#f5cd7e"),
         "voxels": scene["rendered_voxels"],
         "tokens": scene["output_tokens"],
@@ -90,6 +137,9 @@ def scene_opts(scene, stats, mode="scene", seg=0, timing=None):
         "passes": scene.get("iterations", 0),
         "durationLabel": scene["duration_label"],
         "model": stats["model"],
+        "runMode": run_mode,
+        "promptStyle": prompt_style,
+        "effort": effort,
         "run": stats["run"],
         "duration": SCENE_SECONDS,
         "fps": FPS,
@@ -130,28 +180,94 @@ def finish_ffmpeg(proc, out_path):
 
 
 def prepare_page(page, url, scene_id):
+    if not getattr(page, "_preserve_buf_hooked", False):
+        page.add_init_script(PRESERVE_BUFFER_JS)
+        page._preserve_buf_hooked = True
     page.goto(f"{url}/{scene_id}/index.html?capture", wait_until="load")
-    page.wait_for_function("window.world && window.world.ready === true", timeout=60000)
-    page.wait_for_timeout(120)
+    page.wait_for_function(
+        """() => Boolean(
+          (window.world && window.world.ready === true) ||
+          (window.__VOXEL_BENCH__ && window.__VOXEL_BENCH__.ready === true) ||
+          document.querySelector('canvas')
+        )""",
+        timeout=60000,
+    )
+    page.wait_for_timeout(160)
+    info = page.evaluate(
+        """() => {
+          const hasEngine = Boolean(
+            window.world &&
+            window.world.ready === true &&
+            typeof window.world.present === 'function' &&
+            Array.isArray(window.world.hero) &&
+            window.world.canvas
+          );
+          const vb = window.__VOXEL_BENCH__ || {};
+          const w = window.world || {};
+          if (!hasEngine) {
+            try { if (typeof vb.setHudVisible === 'function') vb.setHudVisible(false); } catch (_) {}
+            try { if (typeof w.setHudVisible === 'function') w.setHudVisible(false); } catch (_) {}
+            try { if (typeof vb.setAutoOrbit === 'function') vb.setAutoOrbit(true); } catch (_) {}
+            try { if (typeof w.setAutoOrbit === 'function') w.setAutoOrbit(true); } catch (_) {}
+          }
+          const shots = Array.isArray(vb.shots) ? vb.shots : (Array.isArray(w.shots) ? w.shots : []);
+          const hasSetShot = typeof vb.setShot === 'function' || typeof w.setShot === 'function';
+          return { hasEngine, shotCount: shots.length, hasSetShot };
+        }"""
+    )
+    if not info["hasEngine"]:
+        # Wait 2 animation frames so the scene's canvas has drawn cleanly after HUD hide
+        page.evaluate(
+            "() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))"
+        )
     page.evaluate(OVERLAY_JS)
+    return info
+
+
+def _step_scratch_frame(page, seg, prev_seg, shot_count, has_set_shot):
+    """Advance a scratch scene by ~1 video frame (30fps) and switch camera shots at segment boundaries."""
+    if seg != prev_seg and has_set_shot and shot_count > 1:
+        shot_idx = seg % shot_count
+        page.evaluate(
+            """(idx) => {
+              const vb = window.__VOXEL_BENCH__;
+              const w = window.world;
+              try {
+                if (vb && typeof vb.setShot === 'function') vb.setShot(idx);
+                else if (w && typeof w.setShot === 'function') w.setShot(idx);
+              } catch (_) {}
+            }""",
+            shot_idx,
+        )
+    # Step 2 rAF ticks (~33ms at 60Hz) so live scene animations play smoothly at 30fps
+    page.evaluate(
+        "() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))"
+    )
 
 
 def render_scene_worker(task):
     """Runs inside a worker process: render one scene's 14s showcase."""
-    scene_id, scene, stats = task
+    scene_id, scene, stats, root_str = task
     import browserlib
 
+    root = Path(root_str)
+    cap_dir = root / ".captures" / "film"
     started = time.time()
-    out_path = ROOT / scene_id / "showcase.mp4"
-    CAP.mkdir(parents=True, exist_ok=True)
-    opts = scene_opts(scene, stats, mode="scene")
-    with browserlib.browser() as (b, url):
+    out_path = root / scene_id / "showcase.mp4"
+    cap_dir.mkdir(parents=True, exist_ok=True)
+    opts = scene_opts(scene, stats, mode="scene", root=root)
+    with browserlib.browser(directory=root) as (b, url):
         page = browserlib.new_page(b, W, H)
         try:
-            prepare_page(page, url, scene_id)
+            pinfo = prepare_page(page, url, scene_id)
             proc = open_ffmpeg(out_path)
             t0 = time.time()
+            prev_seg = -1
             for i in range(SCENE_FRAMES):
+                if not pinfo["hasEngine"]:
+                    seg = min(3, int((i / FPS) // 3.5))
+                    _step_scratch_frame(page, seg, prev_seg, pinfo["shotCount"], pinfo["hasSetShot"])
+                    prev_seg = seg
                 data = page.evaluate("([i,o])=>window.__filmFrame(i,o)", [i, opts])
                 write_frame(proc, data, i)
                 if i and i % 60 == 0:
@@ -164,7 +280,7 @@ def render_scene_worker(task):
             page.close()
     meta = {
         "scene": scene_id,
-        "file": str(out_path.relative_to(ROOT)),
+        "file": str(out_path.relative_to(root)),
         "bytes": size,
         "frames": SCENE_FRAMES,
         "fps": FPS,
@@ -173,27 +289,33 @@ def render_scene_worker(task):
         "render_seconds": round(time.time() - started, 1),
         "finished_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
     }
-    (CAP / f"{scene_id}.json").write_text(json.dumps(meta, indent=2) + "\n")
+    (cap_dir / f"{scene_id}.json").write_text(json.dumps(meta, indent=2) + "\n")
     return meta
 
 
-def render_scene(scene_id, stats, jobs=4):
+def render_scene(scene_id, stats, jobs=4, root=ROOT):
     scene = next(s for s in stats["scenes"] if s["id"] == scene_id)
-    return render_scene_worker((scene_id, scene, stats))
+    return render_scene_worker((scene_id, scene, stats, str(Path(root).resolve())))
 
 
-def render_reel(stats):
+def render_reel(stats, root=ROOT):
     """Render the N-world highlight reel: intro card, N hero cuts, outro card."""
     import browserlib
 
+    root = Path(root).resolve()
+    cap_dir = root / ".captures" / "film"
     started = time.time()
-    CAP.mkdir(parents=True, exist_ok=True)
-    out_path = ROOT / "highlight-reel.mp4"
+    cap_dir.mkdir(parents=True, exist_ok=True)
+    out_path = root / "highlight-reel.mp4"
     scenes = stats["scenes"]
     n = len(scenes)
     timing = reel_timing(n)
+    run_mode, prompt_style, effort = _run_meta(stats)
     base_opts = {
         "model": stats["model"],
+        "runMode": run_mode,
+        "promptStyle": prompt_style,
+        "effort": effort,
         "run": stats["run"],
         "totals": stats["totals"],
         "totalWorlds": n,
@@ -209,7 +331,7 @@ def render_reel(stats):
     intro_frames = timing["intro_frames"]
     seg_frames = timing["seg_frames"]
     outro_frames = timing["outro_frames"]
-    with browserlib.browser() as (b, url):
+    with browserlib.browser(directory=root) as (b, url):
         page = browserlib.new_page(b, W, H)
         try:
             prepare_page(page, url, scenes[0]["id"])
@@ -221,9 +343,15 @@ def render_reel(stats):
             print(f"  [reel] intro {intro_frames} frames ({time.time()-t0:.1f}s)", flush=True)
             frame_idx = intro_frames
             for si, scene in enumerate(scenes):
-                prepare_page(page, url, scene["id"])
-                opts = scene_opts(scene, stats, mode="reel-scene", seg=si, timing=timing)
-                for _ in range(seg_frames):
+                pinfo = prepare_page(page, url, scene["id"])
+                opts = scene_opts(scene, stats, mode="reel-scene", seg=si, timing=timing, root=root)
+                prev_sub = -1
+                for f_in_seg in range(seg_frames):
+                    if not pinfo["hasEngine"]:
+                        # Optionally switch from hero (shot 0) to shot 1 halfway through the 3s cut
+                        sub_shot = 1 if (f_in_seg >= seg_frames // 2 and pinfo["shotCount"] > 1) else 0
+                        _step_scratch_frame(page, sub_shot, prev_sub, pinfo["shotCount"], pinfo["hasSetShot"])
+                        prev_sub = sub_shot
                     data = page.evaluate("([i,o])=>window.__filmFrame(i,o)", [frame_idx, opts])
                     write_frame(proc, data, frame_idx)
                     frame_idx += 1
@@ -249,7 +377,7 @@ def render_reel(stats):
         "render_seconds": round(time.time() - started, 1),
         "finished_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
     }
-    (CAP / "reel.json").write_text(json.dumps(meta, indent=2) + "\n")
+    (cap_dir / "reel.json").write_text(json.dumps(meta, indent=2) + "\n")
     return meta
 
 
@@ -259,8 +387,10 @@ def main():
     ap.add_argument("--reel", action="store_true")
     ap.add_argument("--jobs", type=int, default=4)
     ap.add_argument("--no-scenes", action="store_true")
+    ap.add_argument("--root", default=str(ROOT), help="run directory root")
     args = ap.parse_args()
-    stats = load_stats()
+    root = Path(args.root).resolve()
+    stats = load_stats(root)
     order = [s["id"] for s in stats["scenes"]]
     selected = []
     for a in args.scenes:
@@ -272,18 +402,24 @@ def main():
             raise SystemExit(f"Unknown scene {a}")
     t_all = time.time()
     if args.reel:
-        meta = render_reel(stats)
+        meta = render_reel(stats, root=root)
         print(f"[reel] OK · {meta['frames']} frames · {meta['bytes']/1e6:.1f} MB · {meta['render_seconds']}s", flush=True)
     if not args.no_scenes:
         targets = selected or order
         started = time.time()
         if args.jobs <= 1 or len(targets) == 1:
             for sid in targets:
-                meta = render_scene(sid, stats)
+                meta = render_scene(sid, stats, root=root)
                 print(f"[{sid}] OK · {meta['frames']} frames · {meta['bytes']/1e6:.1f} MB · {meta['render_seconds']}s", flush=True)
         else:
             with ProcessPoolExecutor(max_workers=min(args.jobs, len(targets))) as pool:
-                futs = {pool.submit(render_scene_worker, (sid, next(s for s in stats["scenes"] if s["id"] == sid), stats)): sid for sid in targets}
+                futs = {
+                    pool.submit(
+                        render_scene_worker,
+                        (sid, next(s for s in stats["scenes"] if s["id"] == sid), stats, str(root)),
+                    ): sid
+                    for sid in targets
+                }
                 for fut in as_completed(futs):
                     sid = futs[fut]
                     try:
