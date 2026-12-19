@@ -244,6 +244,270 @@
     }
     .session-stop-all:hover { background: rgba(251, 113, 133, 0.24); }
     .session-stop-all.hidden { display: none; }
+    .session-util-btn {
+      appearance: none;
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      height: 26px;
+      padding: 0 10px;
+      border-radius: 7px;
+      border: 1px solid rgba(56, 189, 248, 0.34);
+      background: rgba(56, 189, 248, 0.1);
+      color: #bae6fd;
+      font-family: var(--sans);
+      font-size: 11px;
+      font-weight: 600;
+      text-decoration: none;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: background 0.14s, border-color 0.14s, color 0.14s;
+    }
+    .session-util-btn:hover {
+      background: rgba(56, 189, 248, 0.2);
+      border-color: rgba(56, 189, 248, 0.58);
+      color: #f0f9ff;
+    }
+    .session-util-btn.gold {
+      border-color: rgba(245, 205, 126, 0.36);
+      background: rgba(245, 205, 126, 0.1);
+      color: #fef3c7;
+    }
+    .session-util-btn.gold:hover {
+      background: rgba(245, 205, 126, 0.2);
+      border-color: rgba(245, 205, 126, 0.6);
+    }
+    .runs-count-pill {
+      font-family: var(--mono);
+      font-size: 9.5px;
+      font-weight: 700;
+      padding: 1px 5px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.12);
+      color: #e0f2fe;
+    }
+
+    /* ---------------- Local Past Runs Reviewer Modal ---------------- */
+    #runsModalBackdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(3, 5, 10, 0.78);
+      backdrop-filter: blur(8px);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      z-index: 60;
+      padding: 20px;
+    }
+    #runsModalBackdrop.open { display: flex; }
+    .runs-modal {
+      width: min(1140px, 96vw);
+      height: min(820px, 90vh);
+      background: #0b101b;
+      border: 1px solid rgba(148, 163, 184, 0.24);
+      border-radius: 14px;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      box-shadow: 0 28px 80px rgba(0, 0, 0, 0.65);
+    }
+    .runs-head {
+      padding: 13px 16px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      background: rgba(15, 22, 36, 0.85);
+    }
+    .runs-head-left {
+      display: flex;
+      align-items: baseline;
+      gap: 10px;
+      min-width: 0;
+    }
+    .runs-head-left strong {
+      font-size: 14.5px;
+      letter-spacing: -0.01em;
+    }
+    .runs-head-sub {
+      font-family: var(--mono);
+      font-size: 11px;
+      color: var(--muted);
+    }
+    .runs-toolbar {
+      padding: 10px 16px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      gap: 8px 10px;
+      flex-wrap: wrap;
+      background: rgba(10, 15, 26, 0.85);
+    }
+    #runsSearchInput {
+      flex: 1 1 220px;
+      min-width: 180px;
+      height: 30px;
+      padding: 0 10px;
+      border-radius: 7px;
+      border: 1px solid var(--border);
+      background: #070a12;
+      color: var(--text);
+      font-family: var(--mono);
+      font-size: 11.5px;
+    }
+    #runsSearchInput:focus {
+      outline: none;
+      border-color: rgba(56, 189, 248, 0.55);
+    }
+    .runs-chip {
+      appearance: none;
+      height: 26px;
+      padding: 0 9px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: rgba(255, 255, 255, 0.03);
+      color: var(--muted);
+      font-family: var(--mono);
+      font-size: 10.5px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .runs-chip.active {
+      color: #e0f2fe;
+      border-color: rgba(56, 189, 248, 0.55);
+      background: rgba(56, 189, 248, 0.16);
+    }
+    .runs-toggle-lbl {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      font-size: 11px;
+      color: var(--muted);
+      cursor: pointer;
+      user-select: none;
+      margin-left: auto;
+    }
+    #runsList {
+      flex: 1 1 auto;
+      overflow-y: auto;
+      padding: 12px 16px 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 9px;
+    }
+    .runs-empty {
+      padding: 36px 20px;
+      text-align: center;
+      color: var(--muted);
+      font-size: 13px;
+    }
+    .run-card {
+      background: rgba(15, 22, 36, 0.72);
+      border: 1px solid rgba(148, 163, 184, 0.18);
+      border-radius: 10px;
+      padding: 11px 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      transition: border-color 0.15s, background 0.15s;
+    }
+    .run-card:hover {
+      border-color: rgba(56, 189, 248, 0.42);
+      background: rgba(18, 27, 44, 0.88);
+    }
+    .run-card.current-run {
+      border-color: rgba(52, 211, 153, 0.55);
+      box-shadow: inset 0 0 0 1px rgba(52, 211, 153, 0.16);
+    }
+    .run-card-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+    .run-card-id-row {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      flex-wrap: wrap;
+      min-width: 0;
+    }
+    .run-card-id {
+      font-family: var(--mono);
+      font-size: 12.5px;
+      font-weight: 700;
+      color: #f8fafc;
+      cursor: pointer;
+    }
+    .run-card-id:hover { color: #7dd3fc; }
+    .run-tag {
+      font-family: var(--mono);
+      font-size: 9.5px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      padding: 2px 6px;
+      border-radius: 5px;
+      border: 1px solid rgba(148, 163, 184, 0.25);
+      color: #cbd5e1;
+      background: rgba(148, 163, 184, 0.1);
+    }
+    .run-tag.mode-fixed-engine { color: #7dd3fc; border-color: rgba(56, 189, 248, 0.35); background: rgba(56, 189, 248, 0.12); }
+    .run-tag.mode-scratch { color: #c4b5fd; border-color: rgba(167, 139, 250, 0.38); background: rgba(167, 139, 250, 0.14); }
+    .run-tag.mode-studio { color: #fde68a; border-color: rgba(245, 205, 126, 0.4); background: rgba(245, 205, 126, 0.13); }
+    .run-tag.src-example { color: #86efac; border-color: rgba(52, 211, 153, 0.4); background: rgba(52, 211, 153, 0.12); }
+    .run-card-actions {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+    .run-card-meta {
+      display: flex;
+      align-items: center;
+      gap: 6px 14px;
+      flex-wrap: wrap;
+      font-family: var(--mono);
+      font-size: 11px;
+      color: var(--muted);
+    }
+    .run-card-meta strong { color: #e2e8f0; font-weight: 600; }
+    .run-card-meta .ok { color: #6ee7b7; }
+    .run-card-meta .warn { color: #fcd34d; }
+    .run-card-artifacts {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+    .run-art-link {
+      font-family: var(--mono);
+      font-size: 10px;
+      font-weight: 650;
+      padding: 2px 7px;
+      border-radius: 5px;
+      text-decoration: none;
+      color: #fef3c7;
+      background: rgba(245, 205, 126, 0.12);
+      border: 1px solid rgba(245, 205, 126, 0.35);
+    }
+    .run-art-link:hover { background: rgba(245, 205, 126, 0.24); }
+    .run-art-pill {
+      font-family: var(--mono);
+      font-size: 10px;
+      padding: 2px 7px;
+      border-radius: 5px;
+      color: var(--muted);
+      background: rgba(255, 255, 255, 0.04);
+      border: 1px solid rgba(255, 255, 255, 0.08);
+    }
+    .run-art-pill.ok {
+      color: #86efac;
+      border-color: rgba(52, 211, 153, 0.35);
+      background: rgba(52, 211, 153, 0.1);
+    }
 
     /* ---------------- Top Command & Telemetry Header ---------------- */
     header {
@@ -1361,6 +1625,8 @@
     </div>
     <div id="globalSummary" class="session-global">
       <span id="globalSummaryText" class="session-global-text"></span>
+      <button id="pastRunsBtn" class="session-util-btn" type="button" title="Browse, inspect, preview, or finalize locally stored runs in runs/ and examples/">📂 Past Runs <span id="pastRunsCount" class="runs-count-pill">…</span></button>
+      <a id="openGalleryBtn" class="session-util-btn gold" href="/gallery/" target="_blank" rel="noopener" title="Open the full interactive Gallery &amp; Side-by-Side / Blind A-B Comparator">Gallery ↗</a>
       <button id="stopAllSessionsBtn" class="session-stop-all hidden" type="button" title="Stop running agents across all sessions">Stop All Sessions</button>
     </div>
   </nav>
@@ -1634,6 +1900,7 @@
           <button id="modalTabPreview" class="btn" type="button">3D Preview</button>
           <button id="modalFullscreenBtn" class="btn" type="button" title="Toggle fullscreen 3D preview">⛶ Fullscreen</button>
           <button id="modalSaveImgBtn" class="btn" type="button" title="Save annotated PNG screenshot with model, mode, voxels, tokens &amp; world stats">📷 Save PNG</button>
+          <a id="modalShowcaseBtn" class="btn hidden" href="#" target="_blank" rel="noopener" title="Watch this world's 14s H.264 showcase video">▶ Showcase MP4</a>
           <a id="modalNewTabBtn" class="btn" href="#" target="_blank" rel="noopener" title="Open 3D scene in a separate browser tab">↗ New Tab</a>
           <button id="modalPauseBtn" class="btn warn" type="button" disabled title="Pause or resume just this agent">⏸ Pause Agent</button>
           <button id="modalStopBtn" class="btn danger" type="button" disabled>Stop Agent</button>
@@ -1644,6 +1911,31 @@
         <div id="modalStream"></div>
         <iframe id="modalPreview" title="Live 3D Preview" allow="fullscreen" allowfullscreen></iframe>
       </div>
+    </div>
+  </div>
+
+  <div id="runsModalBackdrop" role="dialog" aria-modal="true" aria-label="Local Past Runs">
+    <div class="runs-modal">
+      <div class="runs-head">
+        <div class="runs-head-left">
+          <strong>📂 Local Past Runs</strong>
+          <span id="runsHeadSub" class="runs-head-sub">Scanning runs/ and examples/…</span>
+        </div>
+        <div class="run-card-actions">
+          <a class="btn" href="/gallery/" target="_blank" rel="noopener" title="Open interactive multi-run gallery &amp; Blind A/B comparator">Side-by-Side Gallery ↗</a>
+          <button id="runsRefreshBtn" class="btn" type="button">↻ Refresh</button>
+          <button id="runsCloseBtn" class="btn" type="button">Close</button>
+        </div>
+      </div>
+      <div class="runs-toolbar">
+        <input id="runsSearchInput" type="search" placeholder="Filter by Run ID, model, hardware, mode…" autocomplete="off" />
+        <button class="runs-chip active" data-mode="all" type="button">All</button>
+        <button class="runs-chip" data-mode="fixed-engine" type="button">fixed-engine</button>
+        <button class="runs-chip" data-mode="scratch" type="button">scratch</button>
+        <button class="runs-chip" data-mode="studio" type="button">studio</button>
+        <label class="runs-toggle-lbl"><input id="runsHideEmpty" type="checkbox" checked /> Hide empty (0 built)</label>
+      </div>
+      <div id="runsList"></div>
     </div>
   </div>
 
@@ -1670,6 +1962,16 @@
     const runIdPill = document.getElementById("runIdPill");
     const runIdVal = document.getElementById("runIdVal");
     const ppRunId = document.getElementById("ppRunId");
+    const pastRunsBtn = document.getElementById("pastRunsBtn");
+    const pastRunsCount = document.getElementById("pastRunsCount");
+    const runsModalBackdrop = document.getElementById("runsModalBackdrop");
+    const runsHeadSub = document.getElementById("runsHeadSub");
+    const runsSearchInput = document.getElementById("runsSearchInput");
+    const runsHideEmpty = document.getElementById("runsHideEmpty");
+    const runsRefreshBtn = document.getElementById("runsRefreshBtn");
+    const runsCloseBtn = document.getElementById("runsCloseBtn");
+    const runsListEl = document.getElementById("runsList");
+    const modalShowcaseBtn = document.getElementById("modalShowcaseBtn");
 
     const agentCountInput = document.getElementById("agentCount");
     const parallelField = document.getElementById("parallelField");
@@ -2215,9 +2517,11 @@
         const joined = [pfRate, ttftTxt].filter(Boolean).join(" / ");
         if (joined) prefillPart = ` · ${joined}`;
       }
+      const voxPart = a.rendered_voxels > 0 ? ` · ${Number(a.rendered_voxels).toLocaleString()} voxels` : "";
+      const ratePart = a.tok_s > 0 ? `${a.tok_s.toFixed(1)} tok/s` : (a.model_tok_s > 0 ? `${a.model_tok_s.toFixed(1)} tok/s` : "0.0 tok/s");
       const runId = (lastState && lastState.run_id) ? ` · run ${lastState.run_id}` : "";
       const wallPart = a.elapsed_s != null ? ` · ${fmtWall(a.elapsed_s)}` : "";
-      return `${(a.prefilling ? "PREFILL" : (a.status || "queued").toUpperCase())}${seedPart} · ${(a.tok_s || 0).toFixed(1)} tok/s${prefillPart} · ${(a.output_tokens || 0).toLocaleString()} tokens${wallPart}${runId}${errPart}`;
+      return `${(a.prefilling ? "PREFILL" : (a.status || "queued").toUpperCase())}${seedPart}${voxPart} · ${ratePart}${prefillPart} · ${(a.output_tokens || 0).toLocaleString()} tokens${wallPart}${runId}${errPart}`;
     }
 
     function updateAgentCard(a) {
@@ -2228,9 +2532,13 @@
       node.pane.className = `pane ${a.status || "queued"}${isPrefill ? " prefill" : ""}${isEngine ? " engine-pane" : ""}`;
       if (node.rate) {
         node.rate.className = `pane-rate${isPrefill ? " prefill" : ""}`;
-        node.rate.textContent = isPrefill
-          ? `pf ${fmtSec(a.live_prefill_s)}`
-          : `${(a.tok_s || 0).toFixed(1)} t/s`;
+        if (isPrefill) {
+          node.rate.textContent = `pf ${fmtSec(a.live_prefill_s)}`;
+        } else if (a.status === "done" && !a.tok_s && a.rendered_voxels > 0) {
+          node.rate.textContent = `${fmtTok(a.rendered_voxels)} vox`;
+        } else {
+          node.rate.textContent = `${(a.tok_s || 0).toFixed(1)} t/s`;
+        }
         if (a.prefill_tok_s > 0 || a.mean_ttft_s > 0 || isPrefill) {
           const bits = [];
           if (isPrefill) bits.push(`Prefilling now: ${fmtSec(a.live_prefill_s)}`);
@@ -2335,8 +2643,9 @@
       ppLog.textContent = pp.log || pp.error || "";
       const art = pp.artifacts || {};
       const prefix = `/preview/s/${encodeURIComponent(sessionId || activeSessionId)}`;
+      const sheetFile = art.contact_sheet_file || "contact-sheet.png";
       const links = [];
-      if (art.contact_sheet) links.push(`<a class="pp-link" href="${prefix}/contact-sheet.png" target="_blank" rel="noopener">Contact Sheet ↗</a>`);
+      if (art.contact_sheet) links.push(`<a class="pp-link" href="${prefix}/${encodeURIComponent(sheetFile)}" target="_blank" rel="noopener">Contact Sheet ↗</a>`);
       if (art.highlight_reel) links.push(`<a class="pp-link" href="${prefix}/highlight-reel.mp4" target="_blank" rel="noopener">Highlight Reel MP4 ↗</a>`);
       if (art.stats) links.push(`<a class="pp-link" href="${prefix}/benchmark-stats.json" target="_blank" rel="noopener">Stats JSON ↗</a>`);
       ppLinks.innerHTML = links.join("");
@@ -3028,8 +3337,16 @@
       modalNewTabBtn.href = isEngineModal
         ? "#"
         : `/preview/s/${encodeURIComponent(activeSessionId)}/${encodeURIComponent(id)}/index.html`;
+      const showShowcase = Boolean(!isEngineModal && agent && agent.has_showcase);
+      modalShowcaseBtn.classList.toggle("hidden", !showShowcase);
+      modalShowcaseBtn.href = showShowcase
+        ? `/preview/s/${encodeURIComponent(activeSessionId)}/${encodeURIComponent(id)}/showcase.mp4`
+        : "#";
       modalPreview.src = "about:blank";
       modalBackdrop.classList.add("open");
+      if (lastState && lastState.archived && !isEngineModal && agent && agent.status === "done") {
+        openPreviewTabInModal();
+      }
     }
 
     function openPreviewTabInModal() {
@@ -4118,7 +4435,182 @@
       }
     }
 
+    let localRunsCache = [];
+    let runsModeFilter = "all";
+
+    function escHtml(text) {
+      return String(text || "").replace(/[<>&"]/g, c => ({ "<": "&lt;", ">": "&gt;", "&": "&amp;", "\"": "&quot;" }[c]));
+    }
+
+    async function refreshLocalRuns({ render = true } = {}) {
+      try {
+        const res = await fetch("/api/runs");
+        if (!res.ok) return;
+        const data = await res.json();
+        localRunsCache = Array.isArray(data.runs) ? data.runs : [];
+        const nonEmptyCount = localRunsCache.filter(r => (r.built_count || 0) > 0).length;
+        pastRunsCount.textContent = String(nonEmptyCount || localRunsCache.length);
+        if (render) renderLocalRunsList();
+      } catch (_) {}
+    }
+
+    function renderLocalRunsList() {
+      const q = (runsSearchInput.value || "").trim().toLowerCase();
+      const hideEmpty = Boolean(runsHideEmpty.checked);
+      const filtered = localRunsCache.filter(r => {
+        if (hideEmpty && (r.built_count || 0) === 0) return false;
+        if (runsModeFilter !== "all" && r.mode !== runsModeFilter) return false;
+        if (!q) return true;
+        const hay = `${r.run_id} ${r.path} ${r.model} ${r.hardware} ${r.mode} ${r.prompt_style} ${r.source}`.toLowerCase();
+        return hay.includes(q);
+      });
+      const builtRuns = localRunsCache.filter(r => (r.built_count || 0) > 0).length;
+      runsHeadSub.textContent = `${filtered.length} shown · ${builtRuns} with scenes (${localRunsCache.length} total in runs/ & examples/)`;
+      if (!filtered.length) {
+        runsListEl.innerHTML = `<div class="runs-empty">No matching local runs found. Try unchecking "Hide empty" or clearing the filter.</div>`;
+        return;
+      }
+      const curRunId = (lastState && lastState.run_id) || "";
+      runsListEl.innerHTML = "";
+      filtered.forEach(r => {
+        const art = r.artifacts || {};
+        const card = document.createElement("div");
+        card.className = `run-card${r.run_id === curRunId ? " current-run" : ""}`;
+        const builtCls = r.built_count >= r.world_count && r.world_count > 0 ? "ok" : (r.built_count > 0 ? "warn" : "");
+        const galPrefix = `/gallery/${r.path.split("/").map(encodeURIComponent).join("/")}`;
+        const sheetFile = art.contact_sheet_file || "contact-sheet.png";
+        const artBits = [];
+        if (art.contact_sheet) {
+          artBits.push(`<a class="run-art-link" href="${galPrefix}/${encodeURIComponent(sheetFile)}" target="_blank" rel="noopener">Contact Sheet ↗</a>`);
+        }
+        if (art.highlight_reel) {
+          artBits.push(`<a class="run-art-link" href="${galPrefix}/highlight-reel.mp4" target="_blank" rel="noopener">Highlight Reel ↗</a>`);
+        }
+        if (art.stats) {
+          artBits.push(`<a class="run-art-link" href="${galPrefix}/benchmark-stats.json" target="_blank" rel="noopener">Stats JSON ↗</a>`);
+        }
+        if (art.showcases > 0) {
+          artBits.push(`<span class="run-art-pill ok">${art.showcases}/${r.world_count || art.showcases} MP4s</span>`);
+        } else if (r.built_count > 0) {
+          artBits.push(`<span class="run-art-pill">No MP4s yet</span>`);
+        }
+        const datePart = (r.updated_at || "").replace("T", " ").replace("Z", " UTC").slice(0, 16);
+        const needsFinalize = r.built_count > 0 && (!art.contact_sheet || !art.highlight_reel || art.showcases < r.built_count);
+        card.innerHTML = `
+          <div class="run-card-top">
+            <div class="run-card-id-row">
+              <span class="run-card-id" title="Click to copy Run ID (${escHtml(r.path)})">${escHtml(r.run_id)}</span>
+              <span class="run-tag mode-${escHtml(r.mode)}">${escHtml(r.mode)}</span>
+              <span class="run-tag">${escHtml(r.prompt_style || "creative")}</span>
+              ${r.source === "examples" ? `<span class="run-tag src-example">example</span>` : ""}
+              ${r.effort ? `<span class="run-tag">${escHtml(r.effort)}</span>` : ""}
+            </div>
+            <div class="run-card-actions">
+              <button class="btn primary run-open-btn" type="button" title="Review all worlds, 3D previews &amp; telemetry in this session">Open</button>
+              <button class="btn run-newtab-btn" type="button" title="Open in a new Mission Control session tab">New Tab</button>
+              ${needsFinalize ? `<button class="btn run-fin-btn" type="button" title="Run capture, stats, contact-sheet &amp; MP4 rendering on this run">Finalize</button>` : ""}
+            </div>
+          </div>
+          <div class="run-card-meta">
+            <span><strong>${escHtml(r.model)}</strong>${r.hardware ? ` · ${escHtml(r.hardware)}` : ""}</span>
+            <span class="${builtCls}"><strong>${r.built_count}/${r.world_count}</strong> worlds</span>
+            ${r.rendered_voxels > 0 ? `<span><strong>${Number(r.rendered_voxels).toLocaleString()}</strong> voxels</span>` : ""}
+            ${r.output_tokens > 0 ? `<span><strong>${Number(r.output_tokens).toLocaleString()}</strong> tok</span>` : ""}
+            ${r.parallel_tok_s > 0 ? `<span><strong>${Number(r.parallel_tok_s).toFixed(1)}</strong> tok/s</span>` : ""}
+            ${r.prefill_tok_s > 0 ? `<span>pf <strong>${fmtCompactTokS(r.prefill_tok_s)}</strong> t/s</span>` : ""}
+            ${r.duration_label && r.duration_label !== "—" ? `<span>wall <strong>${escHtml(r.duration_label)}</strong></span>` : ""}
+            ${datePart ? `<span>${escHtml(datePart)}</span>` : ""}
+          </div>
+          <div class="run-card-artifacts">${artBits.join("")}</div>
+        `;
+        card.querySelector(".run-card-id").addEventListener("click", (e) => {
+          e.stopPropagation();
+          copyRunIdToClipboard(e.currentTarget, r.run_id);
+        });
+        card.querySelector(".run-open-btn").addEventListener("click", () => loadLocalRunIntoSession(r.path, { newSession: false }));
+        card.querySelector(".run-newtab-btn").addEventListener("click", () => loadLocalRunIntoSession(r.path, { newSession: true }));
+        const finBtn = card.querySelector(".run-fin-btn");
+        if (finBtn) {
+          finBtn.addEventListener("click", () => loadLocalRunIntoSession(r.path, { newSession: false, finalize: true }));
+        }
+        runsListEl.appendChild(card);
+      });
+    }
+
+    async function loadLocalRunIntoSession(runPath, { newSession = false, finalize = false } = {}) {
+      try {
+        const res = await fetch("/api/runs/load", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            path: runPath,
+            session_id: activeSessionId,
+            new_session: Boolean(newSession),
+          }),
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          alert(data.error || "Failed to load local run");
+          return;
+        }
+        runsModalBackdrop.classList.remove("open");
+        const st = data.session;
+        const sid = st.session_id;
+        sessionStates[sid] = st;
+        seedLogStoreFromState(st);
+        if (data.sessions) applySessionsPayload(data.sessions);
+        delete sessionDrafts[sid];
+        activeSessionId = sid;
+        window.location.hash = encodeURIComponent(sid);
+        logStore = getSessionLogStore(sid);
+        lastState = st;
+        previewingDraft = false;
+        restoreSessionForm(sid, st);
+        previewingDraft = false;
+        buildPanes(st.agents || []);
+        applyTick(st);
+        renderSessionTabs();
+        if (finalize) {
+          await fetch("/api/finalize", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ session_id: sid, run_dir: runPath, include_film: true }),
+          });
+        }
+      } catch (err) {
+        alert(`Failed to load run: ${err.message || err}`);
+      }
+    }
+
+    function openRunsModal() {
+      runsModalBackdrop.classList.add("open");
+      refreshLocalRuns({ render: true });
+      runsSearchInput.focus();
+    }
+
+    pastRunsBtn.addEventListener("click", openRunsModal);
+    runsCloseBtn.addEventListener("click", () => runsModalBackdrop.classList.remove("open"));
+    runsModalBackdrop.addEventListener("click", (e) => {
+      if (e.target === runsModalBackdrop) runsModalBackdrop.classList.remove("open");
+    });
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape" && runsModalBackdrop.classList.contains("open")) {
+        runsModalBackdrop.classList.remove("open");
+      }
+    });
+    runsRefreshBtn.addEventListener("click", () => refreshLocalRuns({ render: true }));
+    runsSearchInput.addEventListener("input", renderLocalRunsList);
+    runsHideEmpty.addEventListener("change", renderLocalRunsList);
+    document.querySelectorAll(".runs-chip").forEach(chip => {
+      chip.addEventListener("click", () => {
+        runsModeFilter = chip.dataset.mode || "all";
+        document.querySelectorAll(".runs-chip").forEach(c => c.classList.toggle("active", c === chip));
+        renderLocalRunsList();
+      });
+    });
+
     init();
+    refreshLocalRuns({ render: false });
   </script>
 </body>
 </html>

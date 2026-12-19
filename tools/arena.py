@@ -89,6 +89,234 @@ def utc_now():
     return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
+def _format_duration_label(seconds):
+    sec = int(round(max(0.0, float(seconds or 0.0))))
+    m, s = divmod(sec, 60)
+    if m >= 60:
+        h, m = divmod(m, 60)
+        return f"{h}h {m:02d}m"
+    return f"{m}m {s:02d}s" if m else f"{s}s"
+
+
+def _parse_iso_epoch(text):
+    if not text:
+        return None
+    try:
+        s = str(text).strip()
+        if s.endswith("Z"):
+            s = s[:-1] + "+00:00"
+        dt = datetime.fromisoformat(s)
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=timezone.utc)
+        return dt.timestamp()
+    except Exception:
+        return None
+
+
+def _safe_read_json(path):
+    try:
+        if path.is_file():
+            return json.loads(path.read_text(encoding="utf-8"))
+    except Exception:
+        pass
+    return None
+
+
+def _scan_run_artifacts(run_dir):
+    run_dir = Path(run_dir)
+    sheet_file = ""
+    if (run_dir / "contact-sheet.png").is_file():
+        sheet_file = "contact-sheet.png"
+    elif (run_dir / "contact-sheet.webp").is_file():
+        sheet_file = "contact-sheet.webp"
+    showcases = sum(1 for p in run_dir.glob("*/showcase.mp4") if p.is_file())
+    return {
+        "stats": (run_dir / "benchmark-stats.json").is_file(),
+        "contact_sheet": bool(sheet_file),
+        "contact_sheet_file": sheet_file,
+        "highlight_reel": (run_dir / "highlight-reel.mp4").is_file(),
+        "showcases": showcases,
+    }
+
+
+def resolve_local_run_dir(root, raw_path):
+    """Resolve a local run directory strictly confined inside <root>/runs/ or <root>/examples/."""
+    root = Path(root).resolve()
+    raw = str(raw_path or "").strip().strip("/")
+    if not raw or ".." in Path(raw).parts:
+        raise ValueError(f"Invalid run path: {raw_path!r}")
+    allowed_parents = [(root / "runs").resolve(), (root / "examples").resolve()]
+    candidates = []
+    if raw.startswith(("runs/", "examples/")):
+        candidates.append((root / raw).resolve())
+    else:
+        candidates.append((root / "runs" / raw).resolve())
+        candidates.append((root / "examples" / raw).resolve())
+    for cand in candidates:
+        if not cand.is_dir():
+            continue
+        for parent in allowed_parents:
+            try:
+                rel = cand.relative_to(parent)
+            except ValueError:
+                continue
+            if rel.parts and len(rel.parts) == 1:
+                return cand
+    raise FileNotFoundError(f"Local run not found: {raw_path!r}")
+
+
+def _summarize_local_run(root, run_dir, source):
+    root = Path(root).resolve()
+    run_dir = Path(run_dir).resolve()
+    run_cfg = _safe_read_json(run_dir / "tools" / "run.json") or {}
+    stats_obj = _safe_read_json(run_dir / "benchmark-stats.json") or {}
+    tel_obj = _safe_read_json(run_dir / ".captures" / "run" / "agent-telemetry.json") or {}
+
+    worlds = run_cfg.get("worlds") or [s.get("id") for s in (stats_obj.get("scenes") or []) if s.get("id")]
+    if not worlds:
+        worlds = sorted(
+            p.parent.name
+            for p in run_dir.glob("*/index.html")
+            if p.parent.name not in ("tools", "src", "docs", ".captures")
+        )
+    if not run_cfg and not stats_obj and not tel_obj and not worlds:
+        return None
+
+    built_count = 0
+    for wid in worlds:
+        if (run_dir / wid / "index.html").is_file() or (run_dir / "src" / f"{wid}.js").is_file():
+            built_count += 1
+    if not worlds:
+        built_count = sum(1 for p in run_dir.glob("*/index.html") if p.is_file())
+
+    verified_dir = run_dir / ".captures" / "run" / "verified"
+    verified_count = 0
+    error_count = 0
+    if verified_dir.is_dir():
+        for vp in verified_dir.glob("*.json"):
+            v = _safe_read_json(vp) or {}
+            verified_count += 1
+            if (v.get("browser_errors") or 0) > 0 or (v.get("console_errors") or 0) > 0 or (v.get("page_errors") or 0) > 0:
+                error_count += 1
+    elif stats_obj.get("scenes"):
+        verified_count = sum(1 for s in stats_obj["scenes"] if s.get("verified"))
+        error_count = sum(
+            1
+            for s in stats_obj["scenes"]
+            if (s.get("browser_errors") or 0) > 0 or (s.get("console_errors") or 0) > 0 or (s.get("page_errors") or 0) > 0
+        )
+
+    totals = stats_obj.get("totals") or {}
+    tel_agents = tel_obj.get("agents") or []
+    tel_pf = tel_obj.get("prefill") if isinstance(tel_obj.get("prefill"), dict) else {}
+
+    rendered_voxels = int(totals.get("rendered_voxels") or 0)
+    output_tokens = int(totals.get("output_tokens") or sum(int(a.get("output") or 0) for a in tel_agents))
+    input_tokens = int(totals.get("input_tokens") or sum(int(a.get("input") or 0) for a in tel_agents))
+    cache_tokens = int(totals.get("cache_read_tokens") or sum(int(a.get("cache") or 0) for a in tel_agents))
+    parallel_tok_s = float(totals.get("parallel_tok_s") or 0.0)
+    peak_parallel_tok_s = float(totals.get("peak_parallel_tok_s") or 0.0)
+    prefill_tok_s = float(
+        totals.get("mean_prefill_tok_s")
+        or totals.get("prefill_tok_s_per_agent")
+        or tel_pf.get("mean_prefill_tok_s")
+        or tel_pf.get("prefill_tok_s_per_agent")
+        or 0.0
+    )
+    mean_ttft_s = float(totals.get("mean_ttft_seconds") or 0.0)
+    duration_s = float(totals.get("duration_seconds") or 0.0)
+    if duration_s <= 0.0 and tel_agents:
+        starts = [t for t in (_parse_iso_epoch(a.get("started")) for a in tel_agents) if t is not None]
+        ends = [t for t in (_parse_iso_epoch(a.get("finished")) for a in tel_agents) if t is not None]
+        if starts and ends and max(ends) > min(starts):
+            duration_s = max(ends) - min(starts)
+            if output_tokens > 0 and parallel_tok_s <= 0.0:
+                parallel_tok_s = round(output_tokens / duration_s, 1)
+    duration_label = totals.get("duration_label") or (_format_duration_label(duration_s) if duration_s > 0 else "—")
+
+    artifacts = _scan_run_artifacts(run_dir)
+    try:
+        mtime = max(
+            [run_dir.stat().st_mtime]
+            + [
+                p.stat().st_mtime
+                for p in (
+                    run_dir / "benchmark-stats.json",
+                    run_dir / "contact-sheet.png",
+                    run_dir / "contact-sheet.webp",
+                    run_dir / "highlight-reel.mp4",
+                    run_dir / ".captures" / "run" / "agent-telemetry.json",
+                    run_dir / "tools" / "run.json",
+                )
+                if p.is_file()
+            ]
+        )
+    except OSError:
+        mtime = 0.0
+    updated_at = (
+        stats_obj.get("generated_at")
+        or tel_obj.get("generated_at")
+        or datetime.fromtimestamp(mtime, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    )
+
+    world_count = int(run_cfg.get("world_count") or stats_obj.get("world_count") or len(worlds))
+    parallel_agents = int(run_cfg.get("parallel_agents") or stats_obj.get("parallel_agents") or 0)
+    model = str(run_cfg.get("model") or stats_obj.get("model") or "Unknown Model")
+    hardware = str(run_cfg.get("hardware") or stats_obj.get("hardware") or "")
+    mode = str(run_cfg.get("mode") or stats_obj.get("mode") or "scratch")
+    prompt_style = str(run_cfg.get("prompt_style") or stats_obj.get("prompt_style") or catalog.DEFAULT_PROMPT_STYLE)
+    sampling = run_cfg.get("sampling") or stats_obj.get("sampling") or {}
+    effort = str(sampling.get("effort") or sampling.get("thinking") or "")
+
+    return {
+        "run_id": str(run_cfg.get("run") or stats_obj.get("run") or run_dir.name),
+        "dir_name": run_dir.name,
+        "path": str(run_dir.relative_to(root)),
+        "source": source,
+        "model": model,
+        "hardware": hardware,
+        "mode": mode,
+        "prompt_style": prompt_style,
+        "effort": effort,
+        "world_count": world_count,
+        "parallel_agents": parallel_agents,
+        "built_count": built_count,
+        "verified_count": verified_count,
+        "error_count": error_count,
+        "rendered_voxels": rendered_voxels,
+        "output_tokens": output_tokens,
+        "input_tokens": input_tokens,
+        "cache_read_tokens": cache_tokens,
+        "parallel_tok_s": round(parallel_tok_s, 1),
+        "peak_parallel_tok_s": round(peak_parallel_tok_s, 1),
+        "prefill_tok_s": round(prefill_tok_s, 1),
+        "mean_ttft_s": round(mean_ttft_s, 2),
+        "duration_seconds": round(duration_s, 1),
+        "duration_label": duration_label,
+        "updated_at": updated_at,
+        "mtime": mtime,
+        "artifacts": artifacts,
+    }
+
+
+def scan_local_runs(root=ROOT):
+    """Scan local archived runs in <root>/runs/ and <root>/examples/, sorted newest-first."""
+    root = Path(root).resolve()
+    items = []
+    for source in ("runs", "examples"):
+        parent = root / source
+        if not parent.is_dir():
+            continue
+        for child in sorted(parent.iterdir()):
+            if not child.is_dir() or child.name.startswith("."):
+                continue
+            info = _summarize_local_run(root, child, source)
+            if info is not None:
+                items.append(info)
+    items.sort(key=lambda r: (r["mtime"], r["run_id"]), reverse=True)
+    return items
+
+
 def _merge_intervals_wall(spans):
     """Return total union wall-clock duration of (start, end) intervals."""
     if not spans:
@@ -387,14 +615,9 @@ def build_worker_prompt(
     variant = world.get("variant")
     target_file = f"{wid}/index.html" if mode == "scratch" else f"src/{wid}.js"
     if max_passes:
-        if mode == "scratch":
-            pass_note = (
-                f" HARD LIMIT: at most {max_passes} browser/visual review passes total — do NOT keep polishing past pass {max_passes}."
-            )
-        else:
-            pass_note = (
-                f" HARD LIMIT: at most {max_passes} visual preview passes (hard-enforced by `tools/preview.py`, which blocks further renders once {max_passes}/{max_passes} are used)."
-            )
+        pass_note = (
+            f" HARD LIMIT: at most {max_passes} visual preview passes (hard-enforced by `tools/preview.py`, which blocks further renders once {max_passes}/{max_passes} are used)."
+        )
     else:
         pass_note = ""
     workflow_note = (
@@ -418,7 +641,9 @@ def build_worker_prompt(
     else:
         seed_note = ""
     extra = (
-        f"Build a completely self-contained single-file HTML voxel scene at `{target_file}`."
+        f"Build a completely self-contained single-file HTML voxel scene at `{target_file}` "
+        f"(expose `window.__VOXEL_BENCH__` with `ready: true`, `count`, `shots`, `setShot(index)`, and `setHudVisible(visible)` so multi-angle previews and filming work cleanly). "
+        f"Visually inspect your scene via `python3 tools/preview.py {wid}` (writes `.captures/agents/{wid}/strip.jpg` and `hero.png` — do NOT waste turns writing custom screenshot scripts)."
         if mode == "scratch"
         else f"Read `docs/SCENE_GUIDE.md` and author `{target_file}` for the shared engine. Build and preview via `python3 tools/preview.py {wid}`."
     )
@@ -871,6 +1096,9 @@ class AgentSlot:
         self.cache_read_tokens = 0
         self.calls = 0
         self.passes = 0
+        self.rendered_voxels = 0
+        self.has_showcase = False
+        self.archived_mean_ttft_s = None
         self.exit_code = None
         self.error = ""
         self.last_assistant_error = ""
@@ -1162,7 +1390,7 @@ class AgentSlot:
             mean_ttft_s = (
                 round(sum(self.ttft_samples) / len(self.ttft_samples), 2)
                 if self.ttft_samples
-                else 0.0
+                else (round(float(self.archived_mean_ttft_s), 2) if self.archived_mean_ttft_s else 0.0)
             )
             prefill_tok_s = (
                 round(self.prefill_input_tokens / self.prefill_seconds, 1)
@@ -1199,6 +1427,8 @@ class AgentSlot:
                 "cache_hit_ratio": cache_hit,
                 "calls": self.calls,
                 "passes": self.passes,
+                "rendered_voxels": self.rendered_voxels,
+                "has_showcase": self.has_showcase,
                 "resume_count": self.resume_count,
                 "tok_s": 0.0,
                 "exit_code": self.exit_code,
@@ -1263,6 +1493,8 @@ class ArenaManager:
         self.slots = []
         self.slots_by_id = {}
         self.history = collections.deque(maxlen=180)
+        self.archived = False
+        self.archived_prefill = None
         self.postproc = self._empty_postproc()
         self.postproc_proc = None
         self.subscribers = set()
@@ -1402,6 +1634,18 @@ class ArenaManager:
             window_s=ROLLING_WINDOW_S,
             active=bool(running and not paused),
         )
+        if not all_prefill_intervals and isinstance(self.archived_prefill, dict):
+            ap = self.archived_prefill
+            if ap.get("peak_prefill_tok_s"):
+                pf_agg["peak_prefill_tok_s"] = round(float(ap["peak_prefill_tok_s"]), 1)
+            if ap.get("mean_prefill_tok_s"):
+                pf_agg["mean_prefill_tok_s"] = round(float(ap["mean_prefill_tok_s"]), 1)
+            if ap.get("prefill_wall_s"):
+                pf_agg["prefill_wall_s"] = round(float(ap["prefill_wall_s"]), 2)
+            if ap.get("prefill_tok_s") and prefill_tok_s == 0.0:
+                prefill_tok_s = round(float(ap["prefill_tok_s"]), 1)
+            if ap.get("mean_ttft_s") and mean_ttft_s == 0.0:
+                mean_ttft_s = round(float(ap["mean_ttft_s"]), 2)
         scene_dicts = [a for a in agent_dicts if a.get("role") != "engine"]
         active = sum(1 for a in agent_dicts if a["status"] == "coding")
         paused_agents = sum(1 for a in agent_dicts if a["status"] == "paused")
@@ -1429,6 +1673,7 @@ class ArenaManager:
             "max_passes": self.max_passes,
             "running": running,
             "paused": paused,
+            "archived": self.archived,
             "started_at": started_at,
             "elapsed_s": elapsed,
             "world_count": world_count,
@@ -1696,6 +1941,8 @@ class ArenaManager:
             self.slots = slots
             self.slots_by_id = {s.id: s for s in slots}
             self.history.clear()
+            self.archived = False
+            self.archived_prefill = None
 
         self.broadcast("state", self.aggregate_snapshot(include_logs=True))
 
@@ -2572,14 +2819,234 @@ class ArenaManager:
         )
 
     def _scan_artifacts(self, run_dir):
-        run_dir = Path(run_dir)
-        showcases = sum(1 for p in run_dir.glob("*/showcase.mp4") if p.is_file())
-        return {
-            "stats": (run_dir / "benchmark-stats.json").is_file(),
-            "contact_sheet": (run_dir / "contact-sheet.png").is_file(),
-            "highlight_reel": (run_dir / "highlight-reel.mp4").is_file(),
-            "showcases": showcases,
+        return _scan_run_artifacts(run_dir)
+
+    def load_local_run(self, raw_path):
+        """Load an existing local run directory from runs/ or examples/ into this session for review."""
+        run_dir = resolve_local_run_dir(self.root, raw_path)
+        run_cfg = _safe_read_json(run_dir / "tools" / "run.json") or {}
+        stats_obj = _safe_read_json(run_dir / "benchmark-stats.json") or {}
+        tel_obj = _safe_read_json(run_dir / ".captures" / "run" / "agent-telemetry.json") or {}
+        cat_worlds = catalog.load_catalog(run_dir).get("worlds", []) or self.catalog_worlds()
+        cat_by_id = {w["id"]: w for w in cat_worlds}
+        scenes_by_id = {s["id"]: s for s in (stats_obj.get("scenes") or []) if s.get("id")}
+        tel_by_id = {a["scene"]: a for a in (tel_obj.get("agents") or []) if a.get("scene")}
+        specs_by_id = {sp["id"]: sp for sp in (run_cfg.get("world_specs") or []) if sp.get("id")}
+
+        world_ids = list(run_cfg.get("worlds") or [])
+        if not world_ids:
+            world_ids = [s["id"] for s in (stats_obj.get("scenes") or []) if s.get("id")]
+        if not world_ids:
+            world_ids = [a["scene"] for a in (tel_obj.get("agents") or []) if a.get("scene")]
+        if not world_ids:
+            world_ids = sorted(
+                p.parent.name
+                for p in run_dir.glob("*/index.html")
+                if p.parent.name not in ("tools", "src", "docs", ".captures")
+            )
+
+        self.stop_all()
+        now_mono = time.monotonic()
+        totals = stats_obj.get("totals") or {}
+        tel_pf = tel_obj.get("prefill") if isinstance(tel_obj.get("prefill"), dict) else {}
+        mode = str(run_cfg.get("mode") or stats_obj.get("mode") or "scratch")
+        prompt_style = str(run_cfg.get("prompt_style") or stats_obj.get("prompt_style") or catalog.DEFAULT_PROMPT_STYLE)
+        sampling = dict(run_cfg.get("sampling") or stats_obj.get("sampling") or {})
+        model = str(run_cfg.get("model") or stats_obj.get("model") or "Archived Run")
+        hardware = str(run_cfg.get("hardware") or stats_obj.get("hardware") or "")
+        run_id = str(run_cfg.get("run") or stats_obj.get("run") or run_dir.name)
+        parallel_agents = int(run_cfg.get("parallel_agents") or stats_obj.get("parallel_agents") or len(world_ids) or 1)
+        verified_dir = run_dir / ".captures" / "run" / "verified"
+
+        slots = []
+        # Include Lead Engine Architect slot if studio run recorded lead_engine telemetry
+        lead_tel = tel_obj.get("lead_engine")
+        if mode == "studio" and isinstance(lead_tel, dict):
+            lead_slot = AgentSlot(
+                {
+                    "id": STUDIO_ENGINE_ID,
+                    "base_id": STUDIO_ENGINE_ID,
+                    "index": "00",
+                    "title": "Lead Engine Architect",
+                    "tag": "Phase 0 · Shared Engine",
+                    "role": "engine",
+                }
+            )
+            lead_slot.status = "done" if (run_dir / "src" / "engine.js").is_file() else "stopped"
+            lead_slot.output_tokens = int(lead_tel.get("output") or 0)
+            lead_slot.committed_output_tokens = lead_slot.output_tokens
+            lead_slot.input_tokens = int(lead_tel.get("input") or 0)
+            lead_slot.cache_read_tokens = int(lead_tel.get("cache") or 0)
+            lead_slot.calls = int(lead_tel.get("calls") or 0)
+            lead_slot.passes = int(lead_tel.get("iterations") or 0)
+            lead_slot.model_call_seconds = float(lead_tel.get("step_sum") or 0.0)
+            lead_slot.decode_seconds = float(lead_tel.get("decode_sum") or 0.0)
+            lead_slot.prefill_seconds = float(lead_tel.get("prefill_sum") or 0.0)
+            lead_slot.prefill_input_tokens = int(lead_tel.get("prefill_input") or 0)
+            lead_slot.archived_mean_ttft_s = float(lead_tel.get("mean_ttft_s") or 0.0) or None
+            lead_slot.started_at = lead_tel.get("started")
+            lead_slot.finished_at = lead_tel.get("finished")
+            wall_l = float(lead_tel.get("active_wall") or 0.0)
+            lead_slot.started_mono = now_mono - wall_l
+            lead_slot.finished_mono = now_mono
+            lead_slot.logs.append(f"[archived] Phase 0 Lead Engine Architect · {lead_slot.output_tokens:,} output tokens · {lead_slot.calls} calls")
+            slots.append(lead_slot)
+
+        for idx, wid in enumerate(world_ids):
+            sp = specs_by_id.get(wid) or {}
+            base_id = sp.get("base_id") or wid
+            cw = cat_by_id.get(wid) or cat_by_id.get(base_id) or {}
+            sc = scenes_by_id.get(wid) or {}
+            tel = tel_by_id.get(wid) or {}
+            ver = _safe_read_json(verified_dir / f"{wid}.json") or {}
+
+            world_meta = {
+                "id": wid,
+                "base_id": base_id,
+                "index": str(sc.get("index") or cw.get("index") or f"{idx + 1:02d}"),
+                "title": str(sc.get("title") or sp.get("title") or cw.get("title") or wid.replace("-", " ").title()),
+                "tag": str(cw.get("tag") or "Voxel"),
+                "seed": sc.get("seed", sp.get("seed")),
+                "variant": sc.get("variant", sp.get("variant")),
+            }
+            slot = AgentSlot(world_meta)
+            slot.slot_idx = idx
+            has_html = (run_dir / wid / "index.html").is_file()
+            has_src = (run_dir / "src" / f"{wid}.js").is_file()
+            slot.has_showcase = (run_dir / wid / "showcase.mp4").is_file()
+            browser_errs = int(ver.get("browser_errors") or sc.get("browser_errors") or 0)
+            if has_html or has_src:
+                slot.status = "error" if browser_errs > 0 else "done"
+                if browser_errs > 0:
+                    slot.error = f"{browser_errs} browser error(s)"
+            else:
+                slot.status = "stopped"
+
+            slot.rendered_voxels = int(ver.get("rendered_voxels") or sc.get("rendered_voxels") or 0)
+            slot.output_tokens = int(sc.get("output_tokens") or tel.get("output") or 0)
+            slot.committed_output_tokens = slot.output_tokens
+            slot.input_tokens = int(sc.get("input_tokens") or tel.get("input") or 0)
+            slot.cache_read_tokens = int(sc.get("cache_read_tokens") or tel.get("cache") or 0)
+            slot.calls = int(sc.get("model_calls") or tel.get("calls") or 0)
+            slot.passes = int(sc.get("iterations") or tel.get("iterations") or 0)
+            slot.model_call_seconds = float(tel.get("step_sum") or sc.get("model_call_seconds") or 0.0)
+            slot.decode_seconds = float(tel.get("decode_sum") or sc.get("decode_seconds") or 0.0)
+            pf_s = float(tel.get("prefill_sum") or sc.get("prefill_seconds") or 0.0)
+            pf_in = int(tel.get("prefill_input") or sc.get("prefill_input_tokens") or (slot.input_tokens if pf_s > 0 else 0))
+            if pf_s <= 0.0 and slot.model_call_seconds > slot.decode_seconds > 0.0:
+                pf_s = slot.model_call_seconds - slot.decode_seconds
+                pf_in = slot.input_tokens
+            slot.prefill_seconds = pf_s
+            slot.prefill_input_tokens = pf_in
+            slot.archived_mean_ttft_s = float(tel.get("mean_ttft_s") or sc.get("mean_ttft_seconds") or 0.0) or None
+            slot.started_at = sc.get("started_at") or tel.get("started")
+            slot.finished_at = sc.get("finished_at") or tel.get("finished")
+            wall_s = float(sc.get("agent_active_seconds") or tel.get("active_wall") or sc.get("duration_seconds") or 0.0)
+            slot.started_mono = now_mono - wall_s
+            slot.finished_mono = now_mono
+
+            # Populate clean review log lines for the pane & modal Stream view
+            slot.logs.append(f"[archived] {run_id} · mode={mode} · prompts={prompt_style} · model={model}")
+            if has_html or has_src:
+                fps_txt = f" · {ver.get('fps_median') or sc.get('fps_median')} fps" if (ver.get("fps_median") or sc.get("fps_median")) else ""
+                vox_txt = f"{slot.rendered_voxels:,} voxels" if slot.rendered_voxels else "built"
+                slot.logs.append(f"[scene] {vox_txt}{fps_txt} · {browser_errs} browser errors · showcase.mp4={'YES' if slot.has_showcase else 'missing'}")
+            else:
+                slot.logs.append("[scene] Deliverable not built in this archived run")
+            if slot.output_tokens or slot.calls:
+                rate_txt = f" · {round(slot.output_tokens / slot.model_call_seconds, 1)} tok/s" if slot.model_call_seconds > 0.2 else ""
+                slot.logs.append(
+                    f"[tokens] {slot.output_tokens:,} out · {slot.input_tokens:,} uncached in · {slot.cache_read_tokens:,} cache read · {slot.calls} calls{rate_txt}"
+                )
+            if slot.archived_mean_ttft_s or (slot.prefill_seconds > 0 and slot.prefill_input_tokens > 0):
+                pf_rate = round(slot.prefill_input_tokens / slot.prefill_seconds, 1) if slot.prefill_seconds > 0 else 0.0
+                slot.logs.append(
+                    f"[prefill] {pf_rate} tok/s · mean TTFT {slot.archived_mean_ttft_s or 0:.2f}s · {slot.prefill_seconds:.1f}s prefill"
+                )
+            checks = ver.get("checks") or []
+            if checks:
+                slot.logs.append(f"[verify] PASS · {', '.join(str(c) for c in checks)}")
+            slot.logs.append("// Click this pane -> 3D Preview to explore interactively, or Save PNG / Showcase MP4")
+            slots.append(slot)
+
+        wall_total = float(totals.get("agent_team_wall_seconds") or totals.get("duration_seconds") or 0.0)
+        if wall_total <= 0.0:
+            starts = [t for t in (_parse_iso_epoch(s.started_at) for s in slots) if t is not None]
+            ends = [t for t in (_parse_iso_epoch(s.finished_at) for s in slots) if t is not None]
+            if starts and ends and max(ends) > min(starts):
+                wall_total = max(ends) - min(starts)
+            else:
+                wall_total = max((s.elapsed_s(now_mono) for s in slots), default=0.0)
+
+        artifacts = self._scan_artifacts(run_dir)
+        has_any_art = bool(artifacts["stats"] or artifacts["contact_sheet"] or artifacts["highlight_reel"] or artifacts["showcases"])
+        pp_steps = [
+            {"name": "stats", "status": "done" if artifacts["stats"] else "pending", "elapsed_s": 0.0},
+            {"name": "sheet", "status": "done" if artifacts["contact_sheet"] else "pending", "elapsed_s": 0.0},
+            {"name": "film", "status": "done" if (artifacts["highlight_reel"] or artifacts["showcases"] > 0) else "pending", "elapsed_s": 0.0},
+        ]
+        pp_state = {
+            "status": "done" if has_any_art else "idle",
+            "run_id": run_id,
+            "step": "",
+            "step_index": len(pp_steps) if has_any_art else 0,
+            "step_total": len(pp_steps),
+            "steps": pp_steps if has_any_art else [],
+            "log": (
+                f"Reviewing local run {run_id} · contact-sheet={'OK' if artifacts['contact_sheet'] else 'missing'} · "
+                f"highlight-reel={'OK' if artifacts['highlight_reel'] else 'missing'} · {artifacts['showcases']} showcase MP4s"
+                if has_any_art
+                else ""
+            ),
+            "error": "",
+            "artifacts": artifacts,
         }
+
+        archived_pf = {
+            "peak_prefill_tok_s": float(totals.get("peak_prefill_tok_s") or tel_pf.get("peak_prefill_tok_s") or 0.0),
+            "mean_prefill_tok_s": float(totals.get("mean_prefill_tok_s") or tel_pf.get("mean_prefill_tok_s") or 0.0),
+            "prefill_wall_s": float(
+                (stats_obj.get("telemetry") or {}).get("totals", {}).get("prefill_wall_seconds")
+                or tel_pf.get("prefill_wall_seconds")
+                or 0.0
+            ),
+            "prefill_tok_s": float(totals.get("prefill_tok_s_per_agent") or tel_pf.get("prefill_tok_s_per_agent") or 0.0),
+            "mean_ttft_s": float(totals.get("mean_ttft_seconds") or 0.0),
+        }
+
+        with self.lock:
+            self._run_seq += 1
+            self.run_id = run_id
+            self.run_dir = run_dir
+            self.model = model
+            self.provider = str(sampling.get("provider") or "")
+            self.thinking = str(sampling.get("thinking") or sampling.get("effort") or "")
+            self.hardware = hardware
+            self.backend = "pi"
+            self.mode = mode
+            self.prompt_style = prompt_style
+            self.sampling = sampling
+            self.parallel_agents = parallel_agents
+            self.phase = "done"
+            self.running = False
+            self.paused = False
+            self.paused_total_s = 0.0
+            self.paused_since_mono = None
+            self.started_at = stats_obj.get("generated_at") or (slots[0].started_at if slots else None)
+            self.started_mono = now_mono - max(0.0, wall_total)
+            self.finished_mono = now_mono
+            self.peak_tok_s = float(totals.get("peak_parallel_tok_s") or totals.get("parallel_tok_s") or 0.0)
+            self.agg_samples.clear()
+            self.slots = slots
+            self.slots_by_id = {s.id: s for s in slots}
+            self.history.clear()
+            self.archived = True
+            self.archived_prefill = archived_pf
+            self.postproc = pp_state
+
+        snap = self.aggregate_snapshot(include_logs=True)
+        self.broadcast("state", snap)
+        return snap
 
     def _build_postproc_plan(self, run_dir, include_film=True, film_jobs=4):
         run_dir = Path(run_dir)
@@ -2979,12 +3446,34 @@ class ArenaHub:
         return self.get_session(session_id).aggregate_snapshot(include_logs=include_logs)
 
     def start_finalize(self, run_dir=None, include_film=True, film_jobs=4, blocking=False, session_id=None):
+        resolved_dir = resolve_local_run_dir(self.root, run_dir) if (run_dir and not Path(run_dir).is_absolute()) else run_dir
         return self.get_session(session_id).start_finalize(
-            run_dir=run_dir,
+            run_dir=resolved_dir,
             include_film=include_film,
             film_jobs=film_jobs,
             blocking=blocking,
         )
+
+    def list_local_runs(self):
+        runs = scan_local_runs(self.root)
+        return {"runs": runs, "total": len(runs)}
+
+    def load_local_run(self, raw_path, session_id=None, new_session=False):
+        target_sess = None
+        if not new_session:
+            try:
+                cand = self.get_session(session_id)
+                if not cand.running:
+                    target_sess = cand
+            except KeyError:
+                target_sess = None
+        if target_sess is None:
+            run_dir = resolve_local_run_dir(self.root, raw_path)
+            created = self.create_session(name=run_dir.name[:32], broadcast_update=False)
+            target_sess = self.get_session(created["session_id"])
+        snap = target_sess.load_local_run(raw_path)
+        self.broadcast("sessions", self.list_sessions())
+        return snap
 
     def close_all(self, grace_s=1.5):
         with self.lock:
@@ -3147,18 +3636,99 @@ def make_handler(manager):
                 ".png": "image/png",
                 ".jpg": "image/jpeg",
                 ".jpeg": "image/jpeg",
+                ".webp": "image/webp",
                 ".mp4": "video/mp4",
                 ".js": "application/javascript; charset=utf-8",
                 ".css": "text/css; charset=utf-8",
                 ".md": "text/plain; charset=utf-8",
             }.get(ext, "application/octet-stream")
-            data = target.read_bytes()
+            self._send_file_bytes(target, ctype)
+
+        def _send_file_bytes(self, target, ctype, head_only=False):
+            size = target.stat().st_size
+            range_hdr = self.headers.get("Range")
+            if range_hdr and range_hdr.startswith("bytes=") and size > 0:
+                spec = range_hdr[6:].split(",", 1)[0].strip()
+                parts = spec.split("-", 1)
+                try:
+                    if parts[0] == "":
+                        length = int(parts[1])
+                        start = max(0, size - length)
+                        end = size - 1
+                    else:
+                        start = int(parts[0])
+                        end = int(parts[1]) if parts[1] else size - 1
+                    if start < 0 or start >= size or end < start:
+                        self.send_response(HTTPStatus.REQUESTED_RANGE_NOT_SATISFIABLE)
+                        self.send_header("Content-Range", f"bytes */{size}")
+                        self.end_headers()
+                        return
+                    end = min(end, size - 1)
+                    chunk_len = end - start + 1
+                    self.send_response(HTTPStatus.PARTIAL_CONTENT)
+                    self.send_header("Content-Type", ctype)
+                    self.send_header("Accept-Ranges", "bytes")
+                    self.send_header("Content-Range", f"bytes {start}-{end}/{size}")
+                    self.send_header("Content-Length", str(chunk_len))
+                    self.send_header("Cache-Control", "no-store")
+                    self.end_headers()
+                    if not head_only:
+                        with target.open("rb") as fh:
+                            fh.seek(start)
+                            self.wfile.write(fh.read(chunk_len))
+                    return
+                except ValueError:
+                    pass
             self.send_response(HTTPStatus.OK)
             self.send_header("Content-Type", ctype)
-            self.send_header("Content-Length", str(len(data)))
+            self.send_header("Accept-Ranges", "bytes")
+            self.send_header("Content-Length", str(size))
             self.send_header("Cache-Control", "no-store")
             self.end_headers()
-            self.wfile.write(data)
+            if not head_only:
+                self.wfile.write(target.read_bytes())
+
+        def _serve_gallery_asset(self, rel, head_only=False):
+            rel = (rel or "index.html").lstrip("/")
+            if not rel:
+                rel = "index.html"
+            first = rel.split("/", 1)[0]
+            if first not in ("index.html", "worlds.json", "runs", "examples", "docs") and not (hub.root / first / "index.html").is_file():
+                self.send_error(HTTPStatus.FORBIDDEN)
+                return
+            base = hub.root.resolve()
+            target = (base / rel).resolve()
+            try:
+                target.relative_to(base)
+            except ValueError:
+                self.send_error(HTTPStatus.FORBIDDEN)
+                return
+            if not target.is_file():
+                self.send_error(HTTPStatus.NOT_FOUND)
+                return
+            ext = target.suffix.lower()
+            ctype = {
+                ".html": "text/html; charset=utf-8",
+                ".json": "application/json; charset=utf-8",
+                ".png": "image/png",
+                ".jpg": "image/jpeg",
+                ".jpeg": "image/jpeg",
+                ".webp": "image/webp",
+                ".mp4": "video/mp4",
+                ".js": "application/javascript; charset=utf-8",
+                ".css": "text/css; charset=utf-8",
+                ".md": "text/plain; charset=utf-8",
+            }.get(ext, "application/octet-stream")
+            self._send_file_bytes(target, ctype, head_only=head_only)
+
+        def do_HEAD(self):
+            parsed = urlparse(self.path)
+            path = parsed.path
+            if path.startswith("/gallery/"):
+                rel = unquote(path[len("/gallery/") :])
+                self._serve_gallery_asset(rel, head_only=True)
+                return
+            self.send_error(HTTPStatus.NOT_FOUND)
 
         def do_GET(self):
             parsed = urlparse(self.path)
@@ -3204,6 +3774,21 @@ def make_handler(manager):
 
             if path == "/api/sessions":
                 self._send_json(hub.list_sessions())
+                return
+
+            if path == "/api/runs":
+                self._send_json(hub.list_local_runs())
+                return
+
+            if path == "/gallery":
+                self.send_response(HTTPStatus.FOUND)
+                self.send_header("Location", "/gallery/")
+                self.end_headers()
+                return
+
+            if path.startswith("/gallery/"):
+                rel = unquote(path[len("/gallery/") :])
+                self._serve_gallery_asset(rel)
                 return
 
             if path == "/api/pi-models":
@@ -3400,6 +3985,21 @@ def make_handler(manager):
                     self._send_json({"ok": True, "session_id": sess.session_id, "id": body.get("world_id")})
                 except KeyError as exc:
                     self._send_json({"error": str(exc)}, status=HTTPStatus.NOT_FOUND)
+                return
+
+            if parsed.path == "/api/runs/load":
+                raw_path = body.get("path") or body.get("run_id") or ""
+                try:
+                    snap = hub.load_local_run(
+                        raw_path,
+                        session_id=body.get("session_id"),
+                        new_session=bool(body.get("new_session", False)),
+                    )
+                    self._send_json({"session": snap, "sessions": hub.list_sessions()})
+                except FileNotFoundError as exc:
+                    self._send_json({"error": str(exc)}, status=HTTPStatus.NOT_FOUND)
+                except Exception as exc:
+                    self._send_json({"error": str(exc)}, status=HTTPStatus.BAD_REQUEST)
                 return
 
             if parsed.path == "/api/finalize":

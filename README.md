@@ -69,7 +69,8 @@ Launch `./start.sh` to run, monitor, and throttle parallel agent runs live from 
 - **Decode & Prefill Telemetry:** Live aggregated decode `tok/s` + sparkline, steady-state peak `tok/s`, **Prefill throughput (`tok/s`) & mean/live TTFT**, uncached input tokens, KV-cache hit rate, and per-pane `PREFILL` / `CODING` / `PAUSED` / `DONE` badges.
 - **Collapsible `Options ▾` Panel:** Keeps Pi provider/model selection (auto-loaded from `~/.pi/agent/models.json`), thinking level, model-aware sampling defaults (`Temp`, `Top-P`, `Top-K`, `↺ Defaults`), `Worlds` override, `Hardware`, `Run ID`, `Max Passes` (default `3`), and `Auto Sheet + MP4s` collapsed by default so all 24 panes fit on screen.
 - **Per-Pane World Picker & Seeded Duplicates:** Click any pane header before launch to swap worlds or duplicate the same world across multiple panes with unique auto-assigned seeds (`↻ Reroll Seeds`) for variance/ablation testing.
-- **In-Modal Live 3D Preview:** Click any pane to inspect live streaming logs or switch to **3D Preview** (with on-the-fly HTML assembly in `fixed-engine`/`studio` modes, **⛶ Fullscreen**, and **↗ New Tab**).
+- **In-Modal Live 3D Preview:** Click any pane to inspect live streaming logs or switch to **3D Preview** (with on-the-fly HTML assembly in `fixed-engine`/`studio` modes, **📷 Save PNG**, **▶ Showcase MP4**, **⛶ Fullscreen**, and **↗ New Tab**).
+- **Local Past Runs Reviewer & Built-in Gallery (`📂 Past Runs` / `Gallery ↗`):** Browse, search, and filter all locally stored runs in `runs/` and `examples/` directly inside Mission Control, load any archived run into a session tab to explore all 3D worlds, telemetry, contact sheets, and scrubbable MP4 showcases (or click **Finalize** on incomplete runs), and open the side-by-side / Blind A-B gallery right at `/gallery/` without starting a separate HTTP server.
 
 ---
 

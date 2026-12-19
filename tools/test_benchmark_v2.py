@@ -2150,7 +2150,14 @@ class MultiSessionArenaTests(unittest.TestCase):
             mode="scratch",
             max_passes=3,
         )
-        self.assertIn("HARD LIMIT: at most 3 browser/visual review passes total", p_scratch)
+        self.assertIn("HARD LIMIT: at most 3 visual preview passes", p_scratch)
+        self.assertIn("python3 tools/preview.py jungle-temple", p_scratch)
+        self.assertIn("window.__VOXEL_BENCH__", p_scratch)
+
+        with tempfile.TemporaryDirectory() as tmp2:
+            dest_s = prepare_run.prepare("scratch-preview-check", "TestModel", worlds_count=2, parallel=2, mode="scratch", dest_root=tmp2)
+            self.assertTrue((dest_s / "tools" / "preview.py").is_file())
+            self.assertFalse((dest_s / "tools" / "build.py").is_file())
 
     def test_film_scene_opts_includes_mode_prompt_style_and_effort(self):
         import film
@@ -2178,6 +2185,184 @@ class MultiSessionArenaTests(unittest.TestCase):
         self.assertEqual(opts["runMode"], "studio")
         self.assertEqual(opts["promptStyle"], "creative")
         self.assertEqual(opts["effort"], "max")
+
+    def test_local_past_runs_scanner_loader_and_http_api(self):
+        import io
+        from unittest import mock
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            # Minimal gallery index + worlds.json at root
+            (root / "index.html").write_text("<!doctype html><title>Gallery</title>")
+            (root / "worlds.json").write_text((catalog.ROOT / "worlds.json").read_text(encoding="utf-8"))
+
+            # 1. Create a stored run under runs/ with stats, contact-sheet.png, highlight-reel.mp4, showcase.mp4
+            run_dir = prepare_run.prepare(
+                "past-scratch-2w",
+                "PastModel",
+                hardware="4x DGX Spark",
+                worlds_count=2,
+                parallel=2,
+                mode="scratch",
+                dest_root=root / "runs",
+            )
+            (run_dir / "medieval-castle" / "index.html").write_text("<!doctype html><canvas></canvas>")
+            (run_dir / "medieval-castle" / "showcase.mp4").write_bytes(b"0123456789abcdef")
+            (run_dir / "contact-sheet.png").write_bytes(b"PNGDATA")
+            (run_dir / "highlight-reel.mp4").write_bytes(b"MP4REEL")
+            (run_dir / "benchmark-stats.json").write_text(
+                json.dumps(
+                    {
+                        "run": "past-scratch-2w",
+                        "model": "PastModel",
+                        "hardware": "4x DGX Spark",
+                        "mode": "scratch",
+                        "prompt_style": "creative",
+                        "world_count": 2,
+                        "parallel_agents": 2,
+                        "generated_at": "2026-12-19T12:00:00Z",
+                        "scenes": [
+                            {
+                                "id": "medieval-castle",
+                                "index": "01",
+                                "title": "Medieval Castle",
+                                "rendered_voxels": 42000,
+                                "output_tokens": 12000,
+                                "input_tokens": 3000,
+                                "cache_read_tokens": 90000,
+                                "model_calls": 6,
+                                "iterations": 2,
+                                "model_call_seconds": 120,
+                                "decode_seconds": 100,
+                                "mean_ttft_seconds": 3.33,
+                                "agent_active_seconds": 150,
+                                "browser_errors": 0,
+                                "verified": True,
+                            }
+                        ],
+                        "totals": {
+                            "rendered_voxels": 42000,
+                            "output_tokens": 12000,
+                            "parallel_tok_s": 80.0,
+                            "peak_parallel_tok_s": 110.0,
+                            "prefill_tok_s_per_agent": 900.0,
+                            "mean_prefill_tok_s": 1200.0,
+                            "peak_prefill_tok_s": 1800.0,
+                            "mean_ttft_seconds": 3.33,
+                            "duration_seconds": 150,
+                            "duration_label": "2m 30s",
+                        },
+                    }
+                )
+            )
+
+            # 2. Create an example run under examples/ with contact-sheet.webp
+            ex_dir = root / "examples" / "demo-example-1w"
+            (ex_dir / "medieval-castle").mkdir(parents=True)
+            (ex_dir / "medieval-castle" / "index.html").write_text("<!doctype html><canvas></canvas>")
+            (ex_dir / "contact-sheet.webp").write_bytes(b"WEBPDATA")
+            (ex_dir / "benchmark-stats.json").write_text(
+                json.dumps({"run": "demo-example-1w", "model": "ExampleModel", "mode": "fixed-engine", "world_count": 1, "scenes": [{"id": "medieval-castle", "title": "Medieval Castle", "rendered_voxels": 10000}], "totals": {"rendered_voxels": 10000}})
+            )
+
+            # Scanner finds both runs/ and examples/
+            scanned = arena.scan_local_runs(root)
+            by_id = {r["run_id"]: r for r in scanned}
+            self.assertIn("past-scratch-2w", by_id)
+            self.assertIn("demo-example-1w", by_id)
+            self.assertEqual(by_id["past-scratch-2w"]["built_count"], 1)
+            self.assertEqual(by_id["past-scratch-2w"]["artifacts"]["showcases"], 1)
+            self.assertEqual(by_id["past-scratch-2w"]["artifacts"]["contact_sheet_file"], "contact-sheet.png")
+            self.assertEqual(by_id["demo-example-1w"]["source"], "examples")
+            self.assertEqual(by_id["demo-example-1w"]["artifacts"]["contact_sheet_file"], "contact-sheet.webp")
+
+            # Path traversal must be rejected
+            with self.assertRaises(ValueError):
+                arena.resolve_local_run_dir(root, "../outside")
+            with self.assertRaises(FileNotFoundError):
+                arena.resolve_local_run_dir(root, "runs/does-not-exist")
+
+            # Hub + HTTP API verification
+            hub = arena.ArenaHub(root=root)
+            try:
+                handler_cls = arena.make_handler(hub)
+
+                class FakeSocket:
+                    def __init__(self, raw_req: bytes):
+                        self._rfile = io.BytesIO(raw_req)
+                        self._wfile = io.BytesIO()
+
+                    def makefile(self, mode, *args, **kwargs):
+                        return self._rfile if "r" in mode else self._wfile
+
+                    def sendall(self, data):
+                        self._wfile.write(data)
+
+                    def close(self):
+                        pass
+
+                def dispatch(method, path, payload=None, extra_headers=None):
+                    body_bytes = json.dumps(payload).encode("utf-8") if payload is not None else b""
+                    hdrs = [f"{method} {path} HTTP/1.1", "Host: 127.0.0.1"]
+                    if extra_headers:
+                        hdrs.extend(extra_headers)
+                    if payload is not None:
+                        hdrs.append("Content-Type: application/json")
+                        hdrs.append(f"Content-Length: {len(body_bytes)}")
+                    req = ("\r\n".join(hdrs) + "\r\n\r\n").encode("utf-8") + body_bytes
+                    sock = FakeSocket(req)
+                    handler_cls(sock, ("127.0.0.1", 0), mock.MagicMock())
+                    raw_resp = sock._wfile.getvalue()
+                    head, _, body = raw_resp.partition(b"\r\n\r\n")
+                    status = int(head.splitlines()[0].split()[1])
+                    return status, head.decode("utf-8", errors="replace"), body
+
+                # GET /api/runs
+                st_code, _, raw_runs = dispatch("GET", "/api/runs")
+                self.assertEqual(st_code, 200)
+                runs_resp = json.loads(raw_runs.decode("utf-8"))
+                self.assertEqual(runs_resp["total"], 2)
+
+                # POST /api/runs/load loads archived run into session-1
+                st_code, _, raw_load = dispatch("POST", "/api/runs/load", {"path": "runs/past-scratch-2w", "session_id": "session-1"})
+                self.assertEqual(st_code, 200)
+                loaded = json.loads(raw_load.decode("utf-8"))["session"]
+                self.assertTrue(loaded["archived"])
+                self.assertEqual(loaded["run_id"], "past-scratch-2w")
+                self.assertEqual(loaded["model"], "PastModel")
+                self.assertAlmostEqual(loaded["peak_prefill_tok_s"], 1800.0, delta=1.0)
+                self.assertAlmostEqual(loaded["mean_prefill_tok_s"], 1200.0, delta=1.0)
+                mc = next(a for a in loaded["agents"] if a["id"] == "medieval-castle")
+                self.assertEqual(mc["status"], "done")
+                self.assertEqual(mc["rendered_voxels"], 42000)
+                self.assertTrue(mc["has_showcase"])
+                self.assertTrue(loaded["postproc"]["artifacts"]["contact_sheet"])
+
+                # Range request on showcase.mp4 returns 206 Partial Content
+                st_code, head_txt, range_body = dispatch(
+                    "GET",
+                    "/preview/s/session-1/medieval-castle/showcase.mp4",
+                    extra_headers=["Range: bytes=0-3"],
+                )
+                self.assertEqual(st_code, 206)
+                self.assertEqual(range_body, b"0123")
+                self.assertIn("Content-Range: bytes 0-3/16", head_txt)
+
+                # /gallery/ serves index.html cleanly
+                st_code, _, gal_body = dispatch("GET", "/gallery/")
+                self.assertEqual(st_code, 200)
+                self.assertIn(b"Gallery", gal_body)
+
+                # Loading a run when active session is running opens a NEW session tab automatically
+                hub.get_session("session-1").running = True
+                st_code, _, raw_load2 = dispatch("POST", "/api/runs/load", {"path": "examples/demo-example-1w", "session_id": "session-1"})
+                self.assertEqual(st_code, 200)
+                loaded2 = json.loads(raw_load2.decode("utf-8"))["session"]
+                self.assertNotEqual(loaded2["session_id"], "session-1")
+                self.assertEqual(loaded2["run_id"], "demo-example-1w")
+                hub.get_session("session-1").running = False
+            finally:
+                hub.close_all()
 
 
 if __name__ == "__main__":
