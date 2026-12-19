@@ -1,13 +1,13 @@
 """Prepare a clean, logged N-world benchmark run with configurable parallelism and mode.
 
-Default: 16 worlds, 16 parallel agents, scratch mode, creative prompts.
+Default: 24 worlds, 4 concurrent agents, scratch mode, creative prompts.
 
 Examples:
   python3 tools/prepare_run.py my-run --model "Model Name"
-  python3 tools/prepare_run.py classic-8 --model "Model Name" --worlds 8 --parallel 8
-  python3 tools/prepare_run.py rig-16p --model "DeepSeek v4.1 Flash" --hardware "4x DGX Spark" \\
-      --worlds 16 --parallel 16 --mode fixed-engine --max-passes 4
-  python3 tools/prepare_run.py standard-16 --model "Model Name" --prompt-style standard
+  python3 tools/prepare_run.py classic-8 --model "Model Name" --worlds 8 --parallel 4
+  python3 tools/prepare_run.py rig-24w --model "DeepSeek v4.1 Flash" --hardware "4x DGX Spark" \\
+      --worlds 24 --parallel 4 --mode fixed-engine --max-passes 3
+  python3 tools/prepare_run.py standard-24 --model "Model Name" --prompt-style standard
   python3 tools/prepare_run.py custom --model "Model Name" --select 1,2,9,14 --parallel 4
 """
 
@@ -102,7 +102,9 @@ def build_start_md(
 
     budget_lines = []
     if budget.get("max_passes"):
-        budget_lines.append(f"- Max review passes per world: **{budget['max_passes']}**")
+        budget_lines.append(
+            f"- Max review passes per world: **{budget['max_passes']}** (hard-enforced by `tools/preview.py`; batch edits cleanly and finish immediately after `tools/verify.py` passes)"
+        )
     if budget.get("max_minutes"):
         budget_lines.append(f"- Max wall-clock budget: **{budget['max_minutes']} minutes**")
     if budget.get("max_output_tokens_per_world"):
@@ -191,7 +193,7 @@ def prepare(
     cat = catalog.load_catalog(ROOT)
     selected = catalog.select_worlds(cat["worlds"], count=worlds_count, select=select, allow_duplicates=True, seeds=seeds)
     n = len(selected)
-    parallel_agents = n if parallel is None else int(parallel)
+    parallel_agents = min(n, catalog.DEFAULT_PARALLEL) if parallel is None else int(parallel)
     if parallel_agents < 1:
         raise ValueError("Parallel agent count must be at least 1")
 
@@ -323,7 +325,7 @@ def main():
         "--parallel",
         type=int,
         default=None,
-        help="Number of concurrent scene-authoring agents (default: matches world count, 16 by default)",
+        help=f"Number of concurrent scene-authoring agents (default: up to {catalog.DEFAULT_PARALLEL}, capped by world count)",
     )
     parser.add_argument(
         "--mode",

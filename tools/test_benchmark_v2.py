@@ -20,8 +20,8 @@ import stats
 class CatalogAndPrepareTests(unittest.TestCase):
     def test_catalog_tiers_and_defaults(self):
         cat = catalog.load_catalog()
-        self.assertEqual(cat["default_worlds"], 16)
-        self.assertEqual(cat["default_parallel"], 16)
+        self.assertEqual(cat["default_worlds"], 24)
+        self.assertEqual(cat["default_parallel"], 4)
         self.assertEqual(len(cat["worlds"]), 24)
         # Tier 1 must stay identical to the original 8 worlds
         t1 = [w["id"] for w in cat["worlds"][:8]]
@@ -47,18 +47,18 @@ class CatalogAndPrepareTests(unittest.TestCase):
         self.assertEqual(catalog.grid_layout(24), (6, 4))
         self.assertEqual(catalog.grid_layout(32), (8, 4))
 
-    def test_prepare_default_16_and_custom_modes(self):
+    def test_prepare_default_24_and_custom_modes(self):
         with tempfile.TemporaryDirectory() as tmp:
-            # Default: 16 worlds, 16 parallel, scratch mode
-            dest16 = prepare_run.prepare("test-16w", "TestModel", dest_root=tmp)
-            cfg16 = json.loads((dest16 / "tools" / "run.json").read_text())
-            self.assertEqual(cfg16["world_count"], 16)
-            self.assertEqual(cfg16["parallel_agents"], 16)
-            self.assertEqual(cfg16["mode"], "scratch")
-            self.assertEqual(len(cfg16["worlds"]), 16)
-            for wid in cfg16["worlds"]:
-                self.assertTrue((dest16 / wid / "prompt.md").is_file())
-            self.assertFalse((dest16 / "src" / "engine.js").exists())
+            # Default: all 24 worlds, 4 concurrent agents, scratch mode
+            dest_def = prepare_run.prepare("test-24w-default", "TestModel", dest_root=tmp)
+            cfg_def = json.loads((dest_def / "tools" / "run.json").read_text())
+            self.assertEqual(cfg_def["world_count"], 24)
+            self.assertEqual(cfg_def["parallel_agents"], 4)
+            self.assertEqual(cfg_def["mode"], "scratch")
+            self.assertEqual(len(cfg_def["worlds"]), 24)
+            for wid in cfg_def["worlds"]:
+                self.assertTrue((dest_def / wid / "prompt.md").is_file())
+            self.assertFalse((dest_def / "src" / "engine.js").exists())
 
             # Fixed-engine 24-world run with 12 parallel agents + budget
             dest24 = prepare_run.prepare(
@@ -545,17 +545,18 @@ class ArenaMissionControlTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             mgr.start_run({"count": 0, "backend": "demo"})
 
-        # Verify 24-agent launch works cleanly across all 24 catalog worlds
+        # Verify 24-agent launch works cleanly across all 24 catalog worlds (defaulting to 4 concurrent)
         mgr.start_run({"count": 24, "backend": "demo", "mode": "fixed-engine", "model": "TestCluster24"})
         snap24 = mgr.aggregate_snapshot(include_logs=False)
         mgr.stop_all()
         self.assertEqual(snap24["world_count"], 24)
+        self.assertEqual(snap24["parallel_agents"], 4)
         self.assertEqual(snap24["agents"][-1]["id"], "bioluminescent-cavern")
 
         # Start 6 parallel demo agents and verify live aggregated tok/s > 0
         import time
 
-        mgr.start_run({"count": 6, "backend": "demo", "mode": "fixed-engine", "model": "TestCluster"})
+        mgr.start_run({"count": 6, "parallel": 6, "backend": "demo", "mode": "fixed-engine", "model": "TestCluster"})
         time.sleep(0.9)
         snap = mgr.aggregate_snapshot(include_logs=True)
         mgr.stop_all()
@@ -1339,12 +1340,12 @@ class MultiSessionArenaTests(unittest.TestCase):
                 self.assertEqual(snap_clamped["parallel_agents"], 3)
                 mgr.stop_all()
 
-            # Omitting parallel defaults to DEFAULT_PARALLEL (8) when count > 8
-            self.assertEqual(arena.DEFAULT_PARALLEL, 8)
+            # Omitting parallel defaults to DEFAULT_PARALLEL (4) when count > 4
+            self.assertEqual(arena.DEFAULT_PARALLEL, 4)
             with mock.patch.object(mgr, "_run_demo_slot", side_effect=fake_demo):
                 snap_def = mgr.start_run({"count": 24, "backend": "demo"})
                 self.assertEqual(snap_def["world_count"], 24)
-                self.assertEqual(snap_def["parallel_agents"], 8)
+                self.assertEqual(snap_def["parallel_agents"], 4)
                 mgr.stop_all()
         finally:
             mgr.close()
@@ -2081,6 +2082,61 @@ class MultiSessionArenaTests(unittest.TestCase):
             self.assertEqual(slot.output_tokens, 2500)
         finally:
             hub.close_all()
+
+    def test_preview_max_passes_hard_enforcement_and_tightened_prompt(self):
+        import preview
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "tools").mkdir()
+            (root / "tools" / "run.json").write_text(
+                json.dumps({"budget": {"max_passes": 3}}),
+                encoding="utf-8",
+            )
+            self.assertEqual(preview.get_max_passes(root), 3)
+
+            for expected in (1, 2, 3):
+                allowed, used, limit = preview.check_and_record_preview_pass("jungle-temple", root=root)
+                self.assertTrue(allowed)
+                self.assertEqual(used, expected)
+                self.assertEqual(limit, 3)
+
+            # 4th call must be blocked hard without incrementing past 3
+            allowed4, used4, limit4 = preview.check_and_record_preview_pass("jungle-temple", root=root)
+            self.assertFalse(allowed4)
+            self.assertEqual(used4, 3)
+            self.assertEqual(limit4, 3)
+            self.assertEqual(preview.read_preview_passes("jungle-temple", root=root), 3)
+
+            # Separate world has its own independent budget
+            allowed_other, used_other, _ = preview.check_and_record_preview_pass("medieval-castle", root=root)
+            self.assertTrue(allowed_other)
+            self.assertEqual(used_other, 1)
+
+            # ignore_budget escape hatch still allows manual override
+            allowed_override, used_override, limit_override = preview.check_and_record_preview_pass(
+                "jungle-temple", root=root, ignore_budget=True
+            )
+            self.assertTrue(allowed_override)
+            self.assertEqual(used_override, 4)
+            self.assertIsNone(limit_override)
+
+        # Prompt states hard enforcement and consolidated edit discipline
+        p_fixed = arena.build_worker_prompt(
+            {"id": "jungle-temple", "title": "Jungle Temple"},
+            mode="fixed-engine",
+            max_passes=3,
+        )
+        self.assertIn("HARD LIMIT: at most 3 visual preview passes", p_fixed)
+        self.assertIn("hard-enforced by `tools/preview.py`", p_fixed)
+        self.assertIn("consolidated edits", p_fixed)
+
+        p_scratch = arena.build_worker_prompt(
+            {"id": "jungle-temple", "title": "Jungle Temple"},
+            mode="scratch",
+            max_passes=3,
+        )
+        self.assertIn("HARD LIMIT: at most 3 browser/visual review passes total", p_scratch)
 
 
 if __name__ == "__main__":

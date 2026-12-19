@@ -8,8 +8,8 @@ import re
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-DEFAULT_WORLDS = 16
-DEFAULT_PARALLEL = 16
+DEFAULT_WORLDS = 24
+DEFAULT_PARALLEL = 4
 DEFAULT_MAX_PASSES = 3
 VALID_MODES = ("scratch", "studio", "fixed-engine")
 VALID_PROMPT_STYLES = ("creative", "standard")
@@ -141,7 +141,7 @@ def load_catalog(root=ROOT):
     return {
         "schema_version": 1,
         "default_worlds": len(worlds) or DEFAULT_WORLDS,
-        "default_parallel": len(worlds) or DEFAULT_PARALLEL,
+        "default_parallel": min(len(worlds), DEFAULT_PARALLEL) if worlds else DEFAULT_PARALLEL,
         "worlds": worlds,
     }
 

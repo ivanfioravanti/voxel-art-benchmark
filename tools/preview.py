@@ -10,6 +10,7 @@ import argparse
 import base64
 import io
 import json
+import os
 import sys
 import time
 from pathlib import Path
@@ -21,6 +22,55 @@ import catalog
 from build import build
 
 ROOT = Path(__file__).resolve().parents[1]
+
+
+def get_max_passes(root=ROOT):
+    """Return configured positive integer max_passes from run.json or VOXEL_MAX_PASSES, else None."""
+    try:
+        cfg = catalog.load_run_config(root) or {}
+        budget = cfg.get("budget") if isinstance(cfg.get("budget"), dict) else {}
+        val = budget.get("max_passes")
+        if val is not None and int(val) > 0:
+            return int(val)
+    except Exception:
+        pass
+    env_val = os.environ.get("VOXEL_MAX_PASSES", "").strip()
+    if env_val.isdigit() and int(env_val) > 0:
+        return int(env_val)
+    return None
+
+
+def _pass_counter_path(name, root=ROOT, out=None):
+    base = Path(out) if out else Path(root) / ".captures" / "agents" / name
+    return base / "preview-passes.json"
+
+
+def read_preview_passes(name, root=ROOT, out=None):
+    path = _pass_counter_path(name, root=root, out=out)
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+        return max(0, int(data.get("used", 0)))
+    except Exception:
+        return 0
+
+
+def check_and_record_preview_pass(name, root=ROOT, out=None, max_passes=None, ignore_budget=False):
+    """Check whether <name> still has preview budget. If allowed, increments and persists count.
+
+    Returns (allowed: bool, used_after: int, limit: int | None).
+    """
+    limit = None if ignore_budget else (max_passes if max_passes is not None else get_max_passes(root))
+    used = read_preview_passes(name, root=root, out=out)
+    if limit is not None and used >= limit:
+        return False, used, limit
+    new_used = used + 1
+    path = _pass_counter_path(name, root=root, out=out)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(
+        json.dumps({"scene": name, "used": new_used, "max_passes": limit}, indent=2) + "\n",
+        encoding="utf-8",
+    )
+    return True, new_used, limit
 
 
 def decode(data_url):
@@ -87,6 +137,7 @@ def main():
     ap.add_argument("--width", type=int, default=1600)
     ap.add_argument("--height", type=int, default=900)
     ap.add_argument("--out", default=None)
+    ap.add_argument("--ignore-budget", action="store_true", help="Bypass budget.max_passes enforcement")
     args = ap.parse_args()
     tuples = catalog.world_tuples(ROOT)
     order = [name for _, name, _ in tuples]
@@ -101,11 +152,37 @@ def main():
                 raise SystemExit(f"Unknown scene: {s}")
     else:
         ids = order
-    build(set(ids))
+
+    max_passes = None if args.ignore_budget else get_max_passes(ROOT)
+    allowed_ids = []
+    pass_info = {}
+    for name in ids:
+        allowed, used, limit = check_and_record_preview_pass(
+            name,
+            root=ROOT,
+            out=args.out,
+            max_passes=max_passes,
+            ignore_budget=args.ignore_budget,
+        )
+        if not allowed:
+            print(
+                f"[{name}] PREVIEW BUDGET REACHED ({used}/{limit} passes used) — skipping render.\n"
+                f"   Do NOT run tools/preview.py again or make further polish loops.\n"
+                f"   Run `python3 tools/verify.py {name}`, save `.captures/agents/{name}/timing.json`, and finish immediately.",
+                flush=True,
+            )
+            continue
+        allowed_ids.append(name)
+        pass_info[name] = (used, limit)
+
+    if not allowed_ids:
+        sys.exit(0)
+
+    build(set(allowed_ids))
     titles = {name: title for _, name, title in tuples}
     ok = True
     with browserlib.browser() as (b, url):
-        for name in ids:
+        for name in allowed_ids:
             try:
                 rep = capture_scene(b, url, name, titles.get(name, name), t=args.t, width=args.width, height=args.height, out=args.out)
             except Exception as exc:
@@ -115,8 +192,18 @@ def main():
             status = "OK" if not rep["browser_errors"] and not rep["blank_frames"] else "ISSUES"
             if status != "OK":
                 ok = False
+            used, limit = pass_info[name]
+            if limit is not None:
+                rem = max(0, limit - used)
+                budget_tag = (
+                    f" · pass {used}/{limit} (FINAL PASS — run tools/verify.py {name} next and finish)"
+                    if rem == 0
+                    else f" · pass {used}/{limit} ({rem} left)"
+                )
+            else:
+                budget_tag = f" · pass {used}"
             print(
-                f"[{name}] {status} · {rep['count']:,} voxels · {len(rep['frames'])} views · load {rep['load_ms']}ms · render {rep['capture_ms']}ms",
+                f"[{name}] {status} · {rep['count']:,} voxels · {len(rep['frames'])} views · load {rep['load_ms']}ms · render {rep['capture_ms']}ms{budget_tag}",
                 flush=True,
             )
             for e in rep["browser_errors"][:8]:

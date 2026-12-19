@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
-  "default_worlds": 16,
-  "default_parallel": 16,
+  "default_worlds": 24,
+  "default_parallel": 4,
   "tiers": {
     "classic": 8,
     "standard": 16,

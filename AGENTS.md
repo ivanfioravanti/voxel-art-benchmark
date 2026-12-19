@@ -2,7 +2,7 @@
 
 An open-ended visual, spatial, parallel-throughput, and autonomous-execution benchmark inspired by the viral *Voxel Pagoda* prompt.
 
-By default, a benchmark run builds **16 standalone voxel art worlds in parallel (`16` concurrent agents)**, and can be configured for **any world count (`--worlds N`, up to 24 in `worlds.json`) and concurrency (`--parallel K`)** — including classic `8`-world runs for direct comparison with earlier runs.
+By default, a benchmark run builds **all 24 standalone voxel art worlds with `4` concurrent agents** (`--worlds 24 --parallel 4`), and can be configured for **any world count (`--worlds N`, 1–24 in `worlds.json`) and concurrency (`--parallel K`, 1–24)** — including classic `8`-world or `16`-world runs for direct comparison with earlier runs.
 
 Your job as the agent is to build every configured standalone voxel art world in this run (listed in `tools/run.json` or `worlds.json`), verify that every scene renders cleanly in a real browser, assemble a high-resolution contact sheet showing all worlds together, log structured performance and parallel-throughput telemetry to `benchmark-stats.json`, and produce X-ready MP4 showcase videos highlighting each creation's main features.
 
@@ -12,8 +12,8 @@ Your job as the agent is to build every configured standalone voxel art world in
 
 Check `tools/run.json` (created by `tools/prepare_run.py`) for the active run configuration:
 
-- **`worlds` / `world_count`**: Ordered list of world IDs to build (default: **16**, max **16** for standard runs; classic mode: **8**, Tier 1).
-- **`parallel_agents`**: Target number of concurrent scene-authoring agents (default: **16**, or user-defined `1..24`).
+- **`worlds` / `world_count`**: Ordered list of world IDs to build (default: **24**, all tiers in `worlds.json`; classic mode: **8**, Tier 1).
+- **`parallel_agents`**: Target number of concurrent scene-authoring agents (default: **4**, or user-defined `1..24`).
 - **`mode`**:
   - `scratch` — Each agent builds a fully self-contained `<folder>/index.html` from zero (tests engine/shader engineering + art; zero serial warm-up).
   - `studio` — A lead agent builds a shared renderer/engine (`src/engine.js`, `src/controls.js`, `src/frame.html`), then `K` parallel agents author `src/<world>.js` and assemble single-file HTML outputs.
@@ -27,13 +27,13 @@ Check `tools/run.json` (created by `tools/prepare_run.py`) for the active run co
 
 ## Mandatory Parallel Execution Protocol
 
-When `parallel_agents > 1` (default **16**), the primary agent **MUST act as a coordinator** and spawn concurrent worker/subagent sessions rather than building worlds sequentially in one thread:
+When `parallel_agents > 1` (default **4**), the primary agent **MUST act as a coordinator** and spawn concurrent worker/subagent sessions rather than building worlds sequentially in one thread:
 
-1. **Fan out `parallel_agents` concurrent workers**: Launch one dedicated agent per world, keeping up to `parallel_agents` workers running simultaneously (if `world_count > parallel_agents`, dispatch remaining worlds immediately as slots free up).
+1. **Fan out `parallel_agents` concurrent workers**: Launch one dedicated agent per world, keeping up to `parallel_agents` workers running simultaneously (when `world_count > parallel_agents`, dispatch remaining queued worlds immediately as slots free up).
 2. **Zero unnecessary serial warm-up**:
-   - In `scratch` and `fixed-engine` modes, launch the full parallel wave immediately at `t = 0`.
-   - In `studio` mode, build and smoke-test the shared engine first, then launch all scene-author workers together in a single parallel wave.
-3. **Strict per-world file ownership** (prevents write collisions across 16 concurrent agents):
+   - In `scratch` and `fixed-engine` modes, launch the initial `parallel_agents` wave immediately at `t = 0`.
+   - In `studio` mode, build and smoke-test the shared engine first, then launch the scene-author worker pool immediately.
+3. **Strict per-world file ownership** (prevents write collisions across concurrent agents):
    - Each worker may ONLY write its own `<world-id>/index.html` (in `scratch` mode) or `src/<world-id>.js` (in `studio`/`fixed-engine` mode) plus `.captures/agents/<world-id>/`.
    - Workers must NEVER edit shared files (`src/engine.js`, `tools/*`, `index.html`, `worlds.json`, `benchmark-stats.json`, or any `prompt.md`).
 4. **Per-worker timing & verification**: Each worker records `.captures/agents/<world-id>/timing.json` (`started_at`, `finished_at`, `iterations`) and runs `tools/verify.py <world-id>` before reporting done.

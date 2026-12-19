@@ -39,7 +39,7 @@ import prepare_run
 ROOT = catalog.ROOT
 MAX_AGENTS = 24
 DEFAULT_AGENTS = 24
-DEFAULT_PARALLEL = 8
+DEFAULT_PARALLEL = 4
 DEFAULT_MAX_PASSES = catalog.DEFAULT_MAX_PASSES
 MAX_SESSIONS = 12
 STUDIO_ENGINE_ID = "__studio_engine__"
@@ -386,7 +386,22 @@ def build_worker_prompt(
     seed = world.get("seed")
     variant = world.get("variant")
     target_file = f"{wid}/index.html" if mode == "scratch" else f"src/{wid}.js"
-    pass_note = f" Limit yourself to at most {max_passes} visual review passes." if max_passes else ""
+    if max_passes:
+        if mode == "scratch":
+            pass_note = (
+                f" HARD LIMIT: at most {max_passes} browser/visual review passes total — do NOT keep polishing past pass {max_passes}."
+            )
+        else:
+            pass_note = (
+                f" HARD LIMIT: at most {max_passes} visual preview passes (hard-enforced by `tools/preview.py`, which blocks further renders once {max_passes}/{max_passes} are used)."
+            )
+    else:
+        pass_note = ""
+    workflow_note = (
+        " Workflow discipline: keep initial exploration brief (read only `{wid}/prompt.md`, `AGENTS.md`, and `docs/SCENE_GUIDE.md` when present — skip extra repo inspection). "
+        f"Write a complete, rich `{target_file}` cleanly in one write, batch any visual fixes into 1–2 consolidated edits per pass instead of many tiny sequential edits, "
+        f"and stop immediately once `python3 tools/verify.py {wid}` passes with zero browser errors and `.captures/agents/{wid}/timing.json` is saved."
+    ).format(wid=wid, target_file=target_file)
     creative_note = (
         " This run uses Creative prompt mode: embrace full artistic freedom over composition, mood, time of day, and original world-building details."
         if prompt_style == "creative"
@@ -441,8 +456,7 @@ def build_worker_prompt(
         f"Read `{wid}/prompt.md` and `AGENTS.md`. {extra}{creative_note}{seed_note}{badge_note} "
         f"Pay careful attention to avoiding unwanted visual flickering in the final voxel creation "
         f"(eliminate z-fighting from overlapping/coplanar voxel faces, shadow shimmering, depth-sorting glitches, and harsh strobing). "
-        f"Do NOT edit any other world's files, shared engine files, `index.html`, `worlds.json`, or any `prompt.md`.{pass_note} "
-        f"Verify with `python3 tools/verify.py {wid}` until zero browser errors, and save `.captures/agents/{wid}/timing.json`."
+        f"Do NOT edit any other world's files, shared engine files, `index.html`, `worlds.json`, or any `prompt.md`.{pass_note}{workflow_note}"
     )
 
 
@@ -1079,7 +1093,9 @@ class AgentSlot:
                 self._bank_in_flight_turn_locked(now_mono)
 
             for ln in out_lines:
-                if "preview.py" in ln or "verify.py" in ln:
+                if (ln.startswith("[tool]") or ln.startswith("[preview]") or ln.startswith("[verify]")) and (
+                    "preview.py" in ln or "verify.py" in ln
+                ):
                     self.passes += 1
         return out_lines
 
@@ -2371,6 +2387,8 @@ class ArenaManager:
             env["VOXEL_THINKING"] = self.thinking
         if effort:
             env["VOXEL_EFFORT"] = effort
+        if self.max_passes:
+            env["VOXEL_MAX_PASSES"] = str(self.max_passes)
 
         proc = subprocess.Popen(
             cmd,

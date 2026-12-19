@@ -1,14 +1,14 @@
-# Voxel Art Benchmark (Configurable N-World · Default 16 Parallel Agents)
+# Voxel Art Benchmark (24 Worlds · Default 4 Concurrent Creations)
 
 An open-ended visual, spatial, parallel-throughput, and autonomous-execution benchmark for AI coding agents — inspired by the viral *Voxel Pagoda* prompt.
 
-Originally launched with 8 worlds, the benchmark now defaults to **16 worlds built by 16 parallel agents** and scales cleanly to **any `--worlds N` (1–24 in [`worlds.json`](./worlds.json)) and `--parallel K` concurrency** — while keeping the original 8 worlds intact as Tier 1 for apples-to-apples comparisons with earlier runs.
+Originally launched with 8 worlds, the benchmark now defaults to **all 24 worlds built with 4 concurrent creations** (`--worlds 24 --parallel 4`) and scales cleanly to **any `--worlds N` (1–24 in [`worlds.json`](./worlds.json)) and `--parallel K` concurrency (1–24)** — while keeping the original 8 worlds intact as Tier 1 for apples-to-apples comparisons with earlier runs.
 
 ## Live Mission Control & 3D World Previews
 
 https://github.com/user-attachments/assets/85538b2f-770f-4cf8-b5a3-097f439f63bf
 
-*Live Mission Control Web UI (`./start.sh`) running 24 parallel coding agents simultaneously with real-time aggregated throughput, sparkline, KV-cache hit rate, and live streaming logs.*
+*Live Mission Control Web UI (`./start.sh`) running up to 24 parallel coding agents per session (and up to 12 concurrent sessions) with real-time decode & prefill `tok/s`, TTFT, sparkline, KV-cache hit rate, Pause/Resume, live concurrency scaling, and instant 3D previews.*
 
 | Botanical Conservatory (`10`) | Steampunk Clocktower (`18`) | Grand Observatory Library (`21`) |
 |---|---|---|
@@ -34,42 +34,81 @@ All 24 standalone interactive 3D worlds from a full **24-parallel-agent** run (`
 
 ---
 
+## The Three Benchmark Modes
+
+Every run chooses one of three execution modes (`--mode fixed-engine | studio | scratch`), orthogonal to **Prompt Style** (`--prompt-style creative` by default vs. `standard`):
+
+| Mode | How the Renderer & Scenes Are Built | Parallelism Profile | What It Evaluates |
+|---|---|---|---|
+| **`fixed-engine`** | Uses the pre-supplied, locked reference WebGL 2 voxel renderer (`src/engine.js`, with back-face culling, hardware PCF shadows + `polygonOffset`, and 4× MSAA). Agents author scene JS (`src/<world>.js`) only. | All `K` parallel agents start at `t = 0` (zero warm-up). | Pure spatial artistry, voxel craft, scene composition, and parallel hardware throughput. |
+| **`studio`** | **Two-phase pipeline:** in **Phase 0**, a dedicated **Lead Engine Architect** (`00`) designs and builds a custom shared renderer from scratch (`src/engine.js`, `src/controls.js`, `src/frame.html`, `docs/SCENE_GUIDE.md`). Once verified, **Phase 1** fans out `K` parallel workers to build all `N` worlds on top of it. | Serial Phase 0 engine build (time & tokens amortized in stats) followed by full `K`-way parallel Phase 1 wave. | System architecture, reusable API design, multi-agent coordination, and cohesive cross-world art direction. |
+| **`scratch`** | No shared engine. Every agent starts from an empty folder and builds a fully self-contained single-file `<world>/index.html` (renderer, shaders, lighting, animation, controls, and voxel art) using any web graphics stack (WebGL 2, Three.js, WebGPU, Canvas). | All `K` parallel agents start at `t = 0` (zero warm-up). | Full-stack end-to-end coding, custom shader & engine engineering, and maximum artistic freedom. |
+
+### Same World Across All Three Modes — **Jungle Temple (`05`)**
+
+> *Currently running — side-by-side renders of **Jungle Temple (`05`)** built in `fixed-engine`, `studio`, and `scratch` modes will be added here once the run completes.*
+
+| `fixed-engine` (Locked Reference Engine) | `studio` (Agent-Built Shared Engine) | `scratch` (Single-File From Zero) |
+|---|---|---|
+| *Jungle Temple — render coming soon* | *Jungle Temple — render coming soon* | *Jungle Temple — render coming soon* |
+
+---
+
+## Mission Control Web UI (`./start.sh`)
+
+Launch `./start.sh` to run, monitor, and throttle parallel agent runs live from your browser (`http://127.0.0.1:8765`, or pass `--port 8766` to run an independent instance alongside an active run):
+
+- **Multi-Session Tabs (up to 12 concurrent sessions):** Compare different models, providers, or modes side-by-side (`+ New Session`, double-click tab name to rename, per-session status pills, and global aggregated `tok/s` + output tokens).
+- **Per-Session & Per-Agent Pause / Resume:** Pause an entire session (via the header **`⏸ Pause`** button or 1-click **`⏸` / `▶`** directly on any session tab) or pause a single agent inside its detail modal (**`⏸ Pause Agent` / `▶ Resume Agent`**).
+  - Backed by per-world Pi CLI sessions (`--session-dir` / `--session-id`): pausing stops active inference calls immediately to free GPU/KV-cache slots, preserves in-flight output tokens monotonically, freezes elapsed wall time, and resumes right where each agent left off.
+  - Pausing an individual active agent **holds its concurrency slot** so no queued world backfills it — immediately reducing active load on your inference server.
+- **Bounded & Live-Adjustable Concurrency:** Configure total **Worlds** (`1–24`, default `24`) independently of **Concurrent** (`1..Worlds`, default `4`), and change **Concurrent** live mid-run — raising launches queued worlds immediately; lowering lets active workers drain gracefully without aborting in-flight turns.
+- **Two-Phase Studio Visualization:** In `studio` mode, a dedicated gold-accented **`00 Lead Engine Architect`** pane spans the top of the mosaic during Phase 0 while Phase 1 world panes wait in `QUEUED`, automatically fanning out once all four shared engine files are verified.
+- **Decode & Prefill Telemetry:** Live aggregated decode `tok/s` + sparkline, steady-state peak `tok/s`, **Prefill throughput (`tok/s`) & mean/live TTFT**, uncached input tokens, KV-cache hit rate, and per-pane `PREFILL` / `CODING` / `PAUSED` / `DONE` badges.
+- **Collapsible `Options ▾` Panel:** Keeps Pi provider/model selection (auto-loaded from `~/.pi/agent/models.json`), thinking level, model-aware sampling defaults (`Temp`, `Top-P`, `Top-K`, `↺ Defaults`), `Worlds` override, `Hardware`, `Run ID`, `Max Passes` (default `3`), and `Auto Sheet + MP4s` collapsed by default so all 24 panes fit on screen.
+- **Per-Pane World Picker & Seeded Duplicates:** Click any pane header before launch to swap worlds or duplicate the same world across multiple panes with unique auto-assigned seeds (`↻ Reroll Seeds`) for variance/ablation testing.
+- **In-Modal Live 3D Preview:** Click any pane to inspect live streaming logs or switch to **3D Preview** (with on-the-fly HTML assembly in `fixed-engine`/`studio` modes, **⛶ Fullscreen**, and **↗ New Tab**).
+
+---
+
 ## Why This Benchmark?
 
 - **Maximum creative freedom (Creative mode by default):** Every world uses open-ended **Creative** prompts (`prompt_creative` across all 24 worlds) by default — stripping itemized prop lists and fixed lighting down to theme + open artistic invitation to test originality and world-building. Pass `--prompt-style standard` for the classic detailed 3-sentence prompts.
-- **16 default spatial challenges (24 in catalog):** Tests architecture, coastal terrain, suspended 3D geometry, ships/caves, overgrown ruins, organic trees, neon rain/reflections, dusk viaducts, curved canal bridges, glasshouse interiors, underwater reefs, sandstone strata, hot-spring steam, articulated carnival machinery, subterranean magma caves, and arctic auroras.
-- **Configurable parallelism & benchmark modes:** Prepare runs with `--worlds N --parallel K --mode scratch|studio|fixed-engine --prompt-style creative|standard` to benchmark open-ended creative world-building, end-to-end autonomous coding, or pure multi-agent local/cloud inference scaling.
+- **Anti-flickering & model attribution built in:** All 24 world prompts and worker instructions explicitly target flicker-free rendering (no z-fighting, shadow shimmering, or depth-sorting glitches), the reference `src/engine.js` ships with back-face culling, hardware PCF shadows, and 4× MSAA, and every generated scene displays a small unobtrusive **model + effort badge**.
+- **All 24 spatial challenges by default (4 concurrent):** Covers all 24 worlds in [`worlds.json`](./worlds.json) out of the box — architecture, coastal terrain, suspended 3D geometry, ships/caves, overgrown ruins, organic trees, neon rain/reflections, dusk viaducts, curved canal bridges, glasshouse interiors, underwater reefs, sandstone strata, hot-spring steam, articulated carnival machinery, subterranean magma caves, arctic auroras, orbital stations, clocktowers, solarpunk terraces, sakura rail crossings, grand libraries, volcanic citadels, desert souks, and bioluminescent caverns — queued cleanly at **4 concurrent creations** by default (and adjustable live up to 24).
 - **Automated verification & blind comparison:** `tools/verify.py` validates zero console errors, animation, interactive controls, all camera shots, load time, and real-time FPS; `index.html` supports switching across archived `runs/` and split-screen / blind A-B comparison; `tools/judge.py` runs randomized pairwise evaluations.
 
 ---
 
 ## Quick Start — Prepare & Run Any Size Benchmark
 
-1. Prepare a fresh benchmark run (default: **16 worlds, 16 parallel agents**):
+1. Prepare a fresh benchmark run (default: **all 24 worlds, 4 concurrent creations**):
    ```sh
-   # Default 16 worlds, 16 parallel agents (scratch mode, creative prompts)
-   python3 tools/prepare_run.py my-model-16w --model "My Model"
+   # Default: all 24 worlds, 4 concurrent creations (scratch mode, creative prompts)
+   python3 tools/prepare_run.py my-model-24w --model "My Model"
 
-   # Classic 8-world comparison run
+   # Classic 8-world comparison run (4 concurrent by default, or pass --parallel 8)
    python3 tools/prepare_run.py my-model-8w --model "My Model" --worlds 8 --parallel 8
 
-   # Pure parallel hardware throughput run (all 16 agents start at t=0 on a fixed reference engine)
-   python3 tools/prepare_run.py my-rig-16p --model "DeepSeek v4.1 Flash" --hardware "4x DGX Spark" \
-     --worlds 16 --parallel 16 --mode fixed-engine --max-passes 4
+   # High-concurrency hardware throughput run (all 24 worlds on a locked reference engine)
+   python3 tools/prepare_run.py my-rig-24w --model "DeepSeek v4.1 Flash" --hardware "4x DGX Spark" \
+     --worlds 24 --parallel 16 --mode fixed-engine --max-passes 3
 
    # Classic standard prompts (detailed 3-sentence prop checklists)
    python3 tools/prepare_run.py my-model-standard --model "My Model" --prompt-style standard
 
    # Custom concurrency or world subset
-   python3 tools/prepare_run.py custom-01 --model "My Model" --worlds 12 --parallel 6 --mode studio
+   python3 tools/prepare_run.py custom-01 --model "My Model" --worlds 12 --parallel 4 --mode studio
    ```
 2. Point your coding agent (Antigravity, Claude Code, Codex, Pi, etc.) at the prepared run directory:
    ```text
    Read START.md and AGENTS.md and complete the full benchmark from start to finish. Do not modify any prompt.md file.
    ```
-3. Or launch & monitor **1–24 parallel agents live** in the Mission Control Web UI (real-time aggregated `tok/s`, sparkline, and up to 24 streaming coding panes):
+3. Or launch & monitor **1–24 parallel agents live** across up to **12 concurrent sessions** in the Mission Control Web UI:
    ```sh
    ./start.sh
+   # Run a second independent Mission Control instance on another port:
+   ./start.sh --port 8766
    # Try the 24-agent live demo immediately:
    ./start.sh --demo 24
    ```
@@ -96,7 +135,7 @@ All 24 standalone interactive 3D worlds from a full **24-parallel-agent** run (`
 | 07 | `cyberpunk-alley/` | **Cyberpunk Alley** | Emissive neon signage, rain, wet reflections & vertical density | [`prompt.md`](./cyberpunk-alley/prompt.md) |
 | 08 | `alpine-village/` | **Alpine Village** | Warm-vs-cool dusk lighting, snow peaks & animated viaduct train | [`prompt.md`](./alpine-village/prompt.md) |
 
-### Tier 2 — Default 16-World Expansion (`09–16`)
+### Tier 2 — Core Expansion (`09–16`)
 
 | # | Folder | World | Primary Visual & Spatial Test | Prompt |
 |---|---|---|---|---|
@@ -109,7 +148,7 @@ All 24 standalone interactive 3D worlds from a full **24-parallel-agent** run (`
 | 15 | `dwarven-forge/` | **Dwarven Magma Forge** | Cutaway cave hall, glowing magma rivers, bellows & ember sparks | [`prompt.md`](./dwarven-forge/prompt.md) |
 | 16 | `arctic-aurora-outpost/` | **Arctic Aurora Outpost** | Northern lights sky ribbons, icebergs, snow & lighthouse beam | [`prompt.md`](./arctic-aurora-outpost/prompt.md) |
 
-### Tier 3 — Extended Cluster Pool (`17–24`, materialized on demand via `--worlds 24`)
+### Tier 3 — Full 24-World Suite (`17–24`, included by default)
 
 `orbital-space-station`, `steampunk-clocktower`, `solarpunk-terraces`, `sakura-train-crossing`, `ancient-library`, `volcanic-citadel`, `moroccan-souk`, `bioluminescent-cavern` (all defined in [`worlds.json`](./worlds.json)).
 
@@ -122,6 +161,7 @@ All 24 standalone interactive 3D worlds from a full **24-parallel-agent** run (`
 ├── README.md                   # Benchmark overview & quick start
 ├── AGENTS.md                   # Autonomous agent instructions & deliverables spec
 ├── worlds.json                 # Canonical 24-world catalog (Tiers 1–3)
+├── start.sh                    # One-command launcher for the Mission Control Web UI
 ├── index.html                  # Interactive multi-run gallery & split-screen / blind A-B comparator
 ├── benchmark-stats.json        # Generated: model, mode, concurrency, throughput, tokens & timings
 ├── contact-sheet.png           # Generated: high-res N-world overview grid
@@ -129,7 +169,8 @@ All 24 standalone interactive 3D worlds from a full **24-parallel-agent** run (`
 ├── examples/                   # Committed playable example runs pre-loaded in index.html
 │   └── deepseek-v4.1-flash-24w/
 ├── tools/
-│   ├── catalog.py              # World catalog, run config & dynamic grid helpers
+│   ├── arena.py / arena.html   # Multi-session Mission Control server & UI (Pause/Resume, Studio, live concurrency)
+│   ├── catalog.py              # World catalog, sampling defaults, run config & dynamic grid helpers
 │   ├── prepare_run.py          # Scaffold clean runs (--worlds N --parallel K --mode ...)
 │   ├── build.py                # Assemble single-file HTML worlds in studio/fixed-engine modes
 │   ├── verify.py               # Browser, controls, FPS, load-time & multi-shot verification
