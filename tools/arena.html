@@ -638,6 +638,46 @@
       color: var(--text);
       border-color: rgba(255, 255, 255, 0.22);
     }
+    .run-id-pill {
+      appearance: none;
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      font-family: var(--mono);
+      font-size: 10px;
+      color: #cbd5e1;
+      background: rgba(148, 163, 184, 0.09);
+      border: 1px solid rgba(148, 163, 184, 0.28);
+      padding: 1px 7px;
+      border-radius: 5px;
+      cursor: pointer;
+      white-space: nowrap;
+      max-width: 280px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .run-id-pill.hidden { display: none; }
+    .run-id-pill:hover {
+      color: #f8fafc;
+      border-color: rgba(56, 189, 248, 0.5);
+      background: rgba(56, 189, 248, 0.12);
+    }
+    .run-id-pill.copied {
+      color: #86efac;
+      border-color: rgba(52, 211, 153, 0.55);
+      background: rgba(52, 211, 153, 0.14);
+    }
+    .run-id-label {
+      font-size: 9px;
+      font-weight: 700;
+      letter-spacing: 0.06em;
+      color: var(--muted);
+      text-transform: uppercase;
+    }
+    .run-id-val {
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
     #modeGuideBar {
       display: none;
       padding: 8px 16px 10px;
@@ -1468,6 +1508,10 @@
         <span id="worldsHintText">Click any pane header to pick or duplicate worlds (auto-seeded).</span>
       </span>
       <div class="hint-actions">
+        <button id="runIdPill" class="run-id-pill hidden" type="button" title="Click to copy Run ID">
+          <span class="run-id-label">RUN</span>
+          <span id="runIdVal" class="run-id-val"></span>
+        </button>
         <button id="editWorldsBtn" class="hint-toggle-btn accent hidden" type="button" title="Switch back to draft mode to pick worlds for the next run">✎ Pick Worlds</button>
         <button id="rerollSeedsBtn" class="hint-toggle-btn accent hidden" type="button" title="Generate fresh unique seeds for duplicated worlds">↻ Reroll Seeds</button>
         <button id="resetWorldsBtn" class="hint-toggle-btn hidden" type="button" title="Restore default worlds 01..N">↺ Reset Worlds</button>
@@ -1570,6 +1614,7 @@
       <div id="ppSteps" class="pp-steps"></div>
       <div id="ppLog" class="pp-log"></div>
     </div>
+    <button id="ppRunId" class="run-id-pill hidden" type="button" title="Click to copy Run ID"></button>
     <div id="ppLinks" class="pp-links"></div>
   </div>
 
@@ -1622,6 +1667,9 @@
     const kpiPrefillMean = document.getElementById("kpiPrefillMean");
     const sparkLine = document.getElementById("sparkLine");
     const sparkArea = document.getElementById("sparkArea");
+    const runIdPill = document.getElementById("runIdPill");
+    const runIdVal = document.getElementById("runIdVal");
+    const ppRunId = document.getElementById("ppRunId");
 
     const agentCountInput = document.getElementById("agentCount");
     const parallelField = document.getElementById("parallelField");
@@ -2167,8 +2215,9 @@
         const joined = [pfRate, ttftTxt].filter(Boolean).join(" / ");
         if (joined) prefillPart = ` · ${joined}`;
       }
+      const runId = (lastState && lastState.run_id) ? ` · run ${lastState.run_id}` : "";
       const wallPart = a.elapsed_s != null ? ` · ${fmtWall(a.elapsed_s)}` : "";
-      return `${(a.prefilling ? "PREFILL" : (a.status || "queued").toUpperCase())}${seedPart} · ${(a.tok_s || 0).toFixed(1)} tok/s${prefillPart} · ${(a.output_tokens || 0).toLocaleString()} tokens${wallPart}${errPart}`;
+      return `${(a.prefilling ? "PREFILL" : (a.status || "queued").toUpperCase())}${seedPart} · ${(a.tok_s || 0).toFixed(1)} tok/s${prefillPart} · ${(a.output_tokens || 0).toLocaleString()} tokens${wallPart}${runId}${errPart}`;
     }
 
     function updateAgentCard(a) {
@@ -2215,13 +2264,67 @@
       }
     }
 
-    function renderPostproc(pp, sessionId = activeSessionId) {
+    async function copyRunIdToClipboard(pillEl, runId) {
+      if (!runId) return;
+      try {
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          await navigator.clipboard.writeText(runId);
+        } else {
+          const ta = document.createElement("textarea");
+          ta.value = runId;
+          ta.style.position = "fixed";
+          ta.style.opacity = "0";
+          document.body.appendChild(ta);
+          ta.select();
+          document.execCommand("copy");
+          document.body.removeChild(ta);
+        }
+      } catch (_) {}
+      pillEl.classList.add("copied");
+      const valNode = pillEl.querySelector(".run-id-val") || pillEl;
+      const prev = valNode.textContent;
+      valNode.textContent = "✓ Copied";
+      setTimeout(() => {
+        pillEl.classList.remove("copied");
+        if (valNode.textContent === "✓ Copied") valNode.textContent = pillEl.dataset.runId || prev;
+      }, 1200);
+    }
+
+    runIdPill.addEventListener("click", () => copyRunIdToClipboard(runIdPill, runIdPill.dataset.runId));
+    ppRunId.addEventListener("click", () => copyRunIdToClipboard(ppRunId, ppRunId.dataset.runId));
+
+    function renderRunIdBadges(st) {
+      const rid = String((st && st.run_id) || "").trim();
+      const rdir = String((st && st.run_dir) || "").trim();
+      if (rid) {
+        runIdPill.classList.remove("hidden");
+        runIdPill.dataset.runId = rid;
+        if (!runIdPill.classList.contains("copied")) runIdVal.textContent = rid;
+        runIdPill.title = rdir ? `Click to copy Run ID · ${rdir}` : `Click to copy Run ID (${rid})`;
+      } else {
+        runIdPill.classList.add("hidden");
+        runIdPill.dataset.runId = "";
+        runIdVal.textContent = "";
+      }
+    }
+
+    function renderPostproc(pp, sessionId = activeSessionId, runId = "") {
       if (!pp || pp.status === "idle") {
         postprocBar.classList.remove("open", "error");
+        ppRunId.classList.add("hidden");
         return;
       }
       postprocBar.classList.add("open");
       postprocBar.classList.toggle("error", pp.status === "error");
+      const effectiveRunId = String((pp && pp.run_id) || runId || "").trim();
+      if (effectiveRunId) {
+        ppRunId.classList.remove("hidden");
+        ppRunId.dataset.runId = effectiveRunId;
+        if (!ppRunId.classList.contains("copied")) ppRunId.textContent = effectiveRunId;
+        ppRunId.title = `Click to copy Run ID (${effectiveRunId})`;
+      } else {
+        ppRunId.classList.add("hidden");
+      }
       ppSteps.innerHTML = "";
       (pp.steps || []).forEach(st => {
         const span = document.createElement("span");
@@ -2258,7 +2361,8 @@
 
     function renderHeroMetrics(state) {
       const st = state || {};
-      renderPostproc(st.postproc, st.session_id || activeSessionId);
+      renderRunIdBadges(st);
+      renderPostproc(st.postproc, st.session_id || activeSessionId, st.run_id || "");
       const isDraftView = Boolean(previewingDraft && !st.running);
       const totalN = isDraftView
         ? (Number(agentCountInput.value) || defaultAgents)
@@ -2565,7 +2669,7 @@
         tab.setAttribute("role", "tab");
         tab.setAttribute("aria-selected", isActive ? "true" : "false");
         tab.dataset.sessionId = s.session_id;
-        tab.title = `${s.session_name}${s.model ? " · " + s.model : ""} (double-click name to rename)`;
+        tab.title = `${s.session_name}${s.model ? " · " + s.model : ""}${s.run_id ? " · run " + s.run_id : ""} (double-click name to rename)`;
 
         let dotCls = "s-dot";
         let statCls = "s-stat";

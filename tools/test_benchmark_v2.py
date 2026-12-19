@@ -514,6 +514,20 @@ class ArenaMissionControlTests(unittest.TestCase):
             self.assertIn("--reel", film_cmd)
             self.assertIn("2", film_cmd)
 
+            # Scratch mode must ALSO include capture, sheet, and film (no src/frame.html required)
+            dest_scratch = prepare_run.prepare(
+                "pp-test-scratch-2w",
+                "TestModel",
+                worlds_count=2,
+                parallel=2,
+                mode="scratch",
+                dest_root=tmp,
+            )
+            self.assertTrue((dest_scratch / "tools" / "capture.py").is_file())
+            plan_scratch = mgr._build_postproc_plan(dest_scratch, include_film=True, film_jobs=2)
+            names_scratch = [name for name, _, _ in plan_scratch]
+            self.assertEqual(names_scratch, ["verify", "capture", "stats", "sheet", "film", "gallery", "index"])
+
     def test_stop_all_escalates_to_sigkill_on_stubborn_process(self):
         import subprocess
         import sys
@@ -2137,6 +2151,33 @@ class MultiSessionArenaTests(unittest.TestCase):
             max_passes=3,
         )
         self.assertIn("HARD LIMIT: at most 3 browser/visual review passes total", p_scratch)
+
+    def test_film_scene_opts_includes_mode_prompt_style_and_effort(self):
+        import film
+
+        stats = {
+            "model": "deepseek-v4.1-flash",
+            "mode": "studio",
+            "prompt_style": "creative",
+            "sampling": {"thinking": "max", "effort": "max"},
+            "run": "arena-24w-studio-test",
+            "scenes": [
+                {
+                    "id": "jungle-temple",
+                    "index": "05",
+                    "title": "Jungle Temple",
+                    "rendered_voxels": 25000,
+                    "output_tokens": 42000,
+                    "model_tok_s": 22.0,
+                    "iterations": 3,
+                    "duration_label": "4m 10s",
+                }
+            ],
+        }
+        opts = film.scene_opts(stats["scenes"][0], stats)
+        self.assertEqual(opts["runMode"], "studio")
+        self.assertEqual(opts["promptStyle"], "creative")
+        self.assertEqual(opts["effort"], "max")
 
 
 if __name__ == "__main__":

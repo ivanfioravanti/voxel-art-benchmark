@@ -1,5 +1,7 @@
 # Voxel Art Benchmark (24 Worlds · Default 4 Concurrent Creations)
 
+[![License: MITNC-1.0](https://img.shields.io/badge/License-MITNC--1.0-red.svg)](./LICENSE)
+
 An open-ended visual, spatial, parallel-throughput, and autonomous-execution benchmark for AI coding agents — inspired by the viral *Voxel Pagoda* prompt.
 
 Originally launched with 8 worlds, the benchmark now defaults to **all 24 worlds built with 4 concurrent creations** (`--worlds 24 --parallel 4`) and scales cleanly to **any `--worlds N` (1–24 in [`worlds.json`](./worlds.json)) and `--parallel K` concurrency (1–24)** — while keeping the original 8 worlds intact as Tier 1 for apples-to-apples comparisons with earlier runs.
@@ -183,3 +185,9 @@ Launch `./start.sh` to run, monitor, and throttle parallel agent runs live from 
     ├── index.html              # Generated: standalone single-file voxel world
     └── showcase.mp4            # Generated: 12–16s X-ready feature showcase
 ```
+
+---
+
+## License
+
+This project is licensed under the **MIT + NO CLAUDE License (`MITNC-1.0`)** (`SPDX-License-Identifier: LicenseRef-MITNC-1.0`) — see [`LICENSE`](./LICENSE) for full terms.

@@ -1587,7 +1587,8 @@ class ArenaManager:
             parallel_agents = min(parallel_agents, len(selected))
 
         ts_slug = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S")
-        raw_name = str(params.get("run_name") or f"arena-{len(selected)}w-{ts_slug}").strip()
+        mode_slug = "fixed" if mode == "fixed-engine" else mode
+        raw_name = str(params.get("run_name") or f"arena-{len(selected)}w-{mode_slug}-{ts_slug}").strip()
         run_name = "".join(ch if (ch.isalnum() or ch in "-_") else "-" for ch in raw_name)[:79] or f"arena-{ts_slug}"
 
         run_dir = None
@@ -2588,14 +2589,19 @@ class ArenaManager:
             plan.append(("build", [py, "tools/build.py"], run_dir))
         if (run_dir / "tools" / "verify.py").is_file():
             plan.append(("verify", [py, "tools/verify.py", "--no-build"], run_dir))
-        if (run_dir / "tools" / "capture.py").is_file() and (run_dir / "src" / "frame.html").is_file():
+        if (run_dir / "tools" / "capture.py").is_file():
             plan.append(("capture", [py, "tools/capture.py", "--shots"], run_dir))
+        elif (self.root / "tools" / "capture.py").is_file():
+            plan.append(("capture", [py, str(self.root / "tools" / "capture.py"), "--shots", "--root", str(run_dir)], run_dir))
         if (run_dir / "tools" / "stats.py").is_file():
             plan.append(("stats", [py, "tools/stats.py"], run_dir))
         if (run_dir / "tools" / "sheet.py").is_file():
             plan.append(("sheet", [py, "tools/sheet.py"], run_dir))
-        if include_film and (run_dir / "tools" / "film.py").is_file():
-            plan.append(("film", [py, "tools/film.py", "--reel", "--jobs", str(film_jobs)], run_dir))
+        if include_film:
+            if (run_dir / "tools" / "film.py").is_file():
+                plan.append(("film", [py, "tools/film.py", "--reel", "--jobs", str(film_jobs)], run_dir))
+            elif (self.root / "tools" / "film.py").is_file():
+                plan.append(("film", [py, str(self.root / "tools" / "film.py"), "--reel", "--jobs", str(film_jobs), "--root", str(run_dir)], run_dir))
         if (run_dir / "tools" / "verify.py").is_file():
             plan.append(("gallery", [py, "tools/verify.py", "--gallery"], run_dir))
         if (self.root / "tools" / "judge.py").is_file():
@@ -2612,9 +2618,12 @@ class ArenaManager:
             if self.postproc.get("status") == "running":
                 return dict(self.postproc)
             self.run_dir = target_dir
+            if not self.run_id:
+                self.run_id = target_dir.name
             plan = self._build_postproc_plan(target_dir, include_film=include_film, film_jobs=film_jobs)
             self.postproc = {
                 "status": "running",
+                "run_id": target_dir.name,
                 "step": plan[0][0] if plan else "",
                 "step_index": 0,
                 "step_total": len(plan),

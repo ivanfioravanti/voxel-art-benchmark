@@ -1,15 +1,21 @@
 """Capture clean 1920x1080 hero stills + scene metadata for every configured world.
 
+Supports all three benchmark modes automatically:
+  1. Studio / fixed-engine (`window.world.capture`)
+  2. Scratch with benchmark hook (`window.__VOXEL_BENCH__`)
+  3. Generic scratch fallback (any single-file HTML canvas scene)
+
 Usage:
-  .venv/bin/python tools/capture.py [scene_id_or_number ...] [--shots] [--t 2.0]
+  .venv/bin/python tools/capture.py [scene_id_or_number ...] [--shots] [--t 2.0] [--root DIR]
 
 Outputs:
-  .captures/heroes/<scene>.png   (1920x1080 clean hero)
-  .captures/heroes/<scene>.jpg   (quality 94)
+  .captures/heroes/<scene>.png        (1920x1080 clean hero)
+  .captures/heroes/<scene>.jpg        (quality 94)
   .captures/heroes/<scene>-strip.jpg  (when --shots)
-  .captures/run/scene_meta.json  (merged metadata + voxel counts + errors)
+  .captures/run/scene_meta.json       (merged metadata + voxel counts + errors)
 """
 
+import argparse
 import base64
 import io
 import json
@@ -21,19 +27,16 @@ from PIL import Image, ImageStat
 
 import browserlib
 import catalog
-from build import build
 
 ROOT = Path(__file__).resolve().parents[1]
-HEROES = ROOT / ".captures" / "heroes"
-META_PATH = ROOT / ".captures" / "run" / "scene_meta.json"
 
 
 def decode(data_url):
     return Image.open(io.BytesIO(base64.b64decode(data_url.split(",", 1)[1]))).convert("RGB")
 
 
-def resolve_selectors(args):
-    tuples = catalog.world_tuples(ROOT)
+def resolve_selectors(args, root=ROOT):
+    tuples = catalog.world_tuples(root)
     order = [wid for _, wid, _ in tuples]
     if not args:
         return []
@@ -48,69 +51,211 @@ def resolve_selectors(args):
     return out
 
 
-def capture(ids, make_strips=False, t=2.0, width=1920, height=1080):
-    selected = resolve_selectors(ids)
-    built = build(set(selected) if selected else None, quiet=False)
-    ids = [i for i in selected if i in built] if selected else built
-    titles = {name: title for _, name, title in catalog.world_tuples(ROOT)}
-    HEROES.mkdir(parents=True, exist_ok=True)
-    META_PATH.parent.mkdir(parents=True, exist_ok=True)
-    meta = json.loads(META_PATH.read_text()) if META_PATH.exists() else {}
+def _available_scene_ids(selected, root):
+    root = Path(root)
+    has_shared_frame = (root / "src" / "frame.html").is_file() and (root / "tools" / "build.py").is_file()
+    if has_shared_frame and root.resolve() == ROOT.resolve():
+        try:
+            from build import build
+            built = build(set(selected) if selected else None, quiet=False)
+            return [i for i in selected if i in built] if selected else built
+        except Exception:
+            pass
+    order = [wid for _, wid, _ in catalog.world_tuples(root)]
+    targets = [i for i in selected if i in order] if selected else order
+    return [wid for wid in targets if (root / wid / "index.html").is_file()]
+
+
+def _detect_api(page):
+    return page.evaluate(
+        """() => {
+          if (window.world && typeof window.world.capture === 'function') return 'world';
+          if (window.__VOXEL_BENCH__) return 'bench';
+          return 'generic';
+        }"""
+    )
+
+
+def _hide_hud(page):
+    page.evaluate(
+        """() => {
+          try {
+            if (window.__VOXEL_BENCH__ && typeof window.__VOXEL_BENCH__.setHudVisible === 'function') {
+              window.__VOXEL_BENCH__.setHudVisible(false);
+            }
+          } catch (_) {}
+          try {
+            if (window.world && typeof window.world.setHudVisible === 'function') {
+              window.world.setHudVisible(false);
+            }
+          } catch (_) {}
+        }"""
+    )
+
+
+def _catalog_world_info(root):
+    by_id = {}
+    for w in catalog.load_catalog(root).get("worlds", []):
+        by_id[w["id"]] = w
+    return by_id
+
+
+def capture(ids, make_strips=False, t=2.0, width=1920, height=1080, root=ROOT):
+    root = Path(root).resolve()
+    heroes_dir = root / ".captures" / "heroes"
+    meta_path = root / ".captures" / "run" / "scene_meta.json"
+    selected = resolve_selectors(ids, root=root)
+    ids = _available_scene_ids(selected, root=root)
+    titles = {name: title for _, name, title in catalog.world_tuples(root)}
+    cat_by_id = _catalog_world_info(root)
+    heroes_dir.mkdir(parents=True, exist_ok=True)
+    meta_path.parent.mkdir(parents=True, exist_ok=True)
+    meta = json.loads(meta_path.read_text(encoding="utf-8")) if meta_path.exists() else {}
     ok = True
-    with browserlib.browser() as (b, url):
+    with browserlib.browser(directory=root) as (b, url):
         for name in ids:
             page = browserlib.new_page(b, width, height)
             try:
                 t0 = time.time()
                 page.goto(f"{url}/{name}/index.html?capture", wait_until="load")
-                page.wait_for_function("window.world && window.world.ready === true", timeout=45000)
-                page.wait_for_timeout(200)
-                info = page.evaluate(
-                    """(t) => ({
-                      count: world.count,
-                      hero: world.hero,
-                      shots: world.shots,
-                      meta: { title: world.meta.title, subtitle: world.meta.subtitle, features: world.meta.features, accent: world.meta.accent, shotLabels: world.meta.shotLabels },
-                      settings: { fov: world.settings.fov },
-                      state: world.state(),
-                      webglError: world.webglError()
-                    })""",
-                    t,
+                page.wait_for_function(
+                    """() => Boolean(
+                      (window.world && window.world.ready === true) ||
+                      (window.__VOXEL_BENCH__ && window.__VOXEL_BENCH__.ready === true) ||
+                      document.querySelector('canvas')
+                    )""",
+                    timeout=45000,
                 )
-                hero = decode(page.evaluate("([t,cam])=>world.capture(t,cam,'image/png')", [t, info["hero"]]))
-                if hero.size != (width, height):
-                    raise AssertionError(f"unexpected capture size {hero.size}")
-                sd = max(ImageStat.Stat(hero).stddev)
-                if sd < 9:
-                    raise AssertionError(f"hero frame is blank (stddev {sd:.2f})")
-                hero.save(HEROES / f"{name}.png")
-                hero.resize((1600, 900), Image.Resampling.LANCZOS).save(HEROES / f"{name}.jpg", quality=94)
-                if make_strips:
-                    frames = [hero]
-                    for cam in info["shots"][:3]:
-                        frames.append(decode(page.evaluate("([t,cam])=>world.capture(t,cam,'image/png')", [t, cam])))
-                    strip = Image.new("RGB", (1920, 1080), "#080b12")
-                    for j, img in enumerate(frames[:4]):
-                        strip.paste(img.resize((960, 540), Image.Resampling.LANCZOS), ((j % 2) * 960, (j // 2) * 540))
-                    strip.save(HEROES / f"{name}-strip.jpg", quality=92)
+                page.wait_for_timeout(300)
+                api = _detect_api(page)
+
+                if api == "world":
+                    info = page.evaluate(
+                        """(t) => ({
+                          count: world.count,
+                          hero: world.hero,
+                          shots: world.shots,
+                          meta: {
+                            title: world.meta && world.meta.title,
+                            subtitle: world.meta && world.meta.subtitle,
+                            features: (world.meta && world.meta.features) || [],
+                            accent: (world.meta && world.meta.accent) || '#f2c777',
+                            shotLabels: (world.meta && world.meta.shotLabels) || [],
+                          },
+                          settings: { fov: world.settings && world.settings.fov },
+                          state: typeof world.state === 'function' ? world.state() : {},
+                          webglError: typeof world.webglError === 'function' ? world.webglError() : 0,
+                        })""",
+                        t,
+                    )
+                    hero = decode(page.evaluate("([t,cam])=>world.capture(t,cam,'image/png')", [t, info["hero"]]))
+                    if hero.size != (width, height):
+                        raise AssertionError(f"unexpected capture size {hero.size}")
+                    sd = max(ImageStat.Stat(hero).stddev)
+                    if sd < 9:
+                        raise AssertionError(f"hero frame is blank (stddev {sd:.2f})")
+                    hero.save(heroes_dir / f"{name}.png")
+                    hero.resize((1600, 900), Image.Resampling.LANCZOS).save(heroes_dir / f"{name}.jpg", quality=94)
+                    if make_strips:
+                        frames = [hero]
+                        for cam in (info.get("shots") or [])[:3]:
+                            frames.append(decode(page.evaluate("([t,cam])=>world.capture(t,cam,'image/png')", [t, cam])))
+                        strip = Image.new("RGB", (1920, 1080), "#080b12")
+                        for j, img in enumerate(frames[:4]):
+                            strip.paste(img.resize((960, 540), Image.Resampling.LANCZOS), ((j % 2) * 960, (j // 2) * 540))
+                        strip.save(heroes_dir / f"{name}-strip.jpg", quality=92)
+                else:
+                    _hide_hud(page)
+                    page.wait_for_timeout(200)
+                    raw_info = page.evaluate(
+                        """() => {
+                          const vb = window.__VOXEL_BENCH__ || {};
+                          const w = window.world || {};
+                          const m = (vb.meta && typeof vb.meta === 'object') ? vb.meta
+                            : ((w.meta && typeof w.meta === 'object') ? w.meta : {});
+                          const shots = Array.isArray(vb.shots) ? vb.shots
+                            : (Array.isArray(w.shots) ? w.shots : []);
+                          const count = Number(vb.count || w.count || 0) || 0;
+                          return {
+                            count,
+                            shots,
+                            hasSetShot: typeof vb.setShot === 'function' || typeof w.setShot === 'function',
+                            meta: {
+                              title: m.title || '',
+                              subtitle: m.subtitle || '',
+                              features: Array.isArray(m.features) ? m.features : [],
+                              accent: m.accent || '#f2c777',
+                              shotLabels: Array.isArray(m.shotLabels) ? m.shotLabels
+                                : shots.map((s) => (typeof s === 'string' ? s : (s && (s.label || s.name)) || '')).filter(Boolean),
+                            },
+                          };
+                        }"""
+                    )
+                    cw = cat_by_id.get(name, {})
+                    meta_obj = raw_info["meta"]
+                    if not meta_obj.get("title"):
+                        meta_obj["title"] = titles.get(name, name)
+                    if not meta_obj.get("subtitle") and cw.get("desc"):
+                        meta_obj["subtitle"] = cw["desc"]
+                    info = {
+                        "count": int(raw_info.get("count") or 0),
+                        "hero": None,
+                        "shots": raw_info.get("shots") or [],
+                        "meta": meta_obj,
+                        "settings": {"fov": None},
+                        "webglError": 0,
+                    }
+                    hero = Image.open(io.BytesIO(page.screenshot(type="png"))).convert("RGB")
+                    if hero.size != (width, height):
+                        hero = hero.resize((width, height), Image.Resampling.LANCZOS)
+                    sd = max(ImageStat.Stat(hero).stddev)
+                    if sd < 9:
+                        raise AssertionError(f"hero frame is blank (stddev {sd:.2f})")
+                    hero.save(heroes_dir / f"{name}.png")
+                    hero.resize((1600, 900), Image.Resampling.LANCZOS).save(heroes_dir / f"{name}.jpg", quality=94)
+                    if make_strips:
+                        frames = [hero]
+                        n_shots = len(info["shots"])
+                        if raw_info.get("hasSetShot") and n_shots > 1:
+                            for idx in range(1, min(4, n_shots)):
+                                page.evaluate(
+                                    """(i) => {
+                                      const vb = window.__VOXEL_BENCH__;
+                                      const w = window.world;
+                                      if (vb && typeof vb.setShot === 'function') vb.setShot(i);
+                                      else if (w && typeof w.setShot === 'function') w.setShot(i);
+                                    }""",
+                                    idx,
+                                )
+                                page.wait_for_timeout(250)
+                                frames.append(Image.open(io.BytesIO(page.screenshot(type="png"))).convert("RGB"))
+                        strip = Image.new("RGB", (1920, 1080), "#080b12")
+                        for j, img in enumerate(frames[:4]):
+                            strip.paste(img.resize((960, 540), Image.Resampling.LANCZOS), ((j % 2) * 960, (j // 2) * 540))
+                        strip.save(heroes_dir / f"{name}-strip.jpg", quality=92)
+
                 errors = list(page._voxel_errors)
                 if errors:
                     raise AssertionError("; ".join(errors[:3]))
                 meta[name] = {
                     "name": name,
                     "title": titles.get(name, name),
+                    "api": api,
                     "count": info["count"],
                     "meta": info["meta"],
                     "hero": info["hero"],
                     "shots": info["shots"],
-                    "fov": info["settings"]["fov"],
-                    "webglError": info["webglError"],
+                    "fov": (info.get("settings") or {}).get("fov"),
+                    "webglError": info.get("webglError", 0),
                     "browser_errors": len(errors),
                     "captured_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
                     "capture_ms": round((time.time() - t0) * 1000),
                 }
-                META_PATH.write_text(json.dumps(meta, indent=2) + "\n")
-                print(f"[{name}] OK · {info['count']:,} voxels · {meta[name]['capture_ms']}ms · {HEROES / (name + '.jpg')}", flush=True)
+                meta_path.write_text(json.dumps(meta, indent=2) + "\n", encoding="utf-8")
+                print(
+                    f"[{name}] OK ({api}) · {info['count']:,} voxels · {meta[name]['capture_ms']}ms · {heroes_dir / (name + '.jpg')}",
+                    flush=True,
+                )
             except Exception as exc:
                 ok = False
                 print(f"[{name}] FAILED: {type(exc).__name__}: {exc}", flush=True)
@@ -121,10 +266,16 @@ def capture(ids, make_strips=False, t=2.0, width=1920, height=1080):
     return ok
 
 
-if __name__ == "__main__":
-    args = [a for a in sys.argv[1:] if not a.startswith("-")]
-    t = 2.0
-    if "--t" in sys.argv:
-        t = float(sys.argv[sys.argv.index("--t") + 1])
-    ok = capture(args, make_strips="--shots" in sys.argv, t=t)
+def main():
+    ap = argparse.ArgumentParser(description=__doc__)
+    ap.add_argument("scenes", nargs="*", help="scene numbers (1-N) or ids")
+    ap.add_argument("--shots", action="store_true", help="also capture 2x2 multi-shot strip")
+    ap.add_argument("--t", type=float, default=2.0, help="render timestamp for world.capture")
+    ap.add_argument("--root", default=str(ROOT), help="run directory root")
+    args = ap.parse_args()
+    ok = capture(args.scenes, make_strips=args.shots, t=args.t, root=args.root)
     sys.exit(0 if ok else 1)
+
+
+if __name__ == "__main__":
+    main()

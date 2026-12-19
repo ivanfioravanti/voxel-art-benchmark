@@ -26,7 +26,11 @@ from PIL import Image, ImageStat
 
 import browserlib
 import catalog
-from build import build
+
+try:
+    from build import build
+except ImportError:
+    build = None
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -344,7 +348,7 @@ def verify(raw_args, do_build=True, min_fps=0.0):
     selected = resolve_ids(raw_args)
     run_cfg = catalog.load_run_config(ROOT)
     allow_external = run_cfg.get("mode") == "scratch"
-    if do_build and (ROOT / "src" / "frame.html").is_file():
+    if do_build and build is not None and (ROOT / "src" / "frame.html").is_file():
         built = build(set(selected), quiet=False)
         ids = [i for i in selected if i in built or (ROOT / i / "index.html").is_file()]
     else:
