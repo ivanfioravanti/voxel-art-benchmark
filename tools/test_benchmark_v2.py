@@ -1999,6 +1999,89 @@ class MultiSessionArenaTests(unittest.TestCase):
         finally:
             hub.close_all()
 
+    def test_pause_resume_preserves_in_flight_output_tokens_monotonically(self):
+        hub = arena.ArenaHub()
+        try:
+            sess = hub.get_session()
+            slot = arena.AgentSlot({"id": "medieval-castle", "index": "01", "title": "Medieval Castle"})
+            slot.status = "coding"
+            slot.started_mono = 100.0
+            sess.running = True
+            sess.started_mono = 100.0
+            sess.slots = [slot]
+            sess.slots_by_id = {slot.id: slot}
+
+            # 1. Completed turn 1: 1,000 authoritative output tokens
+            slot.apply_stream_event(arena.parse_stream_event(json.dumps({"type": "turn_start"})), 101.0)
+            slot.apply_stream_event(
+                arena.parse_stream_event(
+                    json.dumps(
+                        {
+                            "type": "message_end",
+                            "message": {"id": "m1", "role": "assistant", "stopReason": "stop", "usage": {"output": 1000, "input": 500, "cacheRead": 0}},
+                        }
+                    )
+                ),
+                110.0,
+            )
+            self.assertEqual(slot.output_tokens, 1000)
+
+            # 2. Mid-turn 2: stream 4,000 chars (~1,000 estimated tokens) before Pause
+            slot.apply_stream_event(arena.parse_stream_event(json.dumps({"type": "turn_start"})), 112.0)
+            slot.apply_stream_event(
+                arena.parse_stream_event(
+                    json.dumps({"type": "message_update", "assistantMessageEvent": {"type": "thinking_delta", "delta": "x" * 4000}})
+                ),
+                120.0,
+            )
+            pre_pause_tokens = slot.output_tokens
+            self.assertEqual(pre_pause_tokens, 2000)
+
+            # 3. Pause session mid-turn -> in-flight tokens MUST be banked, never discarded
+            snap_paused = sess.pause_run()
+            self.assertEqual(snap_paused["total_output_tokens"], 2000)
+            self.assertEqual(slot.committed_output_tokens, 2000)
+            self.assertEqual(slot.output_tokens, 2000)
+
+            # 4. Trailing aborted message_end while paused must be ignored
+            slot.apply_stream_event(
+                arena.parse_stream_event(
+                    json.dumps({"type": "message_end", "message": {"role": "assistant", "stopReason": "aborted", "usage": {"output": 0}}})
+                ),
+                121.0,
+            )
+            self.assertEqual(slot.last_assistant_error, "")
+            self.assertEqual(slot.output_tokens, 2000)
+
+            # 5. Resume & stream new delta -> output_tokens MUST rise monotonically, NEVER drop to ~1001
+            slot.status = "coding"
+            sess.paused = False
+            slot.apply_stream_event(arena.parse_stream_event(json.dumps({"type": "turn_start"})), 130.0)
+            slot.apply_stream_event(
+                arena.parse_stream_event(
+                    json.dumps({"type": "message_update", "assistantMessageEvent": {"type": "text_delta", "delta": "y" * 400}})
+                ),
+                132.0,
+            )
+            self.assertGreater(slot.output_tokens, pre_pause_tokens)
+            self.assertEqual(slot.output_tokens, 2100)
+
+            # 6. Turn finishes with authoritative 500 tokens -> 2000 banked + 500 = 2500
+            slot.apply_stream_event(
+                arena.parse_stream_event(
+                    json.dumps(
+                        {
+                            "type": "message_end",
+                            "message": {"id": "m2", "role": "assistant", "stopReason": "stop", "usage": {"output": 500, "input": 200, "cacheRead": 1000}},
+                        }
+                    )
+                ),
+                136.0,
+            )
+            self.assertEqual(slot.output_tokens, 2500)
+        finally:
+            hub.close_all()
+
 
 if __name__ == "__main__":
     unittest.main()

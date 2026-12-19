@@ -913,6 +913,24 @@ class AgentSlot:
                 other.append((ts, per_bucket))
         self.window = other
 
+    def _bank_in_flight_turn_locked(self, now_mono):
+        """Bank already-streamed tokens and model/decode time from an interrupted turn
+        so output_tokens and mean_tok_s never drop backwards across pause/resume or aborts.
+        """
+        if self.turn_est_tokens > 0:
+            self.committed_output_tokens += self.turn_est_tokens
+        self.output_tokens = self.committed_output_tokens
+        if self.turn_started_mono is not None:
+            call_dur = max(0.01, now_mono - self.turn_started_mono)
+            self.model_call_seconds += call_dur
+            dec_dur = max(0.01, now_mono - (self.turn_first_delta_mono or self.turn_started_mono))
+            self.decode_seconds += dec_dur
+        self.turn_est_tokens = 0
+        self.turn_chars = 0
+        self.turn_started_mono = None
+        self.turn_has_start_ts = False
+        self.turn_first_delta_mono = None
+
     def apply_stream_event(self, ev, now_mono):
         """Update token counters and rolling throughput accurately from a parsed stream event.
 
@@ -921,7 +939,7 @@ class AgentSlot:
         out_lines = []
         kind = ev["kind"]
         with self.lock:
-            if self.status == "stopped":
+            if self.status in ("stopped", "paused"):
                 return out_lines
             if kind == "turn_start":
                 if (
@@ -933,18 +951,16 @@ class AgentSlot:
                     # or SSE message_start until prefill completes still measure true TTFT.
                     self.turn_has_start_ts = True
                 else:
+                    if self.turn_est_tokens > 0:
+                        self._bank_in_flight_turn_locked(now_mono)
                     self.turn_started_mono = now_mono
                     self.turn_has_start_ts = True
                     self.turn_first_delta_mono = None
                     self.turn_est_tokens = 0
                     self.turn_chars = 0
             elif kind == "turn_end":
-                # Clear any stale in-flight turn timers if a turn ended without message_end
-                self.turn_started_mono = None
-                self.turn_has_start_ts = False
-                self.turn_first_delta_mono = None
-                self.turn_est_tokens = 0
-                self.turn_chars = 0
+                # Bank any un-committed streamed tokens and clear stale in-flight turn timers
+                self._bank_in_flight_turn_locked(now_mono)
             elif kind == "delta":
                 if self.turn_started_mono is None:
                     self.turn_started_mono = now_mono
@@ -1059,12 +1075,8 @@ class AgentSlot:
                     self.turn_has_start_ts = False
                     self.turn_first_delta_mono = None
             elif kind == "usage":
-                # Turn ended with zero usage (e.g. provider error/abort): clear in-flight timers
-                self.turn_est_tokens = 0
-                self.turn_chars = 0
-                self.turn_started_mono = None
-                self.turn_has_start_ts = False
-                self.turn_first_delta_mono = None
+                # Turn ended with zero usage (e.g. provider error/abort): preserve already-streamed tokens
+                self._bank_in_flight_turn_locked(now_mono)
 
             for ln in out_lines:
                 if "preview.py" in ln or "verify.py" in ln:
@@ -1844,16 +1856,12 @@ class ArenaManager:
                     if slot.status not in ("coding", "queued"):
                         return self.aggregate_snapshot(include_logs=False)
                     was_coding = slot.status == "coding"
+                    slot._bank_in_flight_turn_locked(now_mono)
                     slot.status = "paused"
                     slot.manually_paused = True
                     slot.holds_slot = was_coding
                     slot.paused_since_mono = now_mono
                     slot.window.clear()
-                    slot.turn_started_mono = None
-                    slot.turn_has_start_ts = False
-                    slot.turn_first_delta_mono = None
-                    slot.turn_est_tokens = 0
-                    slot.turn_chars = 0
                     paused_slots.append(slot)
                     if slot.proc and slot.proc.poll() is None:
                         procs.append(slot.proc)
@@ -1869,16 +1877,12 @@ class ArenaManager:
                 for slot in self.slots:
                     with slot.lock:
                         if slot.status == "coding":
+                            slot._bank_in_flight_turn_locked(now_mono)
                             slot.status = "paused"
                             slot.manually_paused = False
                             slot.holds_slot = False
                             slot.paused_since_mono = now_mono
                             slot.window.clear()
-                            slot.turn_started_mono = None
-                            slot.turn_has_start_ts = False
-                            slot.turn_first_delta_mono = None
-                            slot.turn_est_tokens = 0
-                            slot.turn_chars = 0
                             paused_slots.append(slot)
                             if slot.proc and slot.proc.poll() is None:
                                 procs.append(slot.proc)
@@ -2049,6 +2053,8 @@ class ArenaManager:
             with slot.lock:
                 proc = slot.proc
                 if slot.status in ("queued", "coding", "paused"):
+                    if slot.status == "coding":
+                        slot._bank_in_flight_turn_locked(now_mono)
                     if slot.paused_since_mono is not None:
                         slot.paused_total_s += max(0.0, now_mono - slot.paused_since_mono)
                         slot.paused_since_mono = None
@@ -2127,6 +2133,7 @@ class ArenaManager:
             was_paused = slot.status == "paused"
             if was_paused:
                 slot.resume_count += 1
+                slot.last_assistant_error = ""
                 if slot.paused_since_mono is not None:
                     slot.paused_total_s += max(0.0, now_mono - slot.paused_since_mono)
                     slot.paused_since_mono = None
