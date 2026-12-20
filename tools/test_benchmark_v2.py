@@ -2364,6 +2364,270 @@ class MultiSessionArenaTests(unittest.TestCase):
             finally:
                 hub.close_all()
 
+    def test_comparison_video_composer_and_http_api(self):
+        import io
+        import shutil
+        import subprocess
+        from unittest import mock
+        import compare_video
+
+        # Geometry & filtergraph checks for 2-up (top/bottom) and 4-up (2x2 grid)
+        g2 = compare_video.resolve_geometry(2, "compact")
+        self.assertEqual((g2["layout"], g2["out_w"], g2["out_h"], g2["crf"]), ("1x2", 1280, 1440, 24))
+        g4 = compare_video.resolve_geometry(4, "compact")
+        self.assertEqual((g4["layout"], g4["out_w"], g4["out_h"], g4["crf"]), ("2x2", 1920, 1080, 24))
+        g4s = compare_video.resolve_geometry(4, "small")
+        self.assertEqual((g4s["layout"], g4s["out_w"], g4s["out_h"], g4s["crf"]), ("2x2", 1280, 720, 27))
+        g2h = compare_video.resolve_geometry(2, "high")
+        self.assertEqual((g2h["layout"], g2h["out_w"], g2h["out_h"], g2h["level"]), ("1x2", 1920, 2160, "5.1"))
+
+        with self.assertRaises(ValueError):
+            compare_video.resolve_geometry(3, "compact")
+        with self.assertRaises(ValueError):
+            compare_video.sanitize_filename("../evil.mp4")
+        with self.assertRaises(ValueError):
+            compare_video.sanitize_filename("dir/evil.mp4")
+        self.assertEqual(compare_video.sanitize_filename("my compare!"), "my-compare.mp4")
+
+        fc2 = compare_video.build_filter_complex(2, 1280, 720)
+        self.assertIn("vstack=inputs=2[v]", fc2)
+        fc4 = compare_video.build_filter_complex(4, 960, 540)
+        self.assertIn("[v0][v1]hstack=inputs=2[top]", fc4)
+        self.assertIn("[v2][v3]hstack=inputs=2[bot]", fc4)
+        self.assertIn("[top][bot]vstack=inputs=2[v]", fc4)
+
+        ffmpeg_bin = shutil.which("ffmpeg")
+        if not ffmpeg_bin:
+            return
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "worlds.json").write_text((catalog.ROOT / "worlds.json").read_text(encoding="utf-8"))
+
+            colors = ["0x224488", "0x883322", "0x228844", "0x887722"]
+            run_paths = []
+            for idx, col in enumerate(colors, start=1):
+                rdir = root / "runs" / f"run-{idx}"
+                rdir.mkdir(parents=True)
+                (rdir / "benchmark-stats.json").write_text(json.dumps({"model": f"Model-{idx}", "mode": "fixed-engine"}))
+                reel = rdir / "highlight-reel.mp4"
+                res = subprocess.run(
+                    [
+                        ffmpeg_bin, "-y", "-loglevel", "error",
+                        "-f", "lavfi", "-i", f"color=c={col}:s=320x180:d=0.4:r=30",
+                        "-c:v", "libx264", "-pix_fmt", "yuv420p", "-movflags", "+faststart",
+                        str(reel),
+                    ],
+                    capture_output=True,
+                    text=True,
+                )
+                self.assertEqual(res.returncode, 0, res.stderr)
+                run_paths.append(f"runs/run-{idx}")
+
+            # Run without highlight-reel.mp4 for validation test
+            no_reel = root / "runs" / "run-empty"
+            no_reel.mkdir(parents=True)
+            (no_reel / "benchmark-stats.json").write_text(json.dumps({"model": "EmptyModel"}))
+
+            hub = arena.ArenaHub(root=root)
+            try:
+                # 2-up vertical compact render
+                job2 = hub.start_comparison(run_paths[:2], preset="compact", filename="two-up-test", blocking=True)
+                self.assertEqual(job2["status"], "done", job2)
+                self.assertEqual(job2["layout"], "1x2")
+                self.assertEqual((job2["width"], job2["height"]), (1280, 1440))
+                self.assertEqual(job2["output_name"], "two-up-test.mp4")
+
+                # 4-up 2x2 small render
+                job4 = hub.start_comparison(run_paths, preset="small", filename="four-up-test.mp4", blocking=True)
+                self.assertEqual(job4["status"], "done", job4)
+                self.assertEqual(job4["layout"], "2x2")
+                self.assertEqual((job4["width"], job4["height"]), (1280, 720))
+
+                # HTTP API verification
+                handler_cls = arena.make_handler(hub)
+
+                class FakeSocket:
+                    def __init__(self, raw_req: bytes):
+                        self._rfile = io.BytesIO(raw_req)
+                        self._wfile = io.BytesIO()
+
+                    def makefile(self, mode, *args, **kwargs):
+                        return self._rfile if "r" in mode else self._wfile
+
+                    def sendall(self, data):
+                        self._wfile.write(data)
+
+                    def close(self):
+                        pass
+
+                def dispatch(method, path, payload=None, extra_headers=None):
+                    body_bytes = json.dumps(payload).encode("utf-8") if payload is not None else b""
+                    hdrs = [f"{method} {path} HTTP/1.1", "Host: 127.0.0.1"]
+                    if extra_headers:
+                        hdrs.extend(extra_headers)
+                    if payload is not None:
+                        hdrs.append("Content-Type: application/json")
+                        hdrs.append(f"Content-Length: {len(body_bytes)}")
+                    req = ("\r\n".join(hdrs) + "\r\n\r\n").encode("utf-8") + body_bytes
+                    sock = FakeSocket(req)
+                    handler_cls(sock, ("127.0.0.1", 0), mock.MagicMock())
+                    raw_resp = sock._wfile.getvalue()
+                    head, _, body = raw_resp.partition(b"\r\n\r\n")
+                    status = int(head.splitlines()[0].split()[1])
+                    return status, head.decode("utf-8", errors="replace"), body
+
+                # GET /api/comparisons lists both videos
+                st, _, raw = dispatch("GET", "/api/comparisons")
+                self.assertEqual(st, 200)
+                listing = json.loads(raw.decode("utf-8"))
+                names = {f["name"] for f in listing["files"]}
+                self.assertEqual(names, {"two-up-test.mp4", "four-up-test.mp4"})
+                self.assertEqual(len(listing["presets"]), 3)
+
+                # Range request on /comparisons/two-up-test.mp4
+                st, hdr, chunk = dispatch("GET", "/comparisons/two-up-test.mp4", extra_headers=["Range: bytes=0-15"])
+                self.assertEqual(st, 206)
+                self.assertEqual(len(chunk), 16)
+                self.assertIn("Content-Range: bytes 0-15/", hdr)
+
+                # Download mode adds Content-Disposition: attachment
+                st, hdr, dl_bytes = dispatch("GET", "/comparisons/four-up-test.mp4?download=1")
+                self.assertEqual(st, 200)
+                self.assertIn('Content-Disposition: attachment; filename="four-up-test.mp4"', hdr)
+                self.assertGreater(len(dl_bytes), 100)
+
+                # Traversal rejected
+                st, _, _ = dispatch("GET", "/comparisons/..%2Fworlds.json")
+                self.assertEqual(st, 403)
+
+                # Validation errors on POST /api/comparisons/create
+                st, _, _ = dispatch("POST", "/api/comparisons/create", {"runs": run_paths[:3]})
+                self.assertEqual(st, 400)
+                st, _, _ = dispatch("POST", "/api/comparisons/create", {"runs": [run_paths[0], "runs/run-empty"]})
+                self.assertEqual(st, 404)
+
+                # DELETE /api/comparisons/two-up-test.mp4
+                st, _, raw_del = dispatch("DELETE", "/api/comparisons/two-up-test.mp4")
+                self.assertEqual(st, 200)
+                after = json.loads(raw_del.decode("utf-8"))
+                self.assertEqual([f["name"] for f in after["files"]], ["four-up-test.mp4"])
+            finally:
+                hub.close_all()
+
+    def test_webxr_injection_and_routes(self):
+        """Verify ?xr=1 in-memory injection (Voxel Forge + Three.js), /xr/voxel-xr.js, and /api/xr-info."""
+        import io
+        from unittest import mock
+        vf_sample = b"<!doctype html><html><body><script>function drawScenePass(){} function buildPublicAPI(){ const api = {}; return api; }</script></body></html>"
+        vf_out = arena.inject_webxr_html(vf_sample).decode("utf-8")
+        self.assertIn("api._xr =", vf_out)
+        self.assertIn('/xr/voxel-xr.js', vf_out)
+
+        # Already-instrumented engine should not double-inject api._xr
+        vf_twice = arena.inject_webxr_html(vf_out.encode("utf-8")).decode("utf-8")
+        self.assertEqual(vf_twice.count("api._xr ="), 1)
+        self.assertEqual(vf_twice.count("/xr/voxel-xr.js"), 1)
+
+        three_sample = b"<!doctype html><html><body><script type=\"module\">const renderer = new THREE.WebGLRenderer(); const render = t => { composer.render(); }; const start = () => {};</script></body></html>"
+        three_out = arena.inject_webxr_html(three_sample).decode("utf-8")
+        self.assertIn("window.__XR_THREE__", three_out)
+        self.assertIn("renderer.xr && renderer.xr.isPresenting", three_out)
+        self.assertIn("/xr/voxel-xr.js", three_out)
+
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            (root / "worlds.json").write_text((arena.ROOT / "worlds.json").read_text(encoding="utf-8"), encoding="utf-8")
+            (root / "alpine-village").mkdir()
+            (root / "alpine-village" / "index.html").write_bytes(three_sample)
+            hub = arena.ArenaHub(root)
+            try:
+                handler_cls = arena.make_handler(hub)
+
+                class FakeSocket:
+                    def __init__(self, raw_req: bytes):
+                        self._rfile = io.BytesIO(raw_req)
+                        self._wfile = io.BytesIO()
+
+                    def makefile(self, mode, *args, **kwargs):
+                        return self._rfile if "r" in mode else self._wfile
+
+                    def sendall(self, data):
+                        self._wfile.write(data)
+
+                    def close(self):
+                        pass
+
+                def dispatch(path):
+                    req = f"GET {path} HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n".encode("utf-8")
+                    sock = FakeSocket(req)
+                    srv = mock.MagicMock()
+                    srv.server_port = 8765
+                    srv.server_address = ("127.0.0.1", 8765)
+                    srv.xr_info = None
+                    handler_cls(sock, ("127.0.0.1", 0), srv)
+                    raw_resp = sock._wfile.getvalue()
+                    head, _, body = raw_resp.partition(b"\r\n\r\n")
+                    status = int(head.splitlines()[0].split()[1])
+                    return status, body
+
+                st, js_body = dispatch("/xr/voxel-xr.js")
+                self.assertEqual(st, 200)
+                self.assertIn(b"__VOXEL_XR_LOADED__", js_body)
+
+                st, info_body = dispatch("/api/xr-info")
+                self.assertEqual(st, 200)
+                info = json.loads(info_body.decode("utf-8"))
+                self.assertIn("lan_gallery_url", info)
+                self.assertIn("launch_cmd", info)
+
+                # Plain request leaves HTML untouched; ?xr=1 injects WebXR
+                st, plain = dispatch("/gallery/alpine-village/index.html")
+                self.assertEqual(st, 200)
+                self.assertNotIn(b"/xr/voxel-xr.js", plain)
+
+                st, xr_html = dispatch("/gallery/alpine-village/index.html?xr=1")
+                self.assertEqual(st, 200)
+                self.assertIn(b"/xr/voxel-xr.js", xr_html)
+                self.assertIn(b"window.__XR_THREE__", xr_html)
+
+                # Read-only XR sidecar handler enforces strict allowlist
+                ro_cls = arena.make_handler(hub, read_only_xr=True)
+
+                def dispatch_ro(method, path):
+                    req = f"{method} {path} HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n".encode("utf-8")
+                    sock = FakeSocket(req)
+                    srv = mock.MagicMock()
+                    srv.server_port = 8766
+                    srv.server_address = ("0.0.0.0", 8766)
+                    srv.xr_info = {"ready_for_headset": True, "read_only_sidecar": True}
+                    ro_cls(sock, ("192.168.1.50", 0), srv)
+                    raw_resp = sock._wfile.getvalue()
+                    head, _, body = raw_resp.partition(b"\r\n\r\n")
+                    status = int(head.splitlines()[0].split()[1])
+                    return status, head.decode("utf-8", errors="replace"), body
+
+                st, hdr, _ = dispatch_ro("GET", "/")
+                self.assertEqual(st, 302)
+                self.assertIn("Location: /gallery/", hdr)
+                st, _, _ = dispatch_ro("GET", "/gallery/alpine-village/index.html?xr=1")
+                self.assertEqual(st, 200)
+                st, _, _ = dispatch_ro("GET", "/xr/voxel-xr.js")
+                self.assertEqual(st, 200)
+                st, _, _ = dispatch_ro("GET", "/api/xr-info")
+                self.assertEqual(st, 200)
+                # Control/mutation endpoints must be forbidden on the LAN sidecar
+                st, _, _ = dispatch_ro("GET", "/api/config")
+                self.assertEqual(st, 403)
+                st, _, _ = dispatch_ro("GET", "/api/sessions")
+                self.assertEqual(st, 403)
+                st, _, _ = dispatch_ro("POST", "/api/start")
+                self.assertEqual(st, 403)
+                st, _, _ = dispatch_ro("DELETE", "/api/sessions/session-1")
+                self.assertEqual(st, 403)
+            finally:
+                hub.close_all()
+
 
 if __name__ == "__main__":
     unittest.main()

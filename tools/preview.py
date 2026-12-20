@@ -1,5 +1,7 @@
 """Render hero + viewpoint previews for one or more worlds in headless Chromium.
 
+Supports all three benchmark modes (`fixed-engine`, `studio`, and `scratch`).
+
 Usage:
   .venv/bin/python tools/preview.py medieval-castle
   .venv/bin/python tools/preview.py --t 2.5 --width 1600 --height 900 pirate-cove
@@ -19,7 +21,6 @@ from PIL import Image, ImageStat
 
 import browserlib
 import catalog
-from build import build
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -77,28 +78,116 @@ def decode(data_url):
     return Image.open(io.BytesIO(base64.b64decode(data_url.split(",", 1)[1]))).convert("RGB")
 
 
-def capture_scene(b, url, name, title, t=2.0, width=1600, height=900, out=None):
-    out = Path(out) if out else ROOT / ".captures" / "agents" / name
+def _maybe_build(scene_ids, root=ROOT):
+    root = Path(root)
+    if (root / "src" / "frame.html").is_file() and (root / "tools" / "build.py").is_file():
+        from build import build
+        build(set(scene_ids))
+
+
+def _screenshot_img(page):
+    raw = page.screenshot(type="png")
+    return Image.open(io.BytesIO(raw)).convert("RGB")
+
+
+def capture_scene(b, url, name, title, t=2.0, width=1600, height=900, out=None, root=ROOT):
+    out = Path(out) if out else Path(root) / ".captures" / "agents" / name
     out.mkdir(parents=True, exist_ok=True)
     page = browserlib.new_page(b, width, height)
     started = time.time()
     page.goto(f"{url}/{name}/index.html?capture", wait_until="load")
-    page.wait_for_function("window.world && window.world.ready === true", timeout=45000)
-    page.wait_for_timeout(150)
+    page.wait_for_function(
+        """() => Boolean(
+          (window.world && window.world.ready === true) ||
+          (window.__VOXEL_BENCH__ && window.__VOXEL_BENCH__.ready === true) ||
+          document.querySelector('canvas')
+        )""",
+        timeout=45000,
+    )
+    page.wait_for_timeout(200)
     load_ms = (time.time() - started) * 1000
-    count = page.evaluate("world.count")
-    hero = page.evaluate("world.hero")
-    shots = page.evaluate("world.shots")
+
+    has_engine_capture = page.evaluate(
+        "() => Boolean(window.world && window.world.ready === true && typeof window.world.capture === 'function' && Array.isArray(window.world.hero))"
+    )
     frames = []
     t0 = time.time()
-    hero_img = decode(page.evaluate("([t,cam])=>world.capture(t,cam,'image/png')", [t, hero]))
+    if has_engine_capture:
+        count = page.evaluate("world.count")
+        hero = page.evaluate("world.hero")
+        shots = page.evaluate("world.shots") or []
+        hero_img = decode(page.evaluate("([t,cam])=>world.capture(t,cam,'image/png')", [t, hero]))
+        frames.append(("hero", hero_img))
+        for i, cam in enumerate(shots[:3], 1):
+            img = decode(page.evaluate("([t,cam])=>world.capture(t,cam,'image/png')", [t, cam]))
+            frames.append((f"shot{i}", img))
+        meta = page.evaluate(
+            "({title:world.meta && world.meta.title, subtitle:world.meta && world.meta.subtitle, features:(world.meta && world.meta.features) || [], accent:(world.meta && world.meta.accent) || '#f5cd7e'})"
+        )
+    else:
+        # Scratch / generic HTML scene: hide HUD if hook exists, capture hero + up to 3 viewpoints
+        page.evaluate(
+            """() => {
+              const vb = window.__VOXEL_BENCH__ || {};
+              const w = window.world || {};
+              try { if (typeof vb.setHudVisible === 'function') vb.setHudVisible(false); } catch (_) {}
+              try { if (typeof w.setHudVisible === 'function') w.setHudVisible(false); } catch (_) {}
+            }"""
+        )
+        page.wait_for_timeout(180)
+        info = page.evaluate(
+            """() => {
+              const vb = window.__VOXEL_BENCH__ || {};
+              const w = window.world || {};
+              const m = (vb.meta && typeof vb.meta === 'object') ? vb.meta
+                : ((w.meta && typeof w.meta === 'object') ? w.meta : {});
+              const shots = Array.isArray(vb.shots) ? vb.shots
+                : (Array.isArray(w.shots) ? w.shots : []);
+              const hasSetShot = typeof vb.setShot === 'function' || typeof w.setShot === 'function';
+              const count = Number(vb.count || w.count || 0) || 0;
+              return { count, shotCount: shots.length, hasSetShot, meta: m };
+            }"""
+        )
+        count = int(info.get("count") or 0)
+        raw_meta = info.get("meta") or {}
+        meta = {
+            "title": raw_meta.get("title") or title,
+            "subtitle": raw_meta.get("subtitle") or "",
+            "features": raw_meta.get("features") or [],
+            "accent": raw_meta.get("accent") or "#f5cd7e",
+        }
+        hero_img = _screenshot_img(page)
+        frames.append(("hero", hero_img))
+        if info.get("hasSetShot") and info.get("shotCount", 0) > 1:
+            for i in range(1, min(4, info["shotCount"])):
+                page.evaluate(
+                    """(idx) => {
+                      const vb = window.__VOXEL_BENCH__ || {};
+                      const w = window.world || {};
+                      try {
+                        if (typeof vb.setShot === 'function') vb.setShot(idx);
+                        else if (typeof w.setShot === 'function') w.setShot(idx);
+                      } catch (_) {}
+                    }""",
+                    i,
+                )
+                page.wait_for_timeout(240)
+                frames.append((f"shot{i}", _screenshot_img(page)))
+        else:
+            # Gentle orbit drags so even hookless scratch scenes get a multi-angle review strip
+            cx, cy = width * 0.5, height * 0.5
+            for i, (dx, dy) in enumerate(((260, -20), (260, -70), (260, 40)), 1):
+                try:
+                    page.mouse.move(cx, cy)
+                    page.mouse.down()
+                    page.mouse.move(cx + dx, cy + dy, steps=8)
+                    page.mouse.up()
+                    page.wait_for_timeout(200)
+                    frames.append((f"shot{i}", _screenshot_img(page)))
+                except Exception:
+                    break
     render_ms = (time.time() - t0) * 1000
-    frames.append(("hero", hero_img))
-    for i, cam in enumerate(shots[:3], 1):
-        img = decode(page.evaluate("([t,cam])=>world.capture(t,cam,'image/png')", [t, cam]))
-        frames.append((f"shot{i}", img))
     errors = list(page._voxel_errors)
-    meta = page.evaluate("({title:world.meta.title, subtitle:world.meta.subtitle, features:world.meta.features, accent:world.meta.accent})")
     page.close()
 
     for label, img in frames:
@@ -178,13 +267,17 @@ def main():
     if not allowed_ids:
         sys.exit(0)
 
-    build(set(allowed_ids))
+    _maybe_build(allowed_ids, root=ROOT)
     titles = {name: title for _, name, title in tuples}
     ok = True
-    with browserlib.browser() as (b, url):
+    with browserlib.browser(directory=ROOT) as (b, url):
         for name in allowed_ids:
+            if not (ROOT / name / "index.html").is_file():
+                ok = False
+                print(f"[{name}] PREVIEW FAILED: missing {name}/index.html", flush=True)
+                continue
             try:
-                rep = capture_scene(b, url, name, titles.get(name, name), t=args.t, width=args.width, height=args.height, out=args.out)
+                rep = capture_scene(b, url, name, titles.get(name, name), t=args.t, width=args.width, height=args.height, out=args.out, root=ROOT)
             except Exception as exc:
                 ok = False
                 print(f"[{name}] PREVIEW FAILED: {type(exc).__name__}: {exc}", flush=True)

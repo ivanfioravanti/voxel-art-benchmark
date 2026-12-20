@@ -22,6 +22,8 @@ import re
 import shlex
 import shutil
 import signal
+import socket
+import ssl
 import subprocess
 import sys
 import threading
@@ -34,6 +36,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlparse
 
 import catalog
+import compare_video
 import prepare_run
 
 ROOT = catalog.ROOT
@@ -45,6 +48,7 @@ MAX_SESSIONS = 12
 STUDIO_ENGINE_ID = "__studio_engine__"
 STUDIO_ENGINE_FILES = ("src/engine.js", "src/controls.js", "src/frame.html", "docs/SCENE_GUIDE.md")
 ARENA_HTML = Path(__file__).resolve().parent / "arena.html"
+XR_JS = Path(__file__).resolve().parent / "xr.js"
 ROLLING_WINDOW_S = 15.0
 PEAK_WARMUP_S = 5.0
 PEAK_SAMPLE_INTERVAL_S = 1.0
@@ -3264,6 +3268,29 @@ class ArenaHub:
         self._seq = 0
         self.active_session_id = None
         self._last_sessions_push = 0.0
+        self._comparison_lock = threading.Lock()
+        self._comparison_cancel = threading.Event()
+        self._comparison_job = {
+            "id": "",
+            "status": "idle",
+            "progress": 0,
+            "layout": "",
+            "preset": compare_video.DEFAULT_PRESET,
+            "runs": [],
+            "models": [],
+            "output_name": "",
+            "output_url": "",
+            "download_url": "",
+            "width": 0,
+            "height": 0,
+            "duration_s": 0.0,
+            "size_bytes": 0,
+            "size_label": "",
+            "elapsed_s": 0.0,
+            "started_at": 0.0,
+            "message": "",
+            "error": "",
+        }
 
         if initial_manager is not None:
             initial_manager._event_sink = self._on_session_event
@@ -3458,6 +3485,185 @@ class ArenaHub:
         runs = scan_local_runs(self.root)
         return {"runs": runs, "total": len(runs)}
 
+    def comparison_job_snapshot(self):
+        with self._comparison_lock:
+            snap = dict(self._comparison_job)
+            if snap.get("status") == "running" and snap.get("started_at"):
+                snap["elapsed_s"] = round(max(0.0, time.monotonic() - float(snap["started_at"])), 1)
+            snap.pop("started_at", None)
+            return snap
+
+    def list_comparisons(self):
+        return {
+            "files": compare_video.list_comparisons(self.root),
+            "presets": compare_video.presets_public(),
+            "default_preset": compare_video.DEFAULT_PRESET,
+            "job": self.comparison_job_snapshot(),
+        }
+
+    def start_comparison(self, run_paths, preset=compare_video.DEFAULT_PRESET, filename="", blocking=False):
+        if not isinstance(run_paths, list) or len(run_paths) not in (2, 4):
+            raise ValueError("Select 2 runs (top/bottom) or 4 runs (2x2 grid) to build a comparison video")
+        preset_id = str(preset or compare_video.DEFAULT_PRESET).strip().lower()
+        geom = compare_video.resolve_geometry(len(run_paths), preset_id=preset_id)
+
+        resolved_videos = []
+        rel_runs = []
+        model_labels = []
+        root_resolved = self.root.resolve()
+        for raw_p in run_paths:
+            run_dir = resolve_local_run_dir(root_resolved, raw_p)
+            reel_path = run_dir / "highlight-reel.mp4"
+            if not reel_path.is_file():
+                raise FileNotFoundError(
+                    f"Run {run_dir.name!r} does not have highlight-reel.mp4 yet (run Finalize first)"
+                )
+            resolved_videos.append(reel_path)
+            rel_runs.append(run_dir.relative_to(root_resolved).as_posix())
+            stats_obj = _safe_read_json(run_dir / "benchmark-stats.json") or {}
+            run_cfg = _safe_read_json(run_dir / "tools" / "run.json") or {}
+            model_name = str(stats_obj.get("model") or run_cfg.get("model") or run_dir.name).strip()
+            model_labels.append(model_name)
+
+        comp_dir = (root_resolved / "comparisons").resolve()
+        comp_dir.mkdir(parents=True, exist_ok=True)
+        custom_name = compare_video.sanitize_filename(filename) if str(filename or "").strip() else ""
+        out_name = custom_name or compare_video.default_output_filename(model_labels, geom["layout"], preset_id)
+        out_path = (comp_dir / out_name).resolve()
+        try:
+            out_path.relative_to(comp_dir)
+        except ValueError:
+            raise ValueError("Invalid output filename")
+        if out_path.exists():
+            stem = out_path.stem
+            idx = 2
+            while out_path.exists():
+                out_name = f"{stem}-{idx}.mp4"
+                out_path = (comp_dir / out_name).resolve()
+                idx += 1
+
+        job_id = f"cmp-{int(time.time() * 1000)}"
+        with self._comparison_lock:
+            if self._comparison_job.get("status") == "running":
+                raise RuntimeError("A comparison video render is already in progress")
+            self._comparison_cancel = threading.Event()
+            cancel_ev = self._comparison_cancel
+            self._comparison_job = {
+                "id": job_id,
+                "status": "running",
+                "progress": 0,
+                "layout": geom["layout"],
+                "preset": geom["preset"],
+                "runs": list(rel_runs),
+                "models": list(model_labels),
+                "output_name": out_name,
+                "output_url": f"/comparisons/{out_name}",
+                "download_url": f"/comparisons/{out_name}?download=1",
+                "width": geom["out_w"],
+                "height": geom["out_h"],
+                "duration_s": 0.0,
+                "size_bytes": 0,
+                "size_label": "",
+                "elapsed_s": 0.0,
+                "started_at": time.monotonic(),
+                "message": f"Encoding {geom['layout']} ({geom['out_w']}x{geom['out_h']}, CRF {geom['crf']})…",
+                "error": "",
+            }
+
+        self.broadcast("comparison", self.list_comparisons())
+
+        def _worker():
+            last_push = [0.0]
+
+            def _on_progress(pct, out_s, total_s):
+                now = time.monotonic()
+                with self._comparison_lock:
+                    self._comparison_job["progress"] = int(pct)
+                    self._comparison_job["message"] = (
+                        f"Encoding {geom['layout']} ({geom['out_w']}x{geom['out_h']}) · "
+                        f"{out_s:.1f}s / {total_s:.1f}s ({pct}%)"
+                    )
+                if now - last_push[0] >= 0.4 or pct >= 100:
+                    last_push[0] = now
+                    self.broadcast("comparison", {"job": self.comparison_job_snapshot()})
+
+            try:
+                result = compare_video.compose_comparison_video(
+                    resolved_videos,
+                    out_path,
+                    preset_id=geom["preset"],
+                    on_progress=_on_progress,
+                    cancel_event=cancel_ev,
+                )
+                created_at = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+                compare_video.record_comparison_meta(
+                    root_resolved,
+                    out_name,
+                    {
+                        "layout": result["layout"],
+                        "preset": result["preset"],
+                        "runs": list(rel_runs),
+                        "models": list(model_labels),
+                        "width": result["width"],
+                        "height": result["height"],
+                        "duration_s": result["duration_s"],
+                        "created_at": created_at,
+                    },
+                )
+                with self._comparison_lock:
+                    self._comparison_job.update(
+                        {
+                            "status": "done",
+                            "progress": 100,
+                            "width": result["width"],
+                            "height": result["height"],
+                            "duration_s": result["duration_s"],
+                            "size_bytes": result["size_bytes"],
+                            "size_label": result["size_label"],
+                            "elapsed_s": result["elapsed_s"],
+                            "message": (
+                                f"Ready · {result['width']}x{result['height']} · "
+                                f"{result['size_label']} in {result['elapsed_s']:.1f}s"
+                            ),
+                            "error": "",
+                        }
+                    )
+            except Exception as exc:
+                with self._comparison_lock:
+                    self._comparison_job.update(
+                        {
+                            "status": "error",
+                            "elapsed_s": round(
+                                max(0.0, time.monotonic() - float(self._comparison_job.get("started_at") or time.monotonic())),
+                                1,
+                            ),
+                            "error": str(exc),
+                            "message": f"Render failed: {exc}",
+                        }
+                    )
+            finally:
+                self.broadcast("comparison", self.list_comparisons())
+
+        if blocking:
+            _worker()
+        else:
+            t = threading.Thread(target=_worker, name=f"compare-{job_id}", daemon=True)
+            t.start()
+        return self.comparison_job_snapshot()
+
+    def cancel_comparison(self):
+        with self._comparison_lock:
+            if self._comparison_job.get("status") == "running":
+                self._comparison_cancel.set()
+                self._comparison_job["message"] = "Cancelling comparison render…"
+        return self.comparison_job_snapshot()
+
+    def delete_comparison(self, filename):
+        deleted = compare_video.delete_comparison(self.root, filename)
+        payload = self.list_comparisons()
+        self.broadcast("comparison", payload)
+        return {"ok": True, "deleted": deleted, **payload}
+
     def load_local_run(self, raw_path, session_id=None, new_session=False):
         target_sess = None
         if not new_session:
@@ -3488,7 +3694,7 @@ class ArenaHub:
             t.join(timeout=grace_s + 2.0)
 
 
-def make_handler(manager):
+def make_handler(manager, read_only_xr=False):
     hub = (
         manager
         if isinstance(manager, ArenaHub)
@@ -3601,7 +3807,7 @@ def make_handler(manager):
             self.end_headers()
             self.wfile.write(page)
 
-        def _serve_preview(self, sess, rel):
+        def _serve_preview(self, sess, rel, xr=False):
             base = sess.run_dir or hub.root
             target = (base / rel).resolve()
             try:
@@ -3615,6 +3821,8 @@ def make_handler(manager):
                     wid = parts[0]
                     assembled = self._try_assemble_scene_preview(sess, base, wid)
                     if assembled is not None:
+                        if xr:
+                            assembled = inject_webxr_html(assembled)
                         self.send_response(HTTPStatus.OK)
                         self.send_header("Content-Type", "text/html; charset=utf-8")
                         self.send_header("Content-Length", str(len(assembled)))
@@ -3630,6 +3838,15 @@ def make_handler(manager):
                 self.send_error(HTTPStatus.NOT_FOUND)
                 return
             ext = target.suffix.lower()
+            if xr and ext == ".html":
+                body = inject_webxr_html(target.read_bytes())
+                self.send_response(HTTPStatus.OK)
+                self.send_header("Content-Type", "text/html; charset=utf-8")
+                self.send_header("Content-Length", str(len(body)))
+                self.send_header("Cache-Control", "no-store")
+                self.end_headers()
+                self.wfile.write(body)
+                return
             ctype = {
                 ".html": "text/html; charset=utf-8",
                 ".json": "application/json; charset=utf-8",
@@ -3644,10 +3861,10 @@ def make_handler(manager):
             }.get(ext, "application/octet-stream")
             self._send_file_bytes(target, ctype)
 
-        def _send_file_bytes(self, target, ctype, head_only=False):
+        def _send_file_bytes(self, target, ctype, head_only=False, download_name=None):
             size = target.stat().st_size
             range_hdr = self.headers.get("Range")
-            if range_hdr and range_hdr.startswith("bytes=") and size > 0:
+            if range_hdr and range_hdr.startswith("bytes=") and size > 0 and not download_name:
                 spec = range_hdr[6:].split(",", 1)[0].strip()
                 parts = spec.split("-", 1)
                 try:
@@ -3675,7 +3892,13 @@ def make_handler(manager):
                     if not head_only:
                         with target.open("rb") as fh:
                             fh.seek(start)
-                            self.wfile.write(fh.read(chunk_len))
+                            remaining = chunk_len
+                            while remaining > 0:
+                                buf = fh.read(min(262144, remaining))
+                                if not buf:
+                                    break
+                                self.wfile.write(buf)
+                                remaining -= len(buf)
                     return
                 except ValueError:
                     pass
@@ -3683,17 +3906,47 @@ def make_handler(manager):
             self.send_header("Content-Type", ctype)
             self.send_header("Accept-Ranges", "bytes")
             self.send_header("Content-Length", str(size))
+            if download_name:
+                safe_dl = re.sub(r'[^A-Za-z0-9._-]+', '_', str(download_name))
+                self.send_header("Content-Disposition", f'attachment; filename="{safe_dl}"')
             self.send_header("Cache-Control", "no-store")
             self.end_headers()
             if not head_only:
-                self.wfile.write(target.read_bytes())
+                with target.open("rb") as fh:
+                    while True:
+                        buf = fh.read(262144)
+                        if not buf:
+                            break
+                        self.wfile.write(buf)
 
-        def _serve_gallery_asset(self, rel, head_only=False):
+        def _serve_comparison_asset(self, rel, head_only=False, download=False):
+            rel = (rel or "").lstrip("/")
+            if not rel or "/" in rel or "\\" in rel or ".." in rel:
+                self.send_error(HTTPStatus.FORBIDDEN)
+                return
+            comp_dir = (hub.root / "comparisons").resolve()
+            target = (comp_dir / rel).resolve()
+            try:
+                target.relative_to(comp_dir)
+            except ValueError:
+                self.send_error(HTTPStatus.FORBIDDEN)
+                return
+            if not target.is_file() or target.suffix.lower() != ".mp4":
+                self.send_error(HTTPStatus.NOT_FOUND)
+                return
+            self._send_file_bytes(
+                target,
+                "video/mp4",
+                head_only=head_only,
+                download_name=target.name if download else None,
+            )
+
+        def _serve_gallery_asset(self, rel, head_only=False, xr=False):
             rel = (rel or "index.html").lstrip("/")
             if not rel:
                 rel = "index.html"
             first = rel.split("/", 1)[0]
-            if first not in ("index.html", "worlds.json", "runs", "examples", "docs") and not (hub.root / first / "index.html").is_file():
+            if first not in ("index.html", "worlds.json", "runs", "examples", "docs", "comparisons") and not (hub.root / first / "index.html").is_file():
                 self.send_error(HTTPStatus.FORBIDDEN)
                 return
             base = hub.root.resolve()
@@ -3707,6 +3960,16 @@ def make_handler(manager):
                 self.send_error(HTTPStatus.NOT_FOUND)
                 return
             ext = target.suffix.lower()
+            if xr and ext == ".html" and rel != "index.html":
+                body = inject_webxr_html(target.read_bytes())
+                self.send_response(HTTPStatus.OK)
+                self.send_header("Content-Type", "text/html; charset=utf-8")
+                self.send_header("Content-Length", str(len(body)))
+                self.send_header("Cache-Control", "no-store")
+                self.end_headers()
+                if not head_only:
+                    self.wfile.write(body)
+                return
             ctype = {
                 ".html": "text/html; charset=utf-8",
                 ".json": "application/json; charset=utf-8",
@@ -3728,11 +3991,33 @@ def make_handler(manager):
                 rel = unquote(path[len("/gallery/") :])
                 self._serve_gallery_asset(rel, head_only=True)
                 return
+            if path.startswith("/comparisons/"):
+                rel = unquote(path[len("/comparisons/") :])
+                self._serve_comparison_asset(rel, head_only=True)
+                return
             self.send_error(HTTPStatus.NOT_FOUND)
 
         def do_GET(self):
             parsed = urlparse(self.path)
             path = parsed.path
+
+            if read_only_xr:
+                if path in ("/", "/index.html"):
+                    self.send_response(HTTPStatus.FOUND)
+                    self.send_header("Location", "/gallery/")
+                    self.end_headers()
+                    return
+                allowed = (
+                    path == "/gallery"
+                    or path.startswith("/gallery/")
+                    or path == "/xr/voxel-xr.js"
+                    or path == "/api/xr-info"
+                    or path.startswith("/preview/")
+                    or path.startswith("/comparisons/")
+                )
+                if not allowed:
+                    self.send_error(HTTPStatus.FORBIDDEN, "Read-only WebXR gallery endpoint")
+                    return
 
             if path in ("/", "/index.html"):
                 body = ARENA_HTML.read_bytes()
@@ -3780,6 +4065,42 @@ def make_handler(manager):
                 self._send_json(hub.list_local_runs())
                 return
 
+            if path == "/api/comparisons":
+                self._send_json(hub.list_comparisons())
+                return
+
+            if path.startswith("/comparisons/"):
+                rel = unquote(path[len("/comparisons/") :])
+                qs = parse_qs(parsed.query)
+                dl = (qs.get("download") or ["0"])[0] in ("1", "true", "yes")
+                self._serve_comparison_asset(rel, head_only=False, download=dl)
+                return
+
+            if path == "/xr/voxel-xr.js":
+                if not XR_JS.is_file():
+                    self.send_error(HTTPStatus.NOT_FOUND)
+                    return
+                self._send_file_bytes(XR_JS, "application/javascript; charset=utf-8")
+                return
+
+            if path == "/api/xr-info":
+                info = getattr(self.server, "xr_info", None)
+                if not info:
+                    lan_ip = detect_lan_ip()
+                    port = self.server.server_port
+                    info = {
+                        "https": False,
+                        "host": self.server.server_address[0],
+                        "port": port,
+                        "lan_ip": lan_ip,
+                        "lan_gallery_url": f"https://{lan_ip}:{port}/gallery/",
+                        "lan_mission_control_url": f"https://{lan_ip}:{port}/",
+                        "ready_for_headset": False,
+                        "launch_cmd": f"./start.sh --lan --port {port}",
+                    }
+                self._send_json(info)
+                return
+
             if path == "/gallery":
                 self.send_response(HTTPStatus.FOUND)
                 self.send_header("Location", "/gallery/")
@@ -3788,7 +4109,9 @@ def make_handler(manager):
 
             if path.startswith("/gallery/"):
                 rel = unquote(path[len("/gallery/") :])
-                self._serve_gallery_asset(rel)
+                qs = parse_qs(parsed.query)
+                xr_mode = (qs.get("xr") or ["0"])[0].lower() in ("1", "true", "yes")
+                self._serve_gallery_asset(rel, xr=xr_mode)
                 return
 
             if path == "/api/pi-models":
@@ -3848,7 +4171,9 @@ def make_handler(manager):
                 except KeyError:
                     self.send_error(HTTPStatus.NOT_FOUND)
                     return
-                self._serve_preview(sess, rel)
+                qs = parse_qs(parsed.query)
+                xr_mode = (qs.get("xr") or ["0"])[0].lower() in ("1", "true", "yes")
+                self._serve_preview(sess, rel, xr=xr_mode)
                 return
 
             if path.startswith("/preview/"):
@@ -3859,12 +4184,17 @@ def make_handler(manager):
                 except KeyError:
                     self.send_error(HTTPStatus.NOT_FOUND)
                     return
-                self._serve_preview(sess, rel)
+                qs = parse_qs(parsed.query)
+                xr_mode = (qs.get("xr") or ["0"])[0].lower() in ("1", "true", "yes")
+                self._serve_preview(sess, rel, xr=xr_mode)
                 return
 
             self.send_error(HTTPStatus.NOT_FOUND)
 
         def do_DELETE(self):
+            if read_only_xr:
+                self.send_error(HTTPStatus.FORBIDDEN, "Read-only WebXR gallery endpoint")
+                return
             parsed = urlparse(self.path)
             path = parsed.path
             if path.startswith("/api/sessions/"):
@@ -3877,9 +4207,22 @@ def make_handler(manager):
                 except ValueError as exc:
                     self._send_json({"error": str(exc)}, status=HTTPStatus.BAD_REQUEST)
                 return
+            if path.startswith("/api/comparisons/"):
+                name = unquote(path[len("/api/comparisons/") :]).strip("/")
+                try:
+                    res = hub.delete_comparison(name)
+                    self._send_json(res)
+                except FileNotFoundError as exc:
+                    self._send_json({"error": str(exc)}, status=HTTPStatus.NOT_FOUND)
+                except ValueError as exc:
+                    self._send_json({"error": str(exc)}, status=HTTPStatus.BAD_REQUEST)
+                return
             self.send_error(HTTPStatus.NOT_FOUND)
 
         def do_POST(self):
+            if read_only_xr:
+                self.send_error(HTTPStatus.FORBIDDEN, "Read-only WebXR gallery endpoint")
+                return
             parsed = urlparse(self.path)
             length = int(self.headers.get("Content-Length") or 0)
             raw = self.rfile.read(length) if length else b"{}"
@@ -4002,6 +4345,36 @@ def make_handler(manager):
                     self._send_json({"error": str(exc)}, status=HTTPStatus.BAD_REQUEST)
                 return
 
+            if parsed.path == "/api/comparisons/create":
+                try:
+                    job = hub.start_comparison(
+                        body.get("runs"),
+                        preset=body.get("preset") or compare_video.DEFAULT_PRESET,
+                        filename=body.get("filename") or "",
+                    )
+                    self._send_json({"ok": True, "job": job})
+                except FileNotFoundError as exc:
+                    self._send_json({"error": str(exc)}, status=HTTPStatus.NOT_FOUND)
+                except RuntimeError as exc:
+                    self._send_json({"error": str(exc)}, status=HTTPStatus.CONFLICT)
+                except Exception as exc:
+                    self._send_json({"error": str(exc)}, status=HTTPStatus.BAD_REQUEST)
+                return
+
+            if parsed.path == "/api/comparisons/cancel":
+                self._send_json({"ok": True, "job": hub.cancel_comparison()})
+                return
+
+            if parsed.path == "/api/comparisons/delete":
+                try:
+                    res = hub.delete_comparison(body.get("name") or "")
+                    self._send_json(res)
+                except FileNotFoundError as exc:
+                    self._send_json({"error": str(exc)}, status=HTTPStatus.NOT_FOUND)
+                except Exception as exc:
+                    self._send_json({"error": str(exc)}, status=HTTPStatus.BAD_REQUEST)
+                return
+
             if parsed.path == "/api/finalize":
                 sid = body.get("session_id")
                 try:
@@ -4023,15 +4396,277 @@ def make_handler(manager):
     return ArenaHandler
 
 
+_VOXEL_FORGE_XR_HOOK = """
+  let _xrEyeFbo = null, _xrCommon = null, _xrPrevCap = false, _xrOn = false;
+  function _freeXrFbo() {
+    if (!_xrEyeFbo || !gl) return;
+    gl.deleteFramebuffer(_xrEyeFbo.fbo);
+    gl.deleteTexture(_xrEyeFbo.tex);
+    if (_xrEyeFbo.depth) gl.deleteRenderbuffer(_xrEyeFbo.depth);
+    _xrEyeFbo = null;
+  }
+  api._xr = {
+    engine: 'voxel-forge-injected',
+    gl,
+    canvas,
+    bounds,
+    hero: stage.hero,
+    shots: stage.shots,
+    setActive(on) {
+      const next = !!on;
+      if (_xrOn === next) return;
+      _xrOn = next;
+      if (next) {
+        _xrPrevCap = !!rig.capture;
+        rig.capture = true;
+      } else {
+        _freeXrFbo();
+        rig.capture = _xrPrevCap;
+        frameLoop.last = 0;
+        if (!rig.capture && rendererReady) requestAnimationFrame(frameLoop);
+      }
+    },
+    step(dt) {
+      if (!rendererReady) return;
+      const d = Math.min(0.1, Math.max(0, dt || 0));
+      if (rig.playing) {
+        rig.time += d * stage.settings.timeSpeed;
+        applyUpdate(rig.time, d * stage.settings.timeSpeed);
+        if (typeof updateParticles === 'function') updateParticles(rig.time);
+      }
+      syncDynamic();
+    },
+    beginFrame() {
+      if (!rendererReady || !gl) return null;
+      _xrCommon = uploadCommon();
+      renderShadow(_xrCommon.light);
+      return _xrCommon;
+    },
+    renderEye(opts) {
+      if (!rendererReady || !gl) return;
+      const common = _xrCommon || uploadCommon();
+      const s = stage.settings;
+      const vp = opts.viewport;
+      const ew = Math.max(1, vp.width | 0);
+      const eh = Math.max(1, vp.height | 0);
+      const maxDim = 1536;
+      const scaleDown = Math.max(ew, eh) > maxDim ? maxDim / Math.max(ew, eh) : 1;
+      const fw = Math.max(1, Math.round(ew * scaleDown));
+      const fh = Math.max(1, Math.round(eh * scaleDown));
+      if (!_xrEyeFbo || _xrEyeFbo.w !== fw || _xrEyeFbo.h !== fh) {
+        _freeXrFbo();
+        try {
+          _xrEyeFbo = makeTarget(fw, fh, true, hdr);
+        } catch (_) {
+          _xrEyeFbo = makeTarget(fw, fh, true, false);
+        }
+      }
+      gl.bindFramebuffer(gl.FRAMEBUFFER, _xrEyeFbo.fbo);
+      gl.disable(gl.SCISSOR_TEST);
+      gl.viewport(0, 0, fw, fh);
+      gl.colorMask(true, true, true, true);
+      gl.disable(gl.BLEND);
+      gl.enable(gl.DEPTH_TEST);
+      gl.depthFunc(gl.LEQUAL);
+      gl.depthMask(true);
+      gl.clearColor(0, 0, 0, 1);
+      gl.clearDepth(1);
+      gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+      const sky = s.sky;
+      gl.disable(gl.DEPTH_TEST);
+      gl.depthMask(false);
+      gl.useProgram(progSky.p);
+      const su = progSky.u;
+      gl.uniform3fv(su.uCamPos, opts.eye);
+      gl.uniform3fv(su.uCamRight, opts.right);
+      gl.uniform3fv(su.uCamUp, opts.up);
+      gl.uniform3fv(su.uCamFwd, opts.skyFwd || opts.fwd);
+      gl.uniform3fv(su.uSunDir, common.skyOpts.sunDir);
+      gl.uniform3fv(su.uZenith, common.skyOpts.zenith);
+      gl.uniform3fv(su.uHorizon, common.skyOpts.horizon);
+      gl.uniform3fv(su.uGround, common.skyOpts.ground);
+      gl.uniform3fv(su.uSunColor, common.skyOpts.sunColor);
+      gl.uniform3fv(su.uCloudColor, common.skyOpts.cloudColor);
+      gl.uniform1f(su.uTanHalf, opts.tanHalf);
+      gl.uniform1f(su.uAspect, opts.aspect);
+      gl.uniform1f(su.uSunSize, sky.sunSize);
+      gl.uniform1f(su.uSunGlow, sky.sunGlow);
+      gl.uniform1f(su.uStars, sky.stars);
+      gl.uniform1f(su.uClouds, sky.clouds);
+      gl.uniform1f(su.uTime, rig.time);
+      gl.uniform1f(su.uCloudSpeed, sky.cloudSpeed);
+      gl.bindVertexArray(quadVao);
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+      gl.bindVertexArray(null);
+      gl.enable(gl.DEPTH_TEST);
+      gl.depthMask(true);
+      const mats = { eye: opts.eye, vp: opts.vp };
+      drawScenePass(mats, common, -1e9);
+      if (s.water) {
+        const prevRefl = s.water.reflect;
+        s.water.reflect = false;
+        drawWaterPass(mats, common, common.light);
+        s.water.reflect = prevRefl;
+      }
+      gl.bindFramebuffer(gl.FRAMEBUFFER, opts.targetFbo || null);
+      gl.viewport(vp.x | 0, vp.y | 0, ew, eh);
+      gl.enable(gl.SCISSOR_TEST);
+      gl.scissor(vp.x | 0, vp.y | 0, ew, eh);
+      gl.colorMask(true, true, true, true);
+      gl.disable(gl.CULL_FACE);
+      gl.disable(gl.DEPTH_TEST);
+      gl.depthMask(false);
+      gl.disable(gl.BLEND);
+      gl.bindVertexArray(quadVao);
+      gl.useProgram(progComposite.p);
+      gl.activeTexture(gl.TEXTURE2);
+      gl.bindTexture(gl.TEXTURE_2D, _xrEyeFbo.tex);
+      gl.uniform1i(progComposite.u.uScene, 2);
+      gl.activeTexture(gl.TEXTURE3);
+      gl.bindTexture(gl.TEXTURE_2D, bloomA ? bloomA.tex : _xrEyeFbo.tex);
+      gl.uniform1i(progComposite.u.uBloom, 3);
+      gl.uniform1f(progComposite.u.uBloomStrength, 0.0);
+      gl.uniform1f(progComposite.u.uExposure, s.exposure);
+      gl.uniform1f(progComposite.u.uContrast, s.grade.contrast);
+      gl.uniform1f(progComposite.u.uSaturation, s.grade.saturation);
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+      gl.bindVertexArray(null);
+      gl.disable(gl.SCISSOR_TEST);
+      gl.depthMask(true);
+    },
+    dispose: _freeXrFbo,
+  };
+"""
+
+_THREE_XR_HOOK = """
+  window.__XR_THREE__ = {
+    THREE,
+    renderer,
+    scene,
+    camera,
+    controls: typeof controls !== 'undefined' ? controls : null,
+    dome: typeof dome !== 'undefined' ? dome : null,
+    ups: typeof ups !== 'undefined' ? ups : [],
+    views: typeof views !== 'undefined' ? views : [],
+    UT: typeof UT !== 'undefined' ? UT : null,
+    stopTour: () => { if (typeof tour !== 'undefined') tour = null; if (typeof fly !== 'undefined') fly = null; if (typeof controls !== 'undefined' && controls) controls.autoRotate = false; },
+    setManual: v => { if (typeof manual !== 'undefined') manual = !!v; },
+    resumeLoop: () => { if (typeof manual !== 'undefined') manual = false; if (typeof loop === 'function') requestAnimationFrame(loop); },
+  };
+"""
+
+
+def inject_webxr_html(raw_bytes: bytes) -> bytes:
+    """Return an in-memory WebXR-augmented copy of a voxel world HTML without modifying disk."""
+    text = raw_bytes.decode("utf-8", errors="replace")
+    if "drawScenePass" in text and "function buildPublicAPI()" in text:
+        # Vision Pro / WebKit XRWebGLLayer requires depth: true, alpha: true, xrCompatible: true on the WebGL2 context
+        text = re.sub(
+            r"const\s+glOpts\s*=\s*\{([^}]*)\};",
+            lambda m: (
+                "const glOpts = { "
+                + re.sub(r"\bdepth\s*:\s*false\b", "depth: true", re.sub(r"\balpha\s*:\s*false\b", "alpha: true", m.group(1)))
+                + (", xrCompatible: true" if "xrCompatible" not in m.group(1) else "")
+                + " };"
+            ),
+            text,
+            count=1,
+        )
+        if "api._xr =" not in text:
+            idx = text.find("function buildPublicAPI()")
+            ret_idx = text.find("return api;", idx)
+            if ret_idx != -1:
+                text = text[:ret_idx] + _VOXEL_FORGE_XR_HOOK + "\n  " + text[ret_idx:]
+    elif "WebGLRenderer" in text and "window.__XR_THREE__" not in text:
+        if "composer.render();" in text:
+            text = text.replace(
+                "composer.render();",
+                "(renderer.xr && renderer.xr.isPresenting ? renderer.render(scene, camera) : composer.render());",
+                1,
+            )
+        if "const start = () => {" in text:
+            text = text.replace("const start = () => {", _THREE_XR_HOOK + "\n  const start = () => {", 1)
+
+    if "/xr/voxel-xr.js" not in text:
+        tag = '\n<script src="/xr/voxel-xr.js"></script>\n'
+        lower = text.lower()
+        body_end = lower.rfind("</body>")
+        if body_end != -1:
+            text = text[:body_end] + tag + text[body_end:]
+        else:
+            text = text + tag
+    return text.encode("utf-8")
+
+
+def detect_lan_ip() -> str:
+    """Return this machine's active LAN IPv4 address without sending network traffic."""
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+            s.connect(("8.8.8.8", 80))
+            ip = s.getsockname()[0]
+            if ip and not ip.startswith("127."):
+                return ip
+    except OSError:
+        pass
+    try:
+        ip = socket.gethostbyname(socket.gethostname())
+        if ip and not ip.startswith("127."):
+            return ip
+    except OSError:
+        pass
+    return "127.0.0.1"
+
+
+def ensure_dev_tls_cert(root: Path, lan_ip: str | None = None) -> tuple[Path, Path]:
+    """Generate or reuse a local self-signed SAN TLS cert for WebXR over LAN HTTPS."""
+    certs_dir = Path(root) / ".captures" / "certs"
+    certs_dir.mkdir(parents=True, exist_ok=True)
+    cert_path = certs_dir / "arena-dev-cert.pem"
+    key_path = certs_dir / "arena-dev-key.pem"
+    ip_stamp = certs_dir / "arena-dev-ip.txt"
+    ip = lan_ip or detect_lan_ip()
+
+    if cert_path.is_file() and key_path.is_file() and ip_stamp.is_file():
+        age_s = time.time() - cert_path.stat().st_mtime
+        if age_s < 30 * 86400 and ip_stamp.read_text(encoding="utf-8").strip() == ip:
+            return cert_path, key_path
+
+    openssl = shutil.which("openssl")
+    if not openssl:
+        raise RuntimeError("openssl is required to generate a local HTTPS certificate for --https / --lan")
+
+    hostname = socket.gethostname().split(".")[0]
+    san_entries = ["DNS:localhost", "IP:127.0.0.1"]
+    if hostname:
+        san_entries.append(f"DNS:{hostname}.local")
+    if ip and ip != "127.0.0.1":
+        san_entries.append(f"IP:{ip}")
+    san = ",".join(san_entries)
+
+    cmd = [
+        openssl, "req", "-x509", "-newkey", "rsa:2048", "-nodes",
+        "-keyout", str(key_path),
+        "-out", str(cert_path),
+        "-days", "365",
+        "-subj", f"/CN={hostname or 'localhost'} Voxel XR Dev",
+        "-addext", f"subjectAltName={san}",
+    ]
+    proc = subprocess.run(cmd, capture_output=True, text=True)
+    if proc.returncode != 0:
+        raise RuntimeError(f"openssl cert generation failed: {proc.stderr.strip() or proc.stdout.strip()}")
+    ip_stamp.write_text(ip + "\n", encoding="utf-8")
+    return cert_path, key_path
+
+
 class _QuietThreadingHTTPServer(ThreadingHTTPServer):
     def handle_error(self, request, client_address):
         exc = sys.exc_info()[1]
-        if isinstance(exc, (BrokenPipeError, ConnectionResetError, ConnectionAbortedError)):
+        if isinstance(exc, (BrokenPipeError, ConnectionResetError, ConnectionAbortedError, ssl.SSLError)):
             return
         super().handle_error(request, client_address)
 
 
-def start_server(host="127.0.0.1", port=8765, manager=None, pi_models_path=None):
+def start_server(host="127.0.0.1", port=8765, manager=None, pi_models_path=None, use_https=False, ssl_cert=None, ssl_key=None):
     if isinstance(manager, ArenaHub):
         hub = manager
     elif manager is not None:
@@ -4039,13 +4674,82 @@ def start_server(host="127.0.0.1", port=8765, manager=None, pi_models_path=None)
     else:
         hub = ArenaHub(ROOT, pi_models_path=pi_models_path)
     server = _QuietThreadingHTTPServer((host, port), make_handler(hub))
+    lan_ip = detect_lan_ip()
+    if use_https:
+        if ssl_cert and ssl_key:
+            cert_path, key_path = Path(ssl_cert), Path(ssl_key)
+        else:
+            cert_path, key_path = ensure_dev_tls_cert(hub.root, lan_ip=lan_ip)
+        ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        ctx.load_cert_chain(certfile=str(cert_path), keyfile=str(key_path))
+        server.socket = ctx.wrap_socket(server.socket, server_side=True)
+    is_lan_bound = host in ("0.0.0.0", "::", "") or host == lan_ip
+    actual_port = server.server_port
+    server.xr_info = {
+        "https": bool(use_https),
+        "host": host,
+        "port": actual_port,
+        "lan_ip": lan_ip,
+        "lan_gallery_url": f"https://{lan_ip}:{actual_port}/gallery/",
+        "lan_mission_control_url": f"https://{lan_ip}:{actual_port}/",
+        "ready_for_headset": bool(use_https and is_lan_bound),
+        "launch_cmd": f"./start.sh --lan" + (f" --port {actual_port}" if actual_port != 8765 else ""),
+    }
     return server, hub
+
+
+def start_xr_sidecar(hub, port=8766, host="0.0.0.0", ssl_cert=None, ssl_key=None):
+    """Start a read-only HTTPS LAN server exposing only Gallery, WebXR runtime, and world previews."""
+    lan_ip = detect_lan_ip()
+    if ssl_cert and ssl_key:
+        cert_path, key_path = Path(ssl_cert), Path(ssl_key)
+    else:
+        cert_path, key_path = ensure_dev_tls_cert(hub.root, lan_ip=lan_ip)
+    ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    ctx.load_cert_chain(certfile=str(cert_path), keyfile=str(key_path))
+
+    ports_to_try = [0] if port == 0 else list(range(port, port + 6))
+    last_err = None
+    xr_server = None
+    for candidate in ports_to_try:
+        try:
+            srv = _QuietThreadingHTTPServer((host, candidate), make_handler(hub, read_only_xr=True))
+            srv.socket = ctx.wrap_socket(srv.socket, server_side=True)
+            xr_server = srv
+            break
+        except OSError as exc:
+            last_err = exc
+    if xr_server is None:
+        raise last_err or OSError(f"Unable to bind read-only WebXR HTTPS server near port {port}")
+
+    actual_port = xr_server.server_port
+    xr_server.xr_info = {
+        "https": True,
+        "host": host,
+        "port": actual_port,
+        "xr_port": actual_port,
+        "lan_ip": lan_ip,
+        "lan_gallery_url": f"https://{lan_ip}:{actual_port}/gallery/",
+        "lan_mission_control_url": None,
+        "ready_for_headset": True,
+        "read_only_sidecar": True,
+        "launch_cmd": "./start.sh",
+    }
+    thread = threading.Thread(target=xr_server.serve_forever, name="voxel-xr-sidecar", daemon=True)
+    thread.start()
+    return xr_server, thread
 
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--host", default="127.0.0.1")
     ap.add_argument("--port", type=int, default=8765)
+    ap.add_argument("--https", action="store_true", help="Serve Mission Control itself over HTTPS (auto-generates local dev TLS cert)")
+    ap.add_argument("--lan", action="store_true", help="Bind Mission Control itself to 0.0.0.0 with HTTPS")
+    ap.add_argument("--xr-port", type=int, default=None, help="Port for the automatic read-only HTTPS WebXR Gallery sidecar on 0.0.0.0 (defaults to port + 1, e.g. 8766)")
+    ap.add_argument("--no-xr-server", action="store_true", help="Disable the automatic read-only HTTPS WebXR Gallery sidecar")
+    ap.add_argument("--ssl-cert", default=None, help="Path to custom TLS certificate PEM (implies --https)")
+    ap.add_argument("--ssl-key", default=None, help="Path to custom TLS private key PEM (implies --https)")
     ap.add_argument("--open", action="store_true", help="Open browser automatically")
     ap.add_argument("--demo", type=int, default=0, help=f"Auto-start a demo stream with N agents (1..{MAX_AGENTS})")
     ap.add_argument("--parallel", type=int, default=0, help=f"Max concurrent agents for --demo (1..{MAX_AGENTS}; defaults to {DEFAULT_PARALLEL})")
@@ -4060,9 +4764,39 @@ def main():
         print(json.dumps(pp, indent=2), flush=True)
         sys.exit(0 if pp.get("status") == "done" else 1)
 
-    server, hub = start_server(args.host, args.port, pi_models_path=args.pi_models)
-    url = f"http://{args.host}:{server.server_port}/"
+    use_https = bool(args.https or args.lan or (args.ssl_cert and args.ssl_key))
+    host = "0.0.0.0" if (args.lan and args.host == "127.0.0.1") else args.host
+    server, hub = start_server(
+        host,
+        args.port,
+        pi_models_path=args.pi_models,
+        use_https=use_https,
+        ssl_cert=args.ssl_cert,
+        ssl_key=args.ssl_key,
+    )
+    xr_server = None
+    if not args.no_xr_server and not server.xr_info.get("ready_for_headset"):
+        xr_port = args.xr_port if args.xr_port is not None else (server.server_port + 1)
+        try:
+            xr_server, _ = start_xr_sidecar(
+                hub,
+                port=xr_port,
+                host="0.0.0.0",
+                ssl_cert=args.ssl_cert,
+                ssl_key=args.ssl_key,
+            )
+            server.xr_info = dict(xr_server.xr_info)
+        except Exception as exc:
+            print(f"[warn] Read-only HTTPS WebXR sidecar unavailable: {exc}", flush=True)
+
+    scheme = "https" if use_https else "http"
+    local_host = "127.0.0.1" if host in ("0.0.0.0", "::", "") else host
+    url = f"{scheme}://{local_host}:{server.server_port}/"
     print(f"Voxel Arena Mission Control running at {url} (max {MAX_AGENTS} parallel agents/session, up to {MAX_SESSIONS} sessions)", flush=True)
+    if server.xr_info.get("ready_for_headset"):
+        mode_tag = "Read-only WebXR Gallery (Vision Pro / Quest / VR)" if server.xr_info.get("read_only_sidecar") else "WebXR / Vision Pro / Quest LAN Gallery"
+        print(f"🥽 {mode_tag}: {server.xr_info['lan_gallery_url']}", flush=True)
+        print("   (Accept the local self-signed certificate once in Vision Pro Safari / Quest Browser)", flush=True)
     if args.demo:
         n = max(1, min(MAX_AGENTS, args.demo))
         par = max(1, min(n, args.parallel)) if args.parallel else min(DEFAULT_PARALLEL, n)
@@ -4074,6 +4808,9 @@ def main():
     except KeyboardInterrupt:
         print("\nShutting down Arena...", flush=True)
         hub.close_all()
+        if xr_server is not None:
+            xr_server.shutdown()
+            xr_server.server_close()
         server.shutdown()
 
 

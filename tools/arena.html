@@ -277,6 +277,21 @@
       background: rgba(245, 205, 126, 0.2);
       border-color: rgba(245, 205, 126, 0.6);
     }
+    .session-util-btn.violet {
+      border-color: rgba(167, 139, 250, 0.4);
+      background: rgba(167, 139, 250, 0.12);
+      color: #ddd6fe;
+    }
+    .session-util-btn.violet:hover {
+      background: rgba(167, 139, 250, 0.22);
+      border-color: rgba(167, 139, 250, 0.65);
+      color: #f5f3ff;
+    }
+    .session-util-btn.rendering {
+      border-color: rgba(52, 211, 153, 0.65);
+      background: rgba(52, 211, 153, 0.16);
+      color: #a7f3d0;
+    }
     .runs-count-pill {
       font-family: var(--mono);
       font-size: 9.5px;
@@ -507,6 +522,435 @@
       color: #86efac;
       border-color: rgba(52, 211, 153, 0.35);
       background: rgba(52, 211, 153, 0.1);
+    }
+
+    /* ---------------- Comparison Video Studio Modal ---------------- */
+    #compareModalBackdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(3, 5, 10, 0.8);
+      backdrop-filter: blur(8px);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      z-index: 65;
+      padding: 18px;
+    }
+    #compareModalBackdrop.open { display: flex; }
+    .cmp-modal {
+      width: min(1260px, 96vw);
+      height: min(860px, 92vh);
+      background: #0b101b;
+      border: 1px solid rgba(148, 163, 184, 0.24);
+      border-radius: 14px;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      box-shadow: 0 28px 80px rgba(0, 0, 0, 0.7);
+    }
+    .cmp-body {
+      flex: 1 1 auto;
+      min-height: 0;
+      display: grid;
+      grid-template-columns: minmax(0, 1.35fr) minmax(320px, 0.95fr);
+      overflow: hidden;
+    }
+    .cmp-builder {
+      display: flex;
+      flex-direction: column;
+      min-height: 0;
+      border-right: 1px solid var(--border);
+      padding: 14px 16px;
+      gap: 12px;
+      overflow-y: auto;
+    }
+    .cmp-library {
+      display: flex;
+      flex-direction: column;
+      min-height: 0;
+      padding: 14px 16px;
+      gap: 10px;
+      overflow-y: auto;
+      background: rgba(7, 10, 18, 0.55);
+    }
+    .cmp-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+    .cmp-seg {
+      display: inline-flex;
+      background: #070a12;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 2px;
+      gap: 2px;
+    }
+    .cmp-seg-btn {
+      appearance: none;
+      border: 1px solid transparent;
+      background: transparent;
+      color: var(--muted);
+      font-family: var(--mono);
+      font-size: 11px;
+      font-weight: 700;
+      padding: 5px 11px;
+      border-radius: 6px;
+      cursor: pointer;
+      transition: background 0.14s, color 0.14s, border-color 0.14s;
+    }
+    .cmp-seg-btn.active {
+      background: rgba(167, 139, 250, 0.18);
+      border-color: rgba(167, 139, 250, 0.5);
+      color: #f5f3ff;
+    }
+    .cmp-slots {
+      display: grid;
+      gap: 8px;
+    }
+    .cmp-slots.layout-2 { grid-template-columns: 1fr; }
+    .cmp-slots.layout-4 { grid-template-columns: 1fr 1fr; }
+    .cmp-slot {
+      border: 1px dashed rgba(148, 163, 184, 0.3);
+      background: rgba(15, 22, 36, 0.52);
+      border-radius: 10px;
+      padding: 10px 12px;
+      cursor: pointer;
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+      min-height: 70px;
+      transition: border-color 0.15s, background 0.15s;
+    }
+    .cmp-slot:hover {
+      border-color: rgba(56, 189, 248, 0.5);
+      background: rgba(18, 27, 44, 0.78);
+    }
+    .cmp-slot.active-target {
+      border-style: solid;
+      border-color: rgba(56, 189, 248, 0.85);
+      box-shadow: 0 0 0 1px rgba(56, 189, 248, 0.3);
+      background: rgba(16, 28, 48, 0.85);
+    }
+    .cmp-slot.filled {
+      border-style: solid;
+      border-color: rgba(167, 139, 250, 0.45);
+      background: rgba(20, 26, 44, 0.88);
+    }
+    .cmp-slot.filled.active-target {
+      border-color: rgba(56, 189, 248, 0.85);
+    }
+    .cmp-slot-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+    }
+    .cmp-pos-badge {
+      font-family: var(--mono);
+      font-size: 9.5px;
+      font-weight: 800;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      padding: 2px 7px;
+      border-radius: 999px;
+      background: rgba(167, 139, 250, 0.16);
+      border: 1px solid rgba(167, 139, 250, 0.42);
+      color: #ddd6fe;
+    }
+    .cmp-slot-btns {
+      display: inline-flex;
+      gap: 4px;
+    }
+    .cmp-mini-btn {
+      appearance: none;
+      border: 1px solid rgba(148, 163, 184, 0.24);
+      background: rgba(255, 255, 255, 0.04);
+      color: #cbd5e1;
+      border-radius: 5px;
+      padding: 1px 6px;
+      font-family: var(--mono);
+      font-size: 10px;
+      cursor: pointer;
+    }
+    .cmp-mini-btn:hover {
+      background: rgba(56, 189, 248, 0.16);
+      border-color: rgba(56, 189, 248, 0.45);
+      color: #f0f9ff;
+    }
+    .cmp-mini-btn.danger:hover {
+      background: rgba(251, 113, 133, 0.2);
+      border-color: rgba(251, 113, 133, 0.5);
+      color: #fecdd3;
+    }
+    .cmp-slot-model {
+      font-size: 12.5px;
+      font-weight: 700;
+      color: #f8fafc;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .cmp-slot-sub {
+      font-family: var(--mono);
+      font-size: 10.5px;
+      color: var(--muted);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .cmp-slot-empty {
+      font-size: 11.5px;
+      color: #64748b;
+      font-style: italic;
+    }
+    .cmp-controls {
+      display: grid;
+      grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
+      gap: 8px 10px;
+      background: rgba(15, 22, 36, 0.65);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 10px 12px;
+    }
+    .cmp-field {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      min-width: 0;
+    }
+    .cmp-field label {
+      font-family: var(--mono);
+      font-size: 10px;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--muted);
+    }
+    .cmp-field select,
+    .cmp-field input {
+      height: 30px;
+      padding: 0 9px;
+      border-radius: 7px;
+      border: 1px solid var(--border);
+      background: #070a12;
+      color: var(--text);
+      font-family: var(--mono);
+      font-size: 11px;
+    }
+    .cmp-field select:focus,
+    .cmp-field input:focus {
+      outline: none;
+      border-color: rgba(56, 189, 248, 0.55);
+    }
+    .cmp-preset-hint {
+      grid-column: 1 / -1;
+      font-family: var(--mono);
+      font-size: 10.5px;
+      color: #94a3b8;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      flex-wrap: wrap;
+      padding-top: 2px;
+    }
+    .cmp-preset-hint strong { color: #e2e8f0; }
+    #cmpCreateBtn:disabled {
+      opacity: 0.42;
+      cursor: not-allowed;
+      filter: saturate(0.5);
+    }
+    .cmp-progress-box {
+      display: none;
+      flex-direction: column;
+      gap: 6px;
+      padding: 10px 12px;
+      border-radius: 10px;
+      border: 1px solid rgba(56, 189, 248, 0.35);
+      background: rgba(12, 24, 42, 0.75);
+    }
+    .cmp-progress-box.visible { display: flex; }
+    .cmp-progress-box.done {
+      border-color: rgba(52, 211, 153, 0.45);
+      background: rgba(10, 32, 28, 0.62);
+    }
+    .cmp-progress-box.error {
+      border-color: rgba(251, 113, 133, 0.5);
+      background: rgba(45, 14, 24, 0.6);
+    }
+    .cmp-progress-track {
+      height: 7px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.08);
+      overflow: hidden;
+    }
+    .cmp-progress-fill {
+      height: 100%;
+      width: 0%;
+      background: linear-gradient(90deg, #38bdf8, #a78bfa);
+      transition: width 0.25s ease;
+    }
+    .cmp-progress-box.done .cmp-progress-fill {
+      background: linear-gradient(90deg, #34d399, #38bdf8);
+    }
+    .cmp-progress-text {
+      font-family: var(--mono);
+      font-size: 11px;
+      color: #e2e8f0;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .cmp-picker-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .cmp-picker-head strong {
+      font-size: 12px;
+      color: #e2e8f0;
+    }
+    #cmpRunSearch {
+      flex: 1 1 180px;
+      max-width: 280px;
+      height: 28px;
+      padding: 0 9px;
+      border-radius: 7px;
+      border: 1px solid var(--border);
+      background: #070a12;
+      color: var(--text);
+      font-family: var(--mono);
+      font-size: 11px;
+    }
+    .cmp-run-picker {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      max-height: 250px;
+      overflow-y: auto;
+      padding-right: 2px;
+    }
+    .cmp-run-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 8px 10px;
+      border-radius: 8px;
+      border: 1px solid rgba(148, 163, 184, 0.16);
+      background: rgba(15, 22, 36, 0.62);
+      cursor: pointer;
+      transition: border-color 0.14s, background 0.14s;
+    }
+    .cmp-run-item:hover {
+      border-color: rgba(56, 189, 248, 0.45);
+      background: rgba(18, 27, 44, 0.9);
+    }
+    .cmp-run-item.selected {
+      border-color: rgba(167, 139, 250, 0.55);
+      background: rgba(30, 26, 54, 0.72);
+    }
+    .cmp-run-item-main {
+      min-width: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+    .cmp-run-item-title {
+      font-size: 12px;
+      font-weight: 700;
+      color: #f8fafc;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .cmp-run-item-sub {
+      font-family: var(--mono);
+      font-size: 10px;
+      color: var(--muted);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .cmp-preview-card {
+      border: 1px solid rgba(148, 163, 184, 0.2);
+      border-radius: 10px;
+      background: #060911;
+      overflow: hidden;
+      display: none;
+      flex-direction: column;
+    }
+    .cmp-preview-card.visible { display: flex; }
+    #cmpPreviewVideo {
+      width: 100%;
+      max-height: 320px;
+      background: #000;
+      display: block;
+    }
+    .cmp-preview-meta {
+      padding: 8px 10px;
+      border-top: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-wrap: wrap;
+      font-family: var(--mono);
+      font-size: 10.5px;
+      color: var(--muted);
+    }
+    .cmp-preview-meta strong { color: #f8fafc; word-break: break-all; }
+    .cmp-saved-list {
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+    }
+    .cmp-saved-item {
+      border: 1px solid rgba(148, 163, 184, 0.16);
+      border-radius: 9px;
+      background: rgba(15, 22, 36, 0.68);
+      padding: 9px 11px;
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+    }
+    .cmp-saved-item.playing {
+      border-color: rgba(56, 189, 248, 0.55);
+      background: rgba(16, 28, 48, 0.85);
+    }
+    .cmp-saved-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .cmp-saved-name {
+      font-family: var(--mono);
+      font-size: 11px;
+      font-weight: 700;
+      color: #f8fafc;
+      word-break: break-all;
+    }
+    .cmp-saved-meta {
+      font-family: var(--mono);
+      font-size: 10px;
+      color: var(--muted);
+      display: flex;
+      align-items: center;
+      gap: 6px 10px;
+      flex-wrap: wrap;
+    }
+    .cmp-saved-meta strong { color: #e2e8f0; }
+    @media (max-width: 920px) {
+      .cmp-body { grid-template-columns: 1fr; overflow-y: auto; }
+      .cmp-builder { border-right: none; border-bottom: 1px solid var(--border); overflow-y: visible; }
+      .cmp-library { overflow-y: visible; }
     }
 
     /* ---------------- Top Command & Telemetry Header ---------------- */
@@ -1615,6 +2059,95 @@
       .kpi-strip { grid-template-columns: repeat(2, minmax(0, auto)); }
       .presets { display: none; }
     }
+    .session-util-btn.xr {
+      background: linear-gradient(135deg, rgba(56, 189, 248, 0.16), rgba(139, 92, 246, 0.2));
+      border-color: rgba(125, 211, 252, 0.45);
+      color: #e0f2fe;
+    }
+    .session-util-btn.xr:hover {
+      background: linear-gradient(135deg, rgba(56, 189, 248, 0.28), rgba(139, 92, 246, 0.34));
+      border-color: rgba(125, 211, 252, 0.78);
+    }
+    #modalVrBtn {
+      background: linear-gradient(135deg, rgba(56, 189, 248, 0.18), rgba(139, 92, 246, 0.22));
+      border-color: rgba(125, 211, 252, 0.48);
+      color: #e0f2fe;
+    }
+    #modalVrBtn:hover {
+      background: linear-gradient(135deg, rgba(56, 189, 248, 0.3), rgba(139, 92, 246, 0.35));
+      border-color: rgba(125, 211, 252, 0.8);
+    }
+    #xrSetupBackdrop {
+      position: fixed;
+      inset: 0;
+      z-index: 60;
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+      background: rgba(4, 7, 13, 0.76);
+      backdrop-filter: blur(8px);
+    }
+    #xrSetupBackdrop.open { display: flex; }
+    .xr-setup-modal {
+      width: min(560px, 94vw);
+      padding: 20px 22px;
+      border-radius: 14px;
+      background: #0e1422;
+      border: 1px solid rgba(125, 211, 252, 0.32);
+      box-shadow: 0 24px 64px rgba(0, 0, 0, 0.65);
+      color: #cbd5e1;
+      font-size: 13px;
+      line-height: 1.55;
+    }
+    .xr-setup-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      margin-bottom: 12px;
+    }
+    .xr-setup-head strong { font-size: 15.5px; color: #f8fafc; }
+    .xr-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 11px;
+      font-weight: 700;
+      padding: 3px 10px;
+      border-radius: 999px;
+      margin-bottom: 12px;
+    }
+    .xr-pill.ok {
+      color: #bbf7d0;
+      background: rgba(52, 211, 153, 0.14);
+      border: 1px solid rgba(52, 211, 153, 0.42);
+    }
+    .xr-pill.warn {
+      color: #fde68a;
+      background: rgba(245, 205, 126, 0.12);
+      border: 1px solid rgba(245, 205, 126, 0.4);
+    }
+    .xr-url-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      margin: 7px 0 12px;
+    }
+    .xr-url-row code {
+      flex: 1 1 auto;
+      overflow-x: auto;
+      white-space: nowrap;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 12px;
+      color: #93c5fd;
+      background: rgba(15, 23, 42, 0.92);
+      border: 1px solid rgba(255, 255, 255, 0.1);
+      padding: 7px 10px;
+      border-radius: 8px;
+    }
+    .xr-setup-modal ul { padding-left: 18px; margin-top: 8px; }
+    .xr-setup-modal li { margin-bottom: 5px; }
   </style>
 </head>
 <body>
@@ -1626,6 +2159,8 @@
     <div id="globalSummary" class="session-global">
       <span id="globalSummaryText" class="session-global-text"></span>
       <button id="pastRunsBtn" class="session-util-btn" type="button" title="Browse, inspect, preview, or finalize locally stored runs in runs/ and examples/">📂 Past Runs <span id="pastRunsCount" class="runs-count-pill">…</span></button>
+      <button id="compareVideosBtn" class="session-util-btn violet" type="button" title="Create compressed 2-up (top/bottom) or 4-up (2×2) comparison videos from highlight reels">🎬 Compare Videos <span id="compareCount" class="runs-count-pill">0</span></button>
+      <button id="vrSetupBtn" class="session-util-btn xr" type="button" title="Connect Apple Vision Pro, Meta Quest, or any WebXR VR headset to explore voxel worlds in stereo 3D">🥽 VR / Vision Pro</button>
       <a id="openGalleryBtn" class="session-util-btn gold" href="/gallery/" target="_blank" rel="noopener" title="Open the full interactive Gallery &amp; Side-by-Side / Blind A-B Comparator">Gallery ↗</a>
       <button id="stopAllSessionsBtn" class="session-stop-all hidden" type="button" title="Stop running agents across all sessions">Stop All Sessions</button>
     </div>
@@ -1901,6 +2436,7 @@
           <button id="modalFullscreenBtn" class="btn" type="button" title="Toggle fullscreen 3D preview">⛶ Fullscreen</button>
           <button id="modalSaveImgBtn" class="btn" type="button" title="Save annotated PNG screenshot with model, mode, voxels, tokens &amp; world stats">📷 Save PNG</button>
           <a id="modalShowcaseBtn" class="btn hidden" href="#" target="_blank" rel="noopener" title="Watch this world's 14s H.264 showcase video">▶ Showcase MP4</a>
+          <a id="modalVrBtn" class="btn" href="#" target="_blank" rel="noopener" title="Launch this world in WebXR for Apple Vision Pro, Meta Quest, PCVR, or Desktop Fly / Stereo Preview">🥽 Enter VR</a>
           <a id="modalNewTabBtn" class="btn" href="#" target="_blank" rel="noopener" title="Open 3D scene in a separate browser tab">↗ New Tab</a>
           <button id="modalPauseBtn" class="btn warn" type="button" disabled title="Pause or resume just this agent">⏸ Pause Agent</button>
           <button id="modalStopBtn" class="btn danger" type="button" disabled>Stop Agent</button>
@@ -1909,8 +2445,38 @@
       </div>
       <div class="modal-body">
         <div id="modalStream"></div>
-        <iframe id="modalPreview" title="Live 3D Preview" allow="fullscreen" allowfullscreen></iframe>
+        <iframe id="modalPreview" title="Live 3D Preview" allow="xr-spatial-tracking; fullscreen" allowfullscreen></iframe>
       </div>
+    </div>
+  </div>
+
+  <div id="xrSetupBackdrop" role="dialog" aria-modal="true" aria-label="VR &amp; Apple Vision Pro Setup">
+    <div class="xr-setup-modal">
+      <div class="xr-setup-head">
+        <strong>🥽 Navigate Voxel Worlds in VR / Apple Vision Pro</strong>
+        <button id="xrSetupCloseBtn" class="btn" type="button">Close</button>
+      </div>
+      <div id="xrSetupPill" class="xr-pill warn">Checking server…</div>
+      <p>Open the HTTPS Gallery URL below in <strong>Apple Vision Pro Safari</strong>, <strong>Meta Quest Browser</strong>, <strong>PICO</strong>, or any PCVR browser on the same Wi-Fi, select any world, and tap <strong>🥽 Enter VR</strong>:</p>
+      <div class="xr-url-row">
+        <code id="xrSetupGalleryUrl">https://…</code>
+        <button id="xrSetupCopyUrlBtn" class="btn" type="button">Copy</button>
+        <a id="xrSetupOpenGalleryLink" class="btn" href="/gallery/" target="_blank" rel="noopener">Open ↗</a>
+      </div>
+      <div id="xrSetupLaunchWrap" style="display:none">
+        <p><strong>Heads up:</strong> Browsers only expose WebXR over HTTPS on LAN. Start Mission Control in LAN HTTPS mode with:</p>
+        <div class="xr-url-row">
+          <code id="xrSetupLaunchCmd">./start.sh --lan</code>
+          <button id="xrSetupCopyCmdBtn" class="btn" type="button">Copy</button>
+        </div>
+      </div>
+      <ul>
+        <li><strong>Two scales:</strong> Starts in comfort <strong>Diorama</strong> tabletop scale; double-pinch (Vision Pro) or press <strong>A/X</strong> (Quest) to drop into <strong>1:1 Explorer</strong> walkthrough scale.</li>
+        <li><strong>Apple Vision Pro:</strong> Pinch &amp; drag to orbit the diorama · Hold pinch in 1:1 mode to glide toward your gaze · Short pinch steps forward · Paired DualSense/Xbox controllers also work.</li>
+        <li><strong>Meta Quest / PICO / PCVR:</strong> Left stick fly · Right stick snap-turn &amp; altitude · <strong>Grip + stick</strong> resize · <strong>B/Y</strong> cycle viewpoints.</li>
+        <li><strong>Desktop Mac preview:</strong> Click <strong>🥽 Enter VR</strong> on any world to test <strong>Fly Preview</strong> (WASD + drag) or <strong>Split Stereo</strong> without a headset.</li>
+        <li><strong>First visit over LAN:</strong> Accept the local self-signed dev certificate once in Safari / Quest Browser.</li>
+      </ul>
     </div>
   </div>
 
@@ -1922,6 +2488,7 @@
           <span id="runsHeadSub" class="runs-head-sub">Scanning runs/ and examples/…</span>
         </div>
         <div class="run-card-actions">
+          <button id="runsOpenCompareBtn" class="btn" type="button" title="Stack 2 or 4 highlight reels into a compressed comparison MP4">🎬 Compare Videos</button>
           <a class="btn" href="/gallery/" target="_blank" rel="noopener" title="Open interactive multi-run gallery &amp; Blind A/B comparator">Side-by-Side Gallery ↗</a>
           <button id="runsRefreshBtn" class="btn" type="button">↻ Refresh</button>
           <button id="runsCloseBtn" class="btn" type="button">Close</button>
@@ -1936,6 +2503,92 @@
         <label class="runs-toggle-lbl"><input id="runsHideEmpty" type="checkbox" checked /> Hide empty (0 built)</label>
       </div>
       <div id="runsList"></div>
+    </div>
+  </div>
+
+  <div id="compareModalBackdrop" role="dialog" aria-modal="true" aria-label="Comparison Video Studio">
+    <div class="cmp-modal">
+      <div class="runs-head">
+        <div class="runs-head-left">
+          <strong>🎬 Comparison Video Studio</strong>
+          <span id="cmpHeadSub" class="runs-head-sub">2-up (top/bottom) or 4-up (2×2) compressed H.264 MP4s</span>
+        </div>
+        <div class="run-card-actions">
+          <button id="cmpRefreshBtn" class="btn" type="button">↻ Refresh</button>
+          <button id="cmpCloseBtn" class="btn" type="button">Close</button>
+        </div>
+      </div>
+      <div class="cmp-body">
+        <div class="cmp-builder">
+          <div class="cmp-row">
+            <div class="cmp-seg" role="group" aria-label="Comparison Layout">
+              <button id="cmpLayout2Btn" class="cmp-seg-btn active" type="button">2-Up · Top / Bottom</button>
+              <button id="cmpLayout4Btn" class="cmp-seg-btn" type="button">4-Up · 2×2 Grid</button>
+            </div>
+            <div class="run-card-actions">
+              <button id="cmpSwapBtn" class="btn" type="button" title="Swap or rotate selected slots">⇅ Swap</button>
+              <button id="cmpClearSlotsBtn" class="btn" type="button" title="Clear all selected slots">Clear</button>
+            </div>
+          </div>
+
+          <div id="cmpSlotsGrid" class="cmp-slots layout-2"></div>
+
+          <div class="cmp-controls">
+            <div class="cmp-field">
+              <label for="cmpPresetSelect">Compression &amp; Resolution</label>
+              <select id="cmpPresetSelect"></select>
+            </div>
+            <div class="cmp-field">
+              <label for="cmpFilenameInput">Filename (optional)</label>
+              <input id="cmpFilenameInput" type="text" placeholder="Auto-generated from models" autocomplete="off" />
+            </div>
+            <div class="cmp-preset-hint">
+              <span id="cmpPresetNote">Output: <strong>1280×1440</strong> · H.264 CRF 24 (compact)</span>
+              <div class="run-card-actions">
+                <button id="cmpCancelBtn" class="btn danger hidden" type="button">Cancel Render</button>
+                <button id="cmpCreateBtn" class="btn primary" type="button" disabled>🎬 Create 2-Up Video</button>
+              </div>
+            </div>
+          </div>
+
+          <div id="cmpProgressBox" class="cmp-progress-box">
+            <div class="cmp-progress-text">
+              <span id="cmpProgressMsg">Encoding…</span>
+              <span id="cmpProgressActions"></span>
+            </div>
+            <div class="cmp-progress-track">
+              <div id="cmpProgressFill" class="cmp-progress-fill"></div>
+            </div>
+          </div>
+
+          <div class="cmp-picker-head">
+            <strong>Pick Runs with Highlight Reel <span id="cmpAvailCount" class="runs-head-sub"></span></strong>
+            <input id="cmpRunSearch" type="search" placeholder="Filter runs by model, ID, mode…" autocomplete="off" />
+          </div>
+          <div id="cmpRunPicker" class="cmp-run-picker"></div>
+        </div>
+
+        <div class="cmp-library">
+          <div class="cmp-row">
+            <strong style="font-size: 12.5px;">Saved Comparisons (<span id="cmpSavedCount">0</span>)</strong>
+            <span class="runs-head-sub">comparisons/*.mp4</span>
+          </div>
+          <div id="cmpPreviewCard" class="cmp-preview-card">
+            <video id="cmpPreviewVideo" controls playsinline preload="metadata"></video>
+            <div class="cmp-preview-meta">
+              <div style="min-width:0;flex:1 1 auto;">
+                <strong id="cmpPreviewName"></strong>
+                <div id="cmpPreviewStats"></div>
+              </div>
+              <div class="run-card-actions">
+                <a id="cmpPreviewOpenLink" class="btn" href="#" target="_blank" rel="noopener">↗ Tab</a>
+                <a id="cmpPreviewDownloadLink" class="btn primary" href="#" download>⬇ MP4</a>
+              </div>
+            </div>
+          </div>
+          <div id="cmpSavedList" class="cmp-saved-list"></div>
+        </div>
+      </div>
     </div>
   </div>
 
@@ -1964,13 +2617,45 @@
     const ppRunId = document.getElementById("ppRunId");
     const pastRunsBtn = document.getElementById("pastRunsBtn");
     const pastRunsCount = document.getElementById("pastRunsCount");
+    const compareVideosBtn = document.getElementById("compareVideosBtn");
+    const compareCount = document.getElementById("compareCount");
     const runsModalBackdrop = document.getElementById("runsModalBackdrop");
     const runsHeadSub = document.getElementById("runsHeadSub");
     const runsSearchInput = document.getElementById("runsSearchInput");
     const runsHideEmpty = document.getElementById("runsHideEmpty");
+    const runsOpenCompareBtn = document.getElementById("runsOpenCompareBtn");
     const runsRefreshBtn = document.getElementById("runsRefreshBtn");
     const runsCloseBtn = document.getElementById("runsCloseBtn");
     const runsListEl = document.getElementById("runsList");
+    const compareModalBackdrop = document.getElementById("compareModalBackdrop");
+    const cmpHeadSub = document.getElementById("cmpHeadSub");
+    const cmpRefreshBtn = document.getElementById("cmpRefreshBtn");
+    const cmpCloseBtn = document.getElementById("cmpCloseBtn");
+    const cmpLayout2Btn = document.getElementById("cmpLayout2Btn");
+    const cmpLayout4Btn = document.getElementById("cmpLayout4Btn");
+    const cmpSwapBtn = document.getElementById("cmpSwapBtn");
+    const cmpClearSlotsBtn = document.getElementById("cmpClearSlotsBtn");
+    const cmpSlotsGrid = document.getElementById("cmpSlotsGrid");
+    const cmpPresetSelect = document.getElementById("cmpPresetSelect");
+    const cmpFilenameInput = document.getElementById("cmpFilenameInput");
+    const cmpPresetNote = document.getElementById("cmpPresetNote");
+    const cmpCancelBtn = document.getElementById("cmpCancelBtn");
+    const cmpCreateBtn = document.getElementById("cmpCreateBtn");
+    const cmpProgressBox = document.getElementById("cmpProgressBox");
+    const cmpProgressMsg = document.getElementById("cmpProgressMsg");
+    const cmpProgressActions = document.getElementById("cmpProgressActions");
+    const cmpProgressFill = document.getElementById("cmpProgressFill");
+    const cmpAvailCount = document.getElementById("cmpAvailCount");
+    const cmpRunSearch = document.getElementById("cmpRunSearch");
+    const cmpRunPicker = document.getElementById("cmpRunPicker");
+    const cmpSavedCount = document.getElementById("cmpSavedCount");
+    const cmpPreviewCard = document.getElementById("cmpPreviewCard");
+    const cmpPreviewVideo = document.getElementById("cmpPreviewVideo");
+    const cmpPreviewName = document.getElementById("cmpPreviewName");
+    const cmpPreviewStats = document.getElementById("cmpPreviewStats");
+    const cmpPreviewOpenLink = document.getElementById("cmpPreviewOpenLink");
+    const cmpPreviewDownloadLink = document.getElementById("cmpPreviewDownloadLink");
+    const cmpSavedList = document.getElementById("cmpSavedList");
     const modalShowcaseBtn = document.getElementById("modalShowcaseBtn");
 
     const agentCountInput = document.getElementById("agentCount");
@@ -2034,7 +2719,17 @@
     const modalTabPreview = document.getElementById("modalTabPreview");
     const modalFullscreenBtn = document.getElementById("modalFullscreenBtn");
     const modalSaveImgBtn = document.getElementById("modalSaveImgBtn");
+    const modalVrBtn = document.getElementById("modalVrBtn");
     const modalNewTabBtn = document.getElementById("modalNewTabBtn");
+    const vrSetupBtn = document.getElementById("vrSetupBtn");
+    const xrSetupBackdrop = document.getElementById("xrSetupBackdrop");
+    const xrSetupCloseBtn = document.getElementById("xrSetupCloseBtn");
+    const xrSetupPill = document.getElementById("xrSetupPill");
+    const xrSetupGalleryUrl = document.getElementById("xrSetupGalleryUrl");
+    const xrSetupCopyUrlBtn = document.getElementById("xrSetupCopyUrlBtn");
+    const xrSetupLaunchWrap = document.getElementById("xrSetupLaunchWrap");
+    const xrSetupLaunchCmd = document.getElementById("xrSetupLaunchCmd");
+    const xrSetupCopyCmdBtn = document.getElementById("xrSetupCopyCmdBtn");
     const modalPauseBtn = document.getElementById("modalPauseBtn");
     const modalStopBtn = document.getElementById("modalStopBtn");
     const modalCloseBtn = document.getElementById("modalCloseBtn");
@@ -3330,13 +4025,16 @@
       modalTabPreview.style.display = isEngineModal ? "none" : "";
       modalFullscreenBtn.style.display = isEngineModal ? "none" : "";
       modalSaveImgBtn.style.display = isEngineModal ? "none" : "";
+      modalVrBtn.style.display = isEngineModal ? "none" : "";
       modalNewTabBtn.style.display = isEngineModal ? "none" : "";
       modalFullscreenBtn.textContent = "⛶ Fullscreen";
       modalSaveImgBtn.textContent = "📷 Save PNG";
       modalSaveImgBtn.disabled = false;
-      modalNewTabBtn.href = isEngineModal
+      const worldPreviewHref = isEngineModal
         ? "#"
         : `/preview/s/${encodeURIComponent(activeSessionId)}/${encodeURIComponent(id)}/index.html`;
+      modalNewTabBtn.href = worldPreviewHref;
+      modalVrBtn.href = isEngineModal ? "#" : `${worldPreviewHref}?xr=1`;
       const showShowcase = Boolean(!isEngineModal && agent && agent.has_showcase);
       modalShowcaseBtn.classList.toggle("hidden", !showShowcase);
       modalShowcaseBtn.href = showShowcase
@@ -3356,6 +4054,7 @@
       modalTabPreview.classList.add("active");
       modalTabStream.classList.remove("active");
       modalNewTabBtn.href = previewUrl;
+      modalVrBtn.href = `${previewUrl}?xr=1`;
       modalPreview.src = `${previewUrl}?t=${Date.now()}`;
     }
 
@@ -4039,6 +4738,11 @@
       es.addEventListener("sessions", ev => {
         applySessionsPayload(JSON.parse(ev.data));
       });
+      es.addEventListener("comparison", ev => {
+        try {
+          applyComparisonPayload(JSON.parse(ev.data));
+        } catch (_) {}
+      });
       es.addEventListener("state", ev => {
         const st = JSON.parse(ev.data);
         const sid = st.session_id || activeSessionId;
@@ -4323,6 +5027,44 @@
       modalTabPreview.addEventListener("click", openPreviewTabInModal);
       modalFullscreenBtn.addEventListener("click", toggleModalFullscreen);
       modalSaveImgBtn.addEventListener("click", savePreviewAsPicture);
+
+      async function openXrSetupModal() {
+        xrSetupBackdrop.classList.add("open");
+        try {
+          const res = await fetch("/api/xr-info");
+          if (res.ok) {
+            const info = await res.json();
+            xrSetupGalleryUrl.textContent = info.lan_gallery_url || `${location.origin}/gallery/`;
+            xrSetupLaunchCmd.textContent = info.launch_cmd || "./start.sh --lan";
+            if (info.ready_for_headset) {
+              xrSetupPill.className = "xr-pill ok";
+              xrSetupPill.textContent = info.read_only_sidecar
+                ? `● Read-Only HTTPS Sidecar Active (port ${info.xr_port || 8766}) — Open on Apple Vision Pro / Quest`
+                : "● HTTPS LAN Ready — Open URL on Apple Vision Pro / Quest";
+              xrSetupLaunchWrap.style.display = "none";
+            } else {
+              xrSetupPill.className = "xr-pill warn";
+              xrSetupPill.textContent = "● Localhost HTTP — Relaunch with --lan for Headset WebXR";
+              xrSetupLaunchWrap.style.display = "block";
+            }
+          }
+        } catch (_) {}
+      }
+      function copyXrText(txt, btn) {
+        if (!navigator.clipboard) return;
+        navigator.clipboard.writeText(txt).then(() => {
+          const orig = btn.textContent;
+          btn.textContent = "Copied!";
+          setTimeout(() => { btn.textContent = orig; }, 1400);
+        }).catch(() => {});
+      }
+      if (vrSetupBtn) vrSetupBtn.addEventListener("click", openXrSetupModal);
+      if (xrSetupCloseBtn) xrSetupCloseBtn.addEventListener("click", () => xrSetupBackdrop.classList.remove("open"));
+      if (xrSetupBackdrop) xrSetupBackdrop.addEventListener("click", ev => {
+        if (ev.target === xrSetupBackdrop) xrSetupBackdrop.classList.remove("open");
+      });
+      if (xrSetupCopyUrlBtn) xrSetupCopyUrlBtn.addEventListener("click", () => copyXrText(xrSetupGalleryUrl.textContent, xrSetupCopyUrlBtn));
+      if (xrSetupCopyCmdBtn) xrSetupCopyCmdBtn.addEventListener("click", () => copyXrText(xrSetupLaunchCmd.textContent, xrSetupCopyCmdBtn));
       document.addEventListener("fullscreenchange", syncFullscreenButton);
       document.addEventListener("keydown", ev => {
         if (ev.key === "Escape" && modalBackdrop.classList.contains("open") && !document.fullscreenElement) {
@@ -4508,6 +5250,7 @@
             <div class="run-card-actions">
               <button class="btn primary run-open-btn" type="button" title="Review all worlds, 3D previews &amp; telemetry in this session">Open</button>
               <button class="btn run-newtab-btn" type="button" title="Open in a new Mission Control session tab">New Tab</button>
+              ${art.highlight_reel ? `<button class="btn run-cmp-btn" type="button" title="Add this run's highlight-reel.mp4 to the Comparison Video Studio">+ Compare</button>` : ""}
               ${needsFinalize ? `<button class="btn run-fin-btn" type="button" title="Run capture, stats, contact-sheet &amp; MP4 rendering on this run">Finalize</button>` : ""}
             </div>
           </div>
@@ -4529,6 +5272,13 @@
         });
         card.querySelector(".run-open-btn").addEventListener("click", () => loadLocalRunIntoSession(r.path, { newSession: false }));
         card.querySelector(".run-newtab-btn").addEventListener("click", () => loadLocalRunIntoSession(r.path, { newSession: true }));
+        const cmpBtn = card.querySelector(".run-cmp-btn");
+        if (cmpBtn) {
+          cmpBtn.addEventListener("click", () => {
+            runsModalBackdrop.classList.remove("open");
+            addRunToCompareAndOpen(r.path);
+          });
+        }
         const finBtn = card.querySelector(".run-fin-btn");
         if (finBtn) {
           finBtn.addEventListener("click", () => loadLocalRunIntoSession(r.path, { newSession: false, finalize: true }));
@@ -4594,9 +5344,17 @@
       if (e.target === runsModalBackdrop) runsModalBackdrop.classList.remove("open");
     });
     document.addEventListener("keydown", (e) => {
-      if (e.key === "Escape" && runsModalBackdrop.classList.contains("open")) {
-        runsModalBackdrop.classList.remove("open");
+      if (e.key === "Escape") {
+        if (compareModalBackdrop.classList.contains("open")) {
+          compareModalBackdrop.classList.remove("open");
+        } else if (runsModalBackdrop.classList.contains("open")) {
+          runsModalBackdrop.classList.remove("open");
+        }
       }
+    });
+    runsOpenCompareBtn.addEventListener("click", () => {
+      runsModalBackdrop.classList.remove("open");
+      openCompareModal();
     });
     runsRefreshBtn.addEventListener("click", () => refreshLocalRuns({ render: true }));
     runsSearchInput.addEventListener("input", renderLocalRunsList);
@@ -4609,8 +5367,453 @@
       });
     });
 
+    /* ---------------- Comparison Video Studio ---------------- */
+    const CMP_SLOT_LABELS_2 = ["1 · TOP", "2 · BOTTOM"];
+    const CMP_SLOT_LABELS_4 = ["1 · TOP-LEFT", "2 · TOP-RIGHT", "3 · BOTTOM-LEFT", "4 · BOTTOM-RIGHT"];
+    let cmpSlotCount = 2;
+    let cmpSlots = [null, null];
+    let cmpTargetSlot = 0;
+    let cmpPresets = [
+      { id: "compact", label: "Compact (Recommended)", description: "Balanced quality & file size", crf: 24, dim_2: "1280x1440", dim_4: "1920x1080" },
+      { id: "small", label: "Small (Max Compression)", description: "Smallest footprint for quick uploads", crf: 27, dim_2: "960x1080", dim_4: "1280x720" },
+      { id: "high", label: "High Quality", description: "Higher resolution & crisp detail", crf: 21, dim_2: "1920x2160", dim_4: "2560x1440" },
+    ];
+    let cmpSavedFiles = [];
+    let cmpJob = { status: "idle", progress: 0 };
+    let cmpPlayingName = "";
+    let cmpLastDoneId = "";
+    let cmpPollTimer = null;
+
+    function syncCmpPollTimer() {
+      const running = cmpJob && cmpJob.status === "running";
+      if (running && !cmpPollTimer) {
+        cmpPollTimer = setInterval(() => {
+          refreshComparisons();
+        }, 1200);
+      } else if (!running && cmpPollTimer) {
+        clearInterval(cmpPollTimer);
+        cmpPollTimer = null;
+      }
+    }
+
+    function getRunByPath(runPath) {
+      return localRunsCache.find(r => r.path === runPath) || null;
+    }
+
+    function setCmpLayout(count) {
+      const nextCount = count === 4 ? 4 : 2;
+      if (nextCount === cmpSlotCount && cmpSlots.length === nextCount) {
+        renderCmpBuilder();
+        return;
+      }
+      const next = new Array(nextCount).fill(null);
+      for (let i = 0; i < Math.min(cmpSlots.length, nextCount); i++) {
+        next[i] = cmpSlots[i];
+      }
+      cmpSlotCount = nextCount;
+      cmpSlots = next;
+      const firstEmpty = cmpSlots.findIndex(v => !v);
+      if (firstEmpty !== -1) cmpTargetSlot = firstEmpty;
+      else if (cmpTargetSlot >= nextCount) cmpTargetSlot = 0;
+      renderCmpPresetOptions();
+      renderCmpBuilder();
+    }
+
+    function renderCmpPresetOptions() {
+      const curVal = cmpPresetSelect.value || "compact";
+      cmpPresetSelect.innerHTML = "";
+      cmpPresets.forEach(p => {
+        const dim = cmpSlotCount === 4 ? p.dim_4 : p.dim_2;
+        const opt = document.createElement("option");
+        opt.value = p.id;
+        opt.textContent = `${p.label} — ${dim} (CRF ${p.crf})`;
+        cmpPresetSelect.appendChild(opt);
+      });
+      if (cmpPresets.some(p => p.id === curVal)) {
+        cmpPresetSelect.value = curVal;
+      } else if (cmpPresets.length) {
+        cmpPresetSelect.value = cmpPresets[0].id;
+      }
+      updateCmpPresetNote();
+    }
+
+    function updateCmpPresetNote() {
+      const p = cmpPresets.find(x => x.id === cmpPresetSelect.value) || cmpPresets[0];
+      if (!p) return;
+      const dim = cmpSlotCount === 4 ? p.dim_4 : p.dim_2;
+      const layoutTxt = cmpSlotCount === 4 ? "2×2 grid" : "top / bottom";
+      cmpPresetNote.innerHTML = `<span>Output: <strong>${escHtml(dim)}</strong> (${layoutTxt}) · H.264 CRF ${p.crf} · ${escHtml(p.description)}</span>`;
+    }
+
+    function renderCmpSlots() {
+      cmpLayout2Btn.classList.toggle("active", cmpSlotCount === 2);
+      cmpLayout4Btn.classList.toggle("active", cmpSlotCount === 4);
+      cmpSlotsGrid.className = `cmp-slots layout-${cmpSlotCount}`;
+      const labels = cmpSlotCount === 4 ? CMP_SLOT_LABELS_4 : CMP_SLOT_LABELS_2;
+      cmpSlotsGrid.innerHTML = "";
+      for (let i = 0; i < cmpSlotCount; i++) {
+        const runPath = cmpSlots[i];
+        const run = runPath ? getRunByPath(runPath) : null;
+        const slot = document.createElement("div");
+        slot.className = `cmp-slot${runPath ? " filled" : ""}${i === cmpTargetSlot ? " active-target" : ""}`;
+        slot.dataset.idx = String(i);
+        const title = run ? run.model : (runPath || "");
+        const sub = run
+          ? `${run.run_id} · ${run.mode}${run.effort ? ` · ${run.effort}` : ""}`
+          : (runPath ? runPath : "");
+        slot.innerHTML = `
+          <div class="cmp-slot-top">
+            <span class="cmp-pos-badge">${labels[i]}</span>
+            <div class="cmp-slot-btns">
+              ${runPath && i > 0 ? `<button class="cmp-mini-btn cmp-slot-prev" type="button" title="Move earlier">←</button>` : ""}
+              ${runPath && i < cmpSlotCount - 1 ? `<button class="cmp-mini-btn cmp-slot-next" type="button" title="Move later">→</button>` : ""}
+              ${runPath ? `<button class="cmp-mini-btn danger cmp-slot-clear" type="button" title="Remove from slot">✕</button>` : ""}
+            </div>
+          </div>
+          ${runPath
+            ? `<div class="cmp-slot-model" title="${escHtml(title)}">${escHtml(title)}</div><div class="cmp-slot-sub" title="${escHtml(sub)}">${escHtml(sub)}</div>`
+            : `<div class="cmp-slot-empty">Click a run below to place in ${labels[i]}</div>`}
+        `;
+        slot.addEventListener("click", () => {
+          cmpTargetSlot = i;
+          renderCmpSlots();
+        });
+        const prevBtn = slot.querySelector(".cmp-slot-prev");
+        if (prevBtn) {
+          prevBtn.addEventListener("click", (e) => {
+            e.stopPropagation();
+            [cmpSlots[i - 1], cmpSlots[i]] = [cmpSlots[i], cmpSlots[i - 1]];
+            cmpTargetSlot = i - 1;
+            renderCmpBuilder();
+          });
+        }
+        const nextBtn = slot.querySelector(".cmp-slot-next");
+        if (nextBtn) {
+          nextBtn.addEventListener("click", (e) => {
+            e.stopPropagation();
+            [cmpSlots[i + 1], cmpSlots[i]] = [cmpSlots[i], cmpSlots[i + 1]];
+            cmpTargetSlot = i + 1;
+            renderCmpBuilder();
+          });
+        }
+        const clearBtn = slot.querySelector(".cmp-slot-clear");
+        if (clearBtn) {
+          clearBtn.addEventListener("click", (e) => {
+            e.stopPropagation();
+            cmpSlots[i] = null;
+            cmpTargetSlot = i;
+            renderCmpBuilder();
+          });
+        }
+        cmpSlotsGrid.appendChild(slot);
+      }
+      const filledCount = cmpSlots.filter(Boolean).length;
+      const isRunning = cmpJob && cmpJob.status === "running";
+      cmpCreateBtn.textContent = isRunning
+        ? `Encoding ${cmpJob.progress || 0}%…`
+        : `🎬 Create ${cmpSlotCount}-Up Video (${filledCount}/${cmpSlotCount})`;
+      cmpCreateBtn.disabled = isRunning || filledCount < cmpSlotCount;
+      cmpCancelBtn.classList.toggle("hidden", !isRunning);
+    }
+
+    function renderCmpRunPicker() {
+      const q = (cmpRunSearch.value || "").trim().toLowerCase();
+      const withReel = localRunsCache.filter(r => r.artifacts && r.artifacts.highlight_reel);
+      const withoutReelCount = localRunsCache.filter(r => (r.built_count || 0) > 0 && !(r.artifacts && r.artifacts.highlight_reel)).length;
+      const filtered = withReel.filter(r => {
+        if (!q) return true;
+        const hay = `${r.run_id} ${r.path} ${r.model} ${r.hardware} ${r.mode} ${r.effort || ""}`.toLowerCase();
+        return hay.includes(q);
+      });
+      cmpAvailCount.textContent = `${withReel.length} ready${withoutReelCount ? ` · ${withoutReelCount} need Finalize` : ""}`;
+      if (!filtered.length) {
+        cmpRunPicker.innerHTML = `<div class="runs-empty" style="padding:18px 10px;">${withReel.length ? "No runs match that filter." : "No runs have highlight-reel.mp4 yet. Run Finalize on a run first."}</div>`;
+        return;
+      }
+      const labels = cmpSlotCount === 4 ? ["TOP-LEFT", "TOP-RIGHT", "BOT-LEFT", "BOT-RIGHT"] : ["TOP", "BOTTOM"];
+      cmpRunPicker.innerHTML = "";
+      filtered.forEach(r => {
+        const assignedIndices = [];
+        cmpSlots.forEach((p, idx) => { if (p === r.path) assignedIndices.push(idx); });
+        const item = document.createElement("div");
+        item.className = `cmp-run-item${assignedIndices.length ? " selected" : ""}`;
+        const badgeHtml = assignedIndices.length
+          ? assignedIndices.map(idx => `<span class="cmp-pos-badge">${labels[idx]}</span>`).join(" ")
+          : `<span class="cmp-mini-btn">+ Slot ${cmpTargetSlot + 1}</span>`;
+        item.innerHTML = `
+          <div class="cmp-run-item-main">
+            <div class="cmp-run-item-title">${escHtml(r.model)}${r.effort ? ` <span class="run-tag">${escHtml(r.effort)}</span>` : ""}</div>
+            <div class="cmp-run-item-sub">${escHtml(r.run_id)} · ${escHtml(r.mode)} · ${r.built_count}/${r.world_count}w${r.rendered_voxels ? ` · ${Number(r.rendered_voxels).toLocaleString()} vox` : ""}</div>
+          </div>
+          <div class="run-card-actions">${badgeHtml}</div>
+        `;
+        item.addEventListener("click", () => assignRunToCmpSlot(r.path));
+        cmpRunPicker.appendChild(item);
+      });
+    }
+
+    function assignRunToCmpSlot(runPath) {
+      let target = cmpTargetSlot;
+      if (target < 0 || target >= cmpSlotCount) target = 0;
+      cmpSlots[target] = runPath;
+      const nextEmpty = cmpSlots.findIndex((v, idx) => !v && idx > target);
+      const firstEmpty = cmpSlots.findIndex(v => !v);
+      if (nextEmpty !== -1) cmpTargetSlot = nextEmpty;
+      else if (firstEmpty !== -1) cmpTargetSlot = firstEmpty;
+      else cmpTargetSlot = (target + 1) % cmpSlotCount;
+      renderCmpBuilder();
+    }
+
+    function renderCmpBuilder() {
+      updateCmpPresetNote();
+      renderCmpSlots();
+      renderCmpRunPicker();
+    }
+
+    function selectCmpPreview(fileObj, { autoplay = false } = {}) {
+      if (!fileObj) {
+        cmpPreviewCard.classList.remove("visible");
+        cmpPlayingName = "";
+        return;
+      }
+      cmpPlayingName = fileObj.name;
+      cmpPreviewCard.classList.add("visible");
+      const srcUrl = `${fileObj.url}?t=${Date.now()}`;
+      if (cmpPreviewVideo.dataset.name !== fileObj.name) {
+        cmpPreviewVideo.dataset.name = fileObj.name;
+        cmpPreviewVideo.src = srcUrl;
+      }
+      cmpPreviewName.textContent = fileObj.name;
+      const bits = [];
+      if (fileObj.width && fileObj.height) bits.push(`${fileObj.width}×${fileObj.height}`);
+      if (fileObj.size_label) bits.push(fileObj.size_label);
+      if (fileObj.duration_s) bits.push(`${fileObj.duration_s}s`);
+      if (fileObj.preset) bits.push(fileObj.preset);
+      cmpPreviewStats.textContent = bits.join(" · ");
+      cmpPreviewOpenLink.href = fileObj.url;
+      cmpPreviewDownloadLink.href = fileObj.download_url || `${fileObj.url}?download=1`;
+      cmpPreviewDownloadLink.setAttribute("download", fileObj.name);
+      if (autoplay) {
+        cmpPreviewVideo.play().catch(() => {});
+      }
+      renderCmpSavedList();
+    }
+
+    function renderCmpSavedList() {
+      cmpSavedCount.textContent = String(cmpSavedFiles.length);
+      if (cmpJob && cmpJob.status === "running") {
+        compareCount.textContent = `${cmpJob.progress || 0}%`;
+        compareVideosBtn.classList.add("rendering");
+      } else {
+        compareCount.textContent = String(cmpSavedFiles.length);
+        compareVideosBtn.classList.remove("rendering");
+      }
+      if (!cmpSavedFiles.length) {
+        cmpSavedList.innerHTML = `<div class="runs-empty" style="padding:20px 10px;">No comparison videos yet. Pick 2 or 4 runs on the left and click Create.</div>`;
+        return;
+      }
+      cmpSavedList.innerHTML = "";
+      cmpSavedFiles.forEach(f => {
+        const card = document.createElement("div");
+        card.className = `cmp-saved-item${f.name === cmpPlayingName ? " playing" : ""}`;
+        const dim = (f.width && f.height) ? `${f.width}×${f.height}` : "";
+        const modelsTxt = (f.models && f.models.length) ? f.models.join(" vs ") : "";
+        card.innerHTML = `
+          <div class="cmp-saved-top">
+            <span class="cmp-saved-name">${escHtml(f.name)}</span>
+            <div class="run-card-actions">
+              <button class="cmp-mini-btn cmp-play-btn" type="button" title="Preview in player">▶ Play</button>
+              <a class="cmp-mini-btn" href="${escHtml(f.download_url || `${f.url}?download=1`)}" download="${escHtml(f.name)}" title="Download MP4">⬇</a>
+              <button class="cmp-mini-btn danger cmp-del-btn" type="button" title="Delete comparison video">🗑</button>
+            </div>
+          </div>
+          <div class="cmp-saved-meta">
+            ${f.layout ? `<span class="run-tag mode-scratch">${escHtml(f.layout)}</span>` : ""}
+            ${f.preset ? `<span class="run-tag">${escHtml(f.preset)}</span>` : ""}
+            ${dim ? `<span><strong>${escHtml(dim)}</strong></span>` : ""}
+            ${f.size_label ? `<span><strong>${escHtml(f.size_label)}</strong></span>` : ""}
+            ${f.duration_s ? `<span>${f.duration_s}s</span>` : ""}
+          </div>
+          ${modelsTxt ? `<div class="cmp-run-item-sub" title="${escHtml(modelsTxt)}">${escHtml(modelsTxt)}</div>` : ""}
+        `;
+        card.querySelector(".cmp-play-btn").addEventListener("click", () => selectCmpPreview(f, { autoplay: true }));
+        card.querySelector(".cmp-del-btn").addEventListener("click", async () => {
+          if (!confirm(`Delete ${f.name}?`)) return;
+          try {
+            const res = await fetch("/api/comparisons/delete", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ name: f.name }),
+            });
+            const data = await res.json();
+            if (!res.ok) {
+              alert(data.error || "Failed to delete comparison video");
+              return;
+            }
+            if (cmpPlayingName === f.name) selectCmpPreview(null);
+            applyComparisonPayload(data);
+          } catch (err) {
+            alert(`Delete failed: ${err.message || err}`);
+          }
+        });
+        cmpSavedList.appendChild(card);
+      });
+    }
+
+    function renderCmpJobStatus() {
+      const st = (cmpJob && cmpJob.status) || "idle";
+      cmpProgressBox.className = `cmp-progress-box${st !== "idle" ? " visible" : ""}${st === "done" ? " done" : ""}${st === "error" ? " error" : ""}`;
+      if (st === "idle") {
+        renderCmpSlots();
+        renderCmpSavedList();
+        return;
+      }
+      const pct = Math.max(0, Math.min(100, Number(cmpJob.progress || 0)));
+      cmpProgressFill.style.width = `${st === "done" ? 100 : pct}%`;
+      cmpProgressMsg.textContent = cmpJob.message || (st === "running" ? `Encoding (${pct}%)…` : st);
+      cmpProgressActions.innerHTML = "";
+      if (st === "done" && cmpJob.output_url) {
+        const dl = document.createElement("a");
+        dl.className = "cmp-mini-btn";
+        dl.href = cmpJob.download_url || `${cmpJob.output_url}?download=1`;
+        dl.setAttribute("download", cmpJob.output_name || "comparison.mp4");
+        dl.textContent = `⬇ ${cmpJob.size_label || "Download"}`;
+        cmpProgressActions.appendChild(dl);
+      }
+      renderCmpSlots();
+      renderCmpSavedList();
+    }
+
+    function applyComparisonPayload(data) {
+      if (!data || typeof data !== "object") return;
+      if (Array.isArray(data.presets) && data.presets.length) {
+        cmpPresets = data.presets;
+        renderCmpPresetOptions();
+      }
+      if (Array.isArray(data.files)) {
+        cmpSavedFiles = data.files;
+      }
+      if (data.job) {
+        cmpJob = data.job;
+        if (cmpJob.status === "done" && cmpJob.id && cmpJob.id !== cmpLastDoneId) {
+          cmpLastDoneId = cmpJob.id;
+          const match = cmpSavedFiles.find(f => f.name === cmpJob.output_name);
+          if (match) selectCmpPreview(match, { autoplay: false });
+        }
+      }
+      renderCmpJobStatus();
+      syncCmpPollTimer();
+    }
+
+    async function refreshComparisons() {
+      try {
+        const res = await fetch("/api/comparisons");
+        if (!res.ok) return;
+        const data = await res.json();
+        applyComparisonPayload(data);
+        if (!cmpPlayingName && cmpSavedFiles.length && compareModalBackdrop.classList.contains("open")) {
+          selectCmpPreview(cmpSavedFiles[0], { autoplay: false });
+        }
+      } catch (_) {}
+    }
+
+    async function openCompareModal() {
+      compareModalBackdrop.classList.add("open");
+      await Promise.all([refreshLocalRuns({ render: false }), refreshComparisons()]);
+      renderCmpPresetOptions();
+      renderCmpBuilder();
+      if (!cmpPlayingName && cmpSavedFiles.length) {
+        selectCmpPreview(cmpSavedFiles[0], { autoplay: false });
+      }
+    }
+
+    async function addRunToCompareAndOpen(runPath) {
+      compareModalBackdrop.classList.add("open");
+      await Promise.all([refreshLocalRuns({ render: false }), refreshComparisons()]);
+      const emptyIdx = cmpSlots.findIndex(v => !v);
+      if (emptyIdx !== -1) {
+        cmpTargetSlot = emptyIdx;
+      } else if (cmpSlotCount === 2 && !cmpSlots.includes(runPath)) {
+        setCmpLayout(4);
+        cmpTargetSlot = 2;
+      }
+      assignRunToCmpSlot(runPath);
+      renderCmpPresetOptions();
+      renderCmpBuilder();
+    }
+
+    compareVideosBtn.addEventListener("click", openCompareModal);
+    cmpCloseBtn.addEventListener("click", () => compareModalBackdrop.classList.remove("open"));
+    compareModalBackdrop.addEventListener("click", (e) => {
+      if (e.target === compareModalBackdrop) compareModalBackdrop.classList.remove("open");
+    });
+    cmpRefreshBtn.addEventListener("click", () => {
+      refreshLocalRuns({ render: false }).then(renderCmpBuilder);
+      refreshComparisons();
+    });
+    cmpLayout2Btn.addEventListener("click", () => setCmpLayout(2));
+    cmpLayout4Btn.addEventListener("click", () => setCmpLayout(4));
+    cmpPresetSelect.addEventListener("change", updateCmpPresetNote);
+    cmpRunSearch.addEventListener("input", renderCmpRunPicker);
+    cmpSwapBtn.addEventListener("click", () => {
+      if (cmpSlotCount === 2) {
+        cmpSlots = [cmpSlots[1], cmpSlots[0]];
+      } else {
+        cmpSlots = [cmpSlots[1], cmpSlots[2], cmpSlots[3], cmpSlots[0]];
+      }
+      renderCmpBuilder();
+    });
+    cmpClearSlotsBtn.addEventListener("click", () => {
+      cmpSlots = new Array(cmpSlotCount).fill(null);
+      cmpTargetSlot = 0;
+      renderCmpBuilder();
+    });
+    cmpCreateBtn.addEventListener("click", async () => {
+      const selected = cmpSlots.slice(0, cmpSlotCount);
+      if (selected.some(v => !v)) return;
+      try {
+        cmpCreateBtn.disabled = true;
+        const res = await fetch("/api/comparisons/create", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            runs: selected,
+            preset: cmpPresetSelect.value || "compact",
+            filename: (cmpFilenameInput.value || "").trim(),
+          }),
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          alert(data.error || "Failed to start comparison render");
+          renderCmpSlots();
+          return;
+        }
+        cmpFilenameInput.value = "";
+        if (data.job) {
+          cmpJob = data.job;
+          renderCmpJobStatus();
+          syncCmpPollTimer();
+        }
+      } catch (err) {
+        alert(`Failed to start render: ${err.message || err}`);
+        renderCmpSlots();
+      }
+    });
+    cmpCancelBtn.addEventListener("click", async () => {
+      try {
+        const res = await fetch("/api/comparisons/cancel", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
+        const data = await res.json();
+        if (data.job) {
+          cmpJob = data.job;
+          renderCmpJobStatus();
+          syncCmpPollTimer();
+        }
+      } catch (_) {}
+    });
+
     init();
     refreshLocalRuns({ render: false });
+    refreshComparisons();
   </script>
 </body>
 </html>

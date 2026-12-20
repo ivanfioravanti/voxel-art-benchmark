@@ -169,8 +169,98 @@
       border-color: rgba(245, 205, 126, 0.45);
       color: #fef3c7;
     }
+    .btn.xr {
+      background: linear-gradient(135deg, rgba(56, 189, 248, 0.18), rgba(139, 92, 246, 0.22));
+      border-color: rgba(125, 211, 252, 0.5);
+      color: #e0f2fe;
+    }
+    .btn.xr:hover {
+      background: linear-gradient(135deg, rgba(56, 189, 248, 0.3), rgba(139, 92, 246, 0.34));
+      border-color: rgba(125, 211, 252, 0.8);
+    }
     .btn.hidden {
       display: none;
+    }
+    .xr-modal-backdrop {
+      position: fixed;
+      inset: 0;
+      z-index: 40;
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+      background: rgba(4, 7, 13, 0.72);
+      backdrop-filter: blur(8px);
+    }
+    .xr-modal-backdrop.open {
+      display: flex;
+    }
+    .xr-modal {
+      width: min(520px, 94vw);
+      padding: 20px 22px;
+      border-radius: 14px;
+      background: #101624;
+      border: 1px solid rgba(125, 211, 252, 0.3);
+      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.6);
+      font-size: 13px;
+      line-height: 1.55;
+      color: #cbd5e1;
+    }
+    .xr-modal-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      margin-bottom: 12px;
+    }
+    .xr-modal-head h2 {
+      font-size: 15.5px;
+      color: #f8fafc;
+    }
+    .xr-status-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 11px;
+      font-weight: 600;
+      padding: 3px 10px;
+      border-radius: 999px;
+      margin-bottom: 12px;
+    }
+    .xr-status-pill.ok {
+      color: #bbf7d0;
+      background: rgba(52, 211, 153, 0.14);
+      border: 1px solid rgba(52, 211, 153, 0.4);
+    }
+    .xr-status-pill.warn {
+      color: #fde68a;
+      background: rgba(245, 205, 126, 0.12);
+      border: 1px solid rgba(245, 205, 126, 0.38);
+    }
+    .xr-code-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      margin: 8px 0 12px;
+    }
+    .xr-code-row code {
+      flex: 1 1 auto;
+      overflow-x: auto;
+      white-space: nowrap;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 12px;
+      color: #93c5fd;
+      background: rgba(15, 23, 42, 0.9);
+      border: 1px solid rgba(255, 255, 255, 0.1);
+      padding: 7px 10px;
+      border-radius: 8px;
+    }
+    .xr-modal ul {
+      padding-left: 18px;
+      margin-top: 8px;
+    }
+    .xr-modal li {
+      margin-bottom: 4px;
     }
 
     main {
@@ -475,9 +565,38 @@
       <a id="contactSheetBtn" class="btn hidden" href="./contact-sheet.png" target="_blank" rel="noopener">Contact Sheet</a>
       <a id="showcaseBtn" class="btn hidden" href="./medieval-castle/showcase.mp4" target="_blank" rel="noopener">Watch MP4</a>
       <a id="openPromptBtn" class="btn" href="./medieval-castle/prompt.md" target="_blank" rel="noopener">prompt.md</a>
+      <a id="openVrBtn" class="btn xr" href="./medieval-castle/index.html?xr=1" target="_blank" rel="noopener" title="Launch this world in WebXR for Apple Vision Pro, Meta Quest, PCVR, or Desktop Fly / Stereo Preview">🥽 Enter VR</a>
+      <button id="vrConnectBtn" class="btn hidden" type="button" title="Connect Apple Vision Pro, Meta Quest, or any VR headset on Wi-Fi">Headset URL</button>
       <a id="openTabBtn" class="btn" href="./medieval-castle/index.html" target="_blank" rel="noopener">Full Screen ↗</a>
     </div>
   </header>
+
+  <div id="xrModalBackdrop" class="xr-modal-backdrop" role="dialog" aria-modal="true" aria-label="Connect VR Headset">
+    <div class="xr-modal">
+      <div class="xr-modal-head">
+        <h2>🥽 Navigate Worlds in VR / Vision Pro</h2>
+        <button id="xrModalClose" class="btn" type="button">Close</button>
+      </div>
+      <div id="xrStatusPill" class="xr-status-pill warn">Checking server…</div>
+      <p id="xrModalLead">Open this HTTPS URL in <strong>Apple Vision Pro Safari</strong>, <strong>Meta Quest Browser</strong>, or any WebXR headset on the same Wi-Fi, then tap <strong>🥽 Enter VR</strong>:</p>
+      <div class="xr-code-row">
+        <code id="xrModalUrl">https://…</code>
+        <button id="xrCopyUrlBtn" class="btn" type="button">Copy</button>
+      </div>
+      <div id="xrLaunchHint" style="display:none">
+        <p>WebXR requires HTTPS over LAN. Relaunch Mission Control with:</p>
+        <div class="xr-code-row">
+          <code id="xrLaunchCmd">./start.sh --lan</code>
+          <button id="xrCopyCmdBtn" class="btn" type="button">Copy</button>
+        </div>
+      </div>
+      <ul>
+        <li><strong>Vision Pro:</strong> Pinch &amp; drag to orbit Diorama · Double-pinch for <strong>1:1 Explorer</strong> · Hold pinch to glide · Paired DualSense/Xbox supported.</li>
+        <li><strong>Quest / PICO / PCVR:</strong> Left stick fly · Right stick snap-turn &amp; height · <strong>A/X</strong> scale · <strong>B/Y</strong> viewpoints.</li>
+        <li><strong>First time over LAN:</strong> Tap <em>Show Details → Visit this website</em> once to trust the local dev TLS cert.</li>
+      </ul>
+    </div>
+  </div>
 
   <main>
     <aside id="sceneList"></aside>
@@ -498,7 +617,7 @@
       <div id="frameGrid" class="frame-grid">
         <div class="frame-wrap">
           <span id="leftBadge" class="pane-badge"></span>
-          <iframe id="viewport" title="Voxel Scene Preview"></iframe>
+          <iframe id="viewport" title="Voxel Scene Preview" allow="xr-spatial-tracking; fullscreen" allowfullscreen></iframe>
           <div id="emptyState" class="empty-state">
             <div class="empty-box">
               <h2 id="emptyTitle">Scene not generated yet</h2>
@@ -509,7 +628,7 @@
         </div>
         <div id="rightWrap" class="frame-wrap hidden">
           <span id="rightBadge" class="pane-badge"></span>
-          <iframe id="viewportRight" title="Comparison Voxel Scene Preview"></iframe>
+          <iframe id="viewportRight" title="Comparison Voxel Scene Preview" allow="xr-spatial-tracking; fullscreen" allowfullscreen></iframe>
           <div id="emptyRight" class="empty-state">
             <div class="empty-box">
               <h2>Not built in comparison run</h2>
@@ -544,6 +663,16 @@
     const stageTitle = document.getElementById("stageTitle");
     const promptPreview = document.getElementById("promptPreview");
     const openTabBtn = document.getElementById("openTabBtn");
+    const openVrBtn = document.getElementById("openVrBtn");
+    const vrConnectBtn = document.getElementById("vrConnectBtn");
+    const xrModalBackdrop = document.getElementById("xrModalBackdrop");
+    const xrModalClose = document.getElementById("xrModalClose");
+    const xrStatusPill = document.getElementById("xrStatusPill");
+    const xrModalUrl = document.getElementById("xrModalUrl");
+    const xrCopyUrlBtn = document.getElementById("xrCopyUrlBtn");
+    const xrLaunchHint = document.getElementById("xrLaunchHint");
+    const xrLaunchCmd = document.getElementById("xrLaunchCmd");
+    const xrCopyCmdBtn = document.getElementById("xrCopyCmdBtn");
     const openPromptBtn = document.getElementById("openPromptBtn");
     const showcaseBtn = document.getElementById("showcaseBtn");
     const contactSheetBtn = document.getElementById("contactSheetBtn");
@@ -773,6 +902,7 @@
       promptPreview.textContent = scene.prompt || "";
       promptPreview.title = scene.prompt || "";
       openTabBtn.href = sceneUrl;
+      openVrBtn.href = `${sceneUrl}?xr=1`;
       showcaseBtn.href = videoUrl;
 
       const [hasScene, hasVideo, hasRunPrompt] = await Promise.all([
@@ -938,6 +1068,41 @@
       voteTieBtn.addEventListener("click", () => recordVote("tie"));
       voteRightBtn.addEventListener("click", () => recordVote("right"));
       revealBtn.addEventListener("click", exportBallot);
+
+      const xrInfo = await fetchJson("/api/xr-info");
+      if (xrInfo && xrInfo.lan_gallery_url) {
+        vrConnectBtn.classList.remove("hidden");
+        const syncXrModal = () => {
+          xrModalUrl.textContent = xrInfo.lan_gallery_url;
+          xrLaunchCmd.textContent = xrInfo.launch_cmd || "./start.sh --lan";
+          if (xrInfo.ready_for_headset) {
+            xrStatusPill.className = "xr-status-pill ok";
+            xrStatusPill.textContent = xrInfo.read_only_sidecar
+              ? `● Read-Only HTTPS Sidecar Active (port ${xrInfo.xr_port || 8766}) — Open on Vision Pro / Quest`
+              : "● HTTPS LAN Ready — Open URL on Vision Pro / Quest";
+            xrLaunchHint.style.display = "none";
+          } else {
+            xrStatusPill.className = "xr-status-pill warn";
+            xrStatusPill.textContent = "● Localhost HTTP — Relaunch with --lan for Headset WebXR";
+            xrLaunchHint.style.display = "block";
+          }
+        };
+        syncXrModal();
+        vrConnectBtn.addEventListener("click", () => xrModalBackdrop.classList.add("open"));
+        xrModalClose.addEventListener("click", () => xrModalBackdrop.classList.remove("open"));
+        xrModalBackdrop.addEventListener("click", (e) => {
+          if (e.target === xrModalBackdrop) xrModalBackdrop.classList.remove("open");
+        });
+        const copyText = (txt, btn) => {
+          navigator.clipboard && navigator.clipboard.writeText(txt).then(() => {
+            const orig = btn.textContent;
+            btn.textContent = "Copied!";
+            setTimeout(() => { btn.textContent = orig; }, 1400);
+          }).catch(() => {});
+        };
+        xrCopyUrlBtn.addEventListener("click", () => copyText(xrModalUrl.textContent, xrCopyUrlBtn));
+        xrCopyCmdBtn.addEventListener("click", () => copyText(xrLaunchCmd.textContent, xrCopyCmdBtn));
+      }
 
       await loadRunStats(primaryRun);
       renderCards();

@@ -33,6 +33,7 @@ SHARED_FILES = [
     "tools/browserlib.py",
     "tools/verify.py",
     "tools/capture.py",
+    "tools/preview.py",
     "tools/stats.py",
     "tools/sheet.py",
     "tools/film.py",
@@ -46,7 +47,6 @@ SHARED_FILES = [
 
 STUDIO_TOOL_FILES = [
     "tools/build.py",
-    "tools/preview.py",
 ]
 
 FIXED_ENGINE_FILES = [

@@ -829,12 +829,14 @@ const rig = {
   playing: true,
   time: 0,
   capture: false,
+  xrActive: false,
   error: 0,
 };
 
 function initWorld(cfg) {
   canvas = document.getElementById('stage');
-  const glOpts = { antialias: false, alpha: false, depth: false, stencil: false, powerPreference: 'high-performance', preserveDrawingBuffer: false, desynchronized: false };
+  const wantsXr = location.search.includes('xr=1') || (typeof navigator !== 'undefined' && !!navigator.xr);
+  const glOpts = { antialias: false, alpha: wantsXr, depth: wantsXr, stencil: false, powerPreference: 'high-performance', preserveDrawingBuffer: false, desynchronized: false, xrCompatible: wantsXr };
   gl = canvas.getContext('webgl2', glOpts);
   if (!gl) {
     document.body.classList.add('no-webgl');
@@ -1499,7 +1501,7 @@ function effectiveCam() {
 }
 
 function frameLoop(now) {
-  if (!rendererReady || rig.capture) return;
+  if (!rendererReady || rig.capture || rig.xrActive) return;
   if (!frameLoop.last) frameLoop.last = now;
   let dt = Math.min(0.1, Math.max(0, (now - frameLoop.last) / 1000));
   frameLoop.last = now;
@@ -1617,6 +1619,144 @@ function buildPublicAPI() {
     },
     webglError() { return gl ? gl.getError() : -1; },
     canvas,
+  };
+  let xrEyeFbo = null;
+  let xrCommon = null;
+  function freeXrFbo() {
+    if (!xrEyeFbo || !gl) return;
+    gl.deleteFramebuffer(xrEyeFbo.fbo);
+    gl.deleteTexture(xrEyeFbo.tex);
+    if (xrEyeFbo.depth) gl.deleteRenderbuffer(xrEyeFbo.depth);
+    xrEyeFbo = null;
+  }
+  api._xr = {
+    engine: 'voxel-forge',
+    gl,
+    canvas,
+    bounds,
+    hero: stage.hero,
+    shots: stage.shots,
+    setActive(on) {
+      const next = !!on;
+      if (rig.xrActive === next) return;
+      rig.xrActive = next;
+      if (!next) {
+        freeXrFbo();
+        frameLoop.last = 0;
+        if (!rig.capture && rendererReady) requestAnimationFrame(frameLoop);
+      }
+    },
+    step(dt) {
+      if (!rendererReady) return;
+      const d = Math.min(0.1, Math.max(0, dt || 0));
+      if (rig.playing) {
+        rig.time += d * stage.settings.timeSpeed;
+        applyUpdate(rig.time, d * stage.settings.timeSpeed);
+      }
+      syncDynamic();
+    },
+    beginFrame() {
+      if (!rendererReady || !gl) return null;
+      xrCommon = uploadCommon();
+      renderShadow(xrCommon.light);
+      return xrCommon;
+    },
+    renderEye(opts) {
+      if (!rendererReady || !gl) return;
+      const common = xrCommon || uploadCommon();
+      const s = stage.settings;
+      const vp = opts.viewport;
+      const ew = Math.max(1, vp.width | 0);
+      const eh = Math.max(1, vp.height | 0);
+      const maxDim = 1536;
+      const scaleDown = Math.max(ew, eh) > maxDim ? maxDim / Math.max(ew, eh) : 1;
+      const fw = Math.max(1, Math.round(ew * scaleDown));
+      const fh = Math.max(1, Math.round(eh * scaleDown));
+      if (!xrEyeFbo || xrEyeFbo.w !== fw || xrEyeFbo.h !== fh) {
+        freeXrFbo();
+        try {
+          xrEyeFbo = makeTarget(fw, fh, true, hdr);
+        } catch (_) {
+          xrEyeFbo = makeTarget(fw, fh, true, false);
+        }
+      }
+      gl.bindFramebuffer(gl.FRAMEBUFFER, xrEyeFbo.fbo);
+      gl.disable(gl.SCISSOR_TEST);
+      gl.viewport(0, 0, fw, fh);
+      gl.colorMask(true, true, true, true);
+      gl.disable(gl.BLEND);
+      gl.enable(gl.DEPTH_TEST);
+      gl.depthFunc(gl.LEQUAL);
+      gl.depthMask(true);
+      gl.clearColor(0, 0, 0, 1);
+      gl.clearDepth(1);
+      gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+
+      const sky = s.sky;
+      gl.disable(gl.DEPTH_TEST);
+      gl.depthMask(false);
+      gl.useProgram(progSky.p);
+      const su = progSky.u;
+      gl.uniform3fv(su.uCamPos, opts.eye);
+      gl.uniform3fv(su.uCamRight, opts.right);
+      gl.uniform3fv(su.uCamUp, opts.up);
+      gl.uniform3fv(su.uCamFwd, opts.skyFwd || opts.fwd);
+      gl.uniform3fv(su.uSunDir, common.skyOpts.sunDir);
+      gl.uniform3fv(su.uZenith, common.skyOpts.zenith);
+      gl.uniform3fv(su.uHorizon, common.skyOpts.horizon);
+      gl.uniform3fv(su.uGround, common.skyOpts.ground);
+      gl.uniform3fv(su.uSunColor, common.skyOpts.sunColor);
+      gl.uniform3fv(su.uCloudColor, common.skyOpts.cloudColor);
+      gl.uniform1f(su.uTanHalf, opts.tanHalf);
+      gl.uniform1f(su.uAspect, opts.aspect);
+      gl.uniform1f(su.uSunSize, sky.sunSize);
+      gl.uniform1f(su.uSunGlow, sky.sunGlow);
+      gl.uniform1f(su.uStars, sky.stars);
+      gl.uniform1f(su.uClouds, sky.clouds);
+      gl.uniform1f(su.uTime, rig.time);
+      gl.uniform1f(su.uCloudSpeed, sky.cloudSpeed);
+      gl.bindVertexArray(quadVao);
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+      gl.bindVertexArray(null);
+      gl.enable(gl.DEPTH_TEST);
+      gl.depthMask(true);
+
+      const mats = { eye: opts.eye, vp: opts.vp };
+      drawScenePass(mats, common, -1e9);
+      if (s.water) {
+        const prevRefl = s.water.reflect;
+        s.water.reflect = false;
+        drawWaterPass(mats, common, common.light);
+        s.water.reflect = prevRefl;
+      }
+
+      gl.bindFramebuffer(gl.FRAMEBUFFER, opts.targetFbo || null);
+      gl.viewport(vp.x | 0, vp.y | 0, ew, eh);
+      gl.enable(gl.SCISSOR_TEST);
+      gl.scissor(vp.x | 0, vp.y | 0, ew, eh);
+      gl.colorMask(true, true, true, true);
+      gl.disable(gl.CULL_FACE);
+      gl.disable(gl.DEPTH_TEST);
+      gl.depthMask(false);
+      gl.disable(gl.BLEND);
+      gl.bindVertexArray(quadVao);
+      gl.useProgram(progComposite.p);
+      gl.activeTexture(gl.TEXTURE2);
+      gl.bindTexture(gl.TEXTURE_2D, xrEyeFbo.tex);
+      gl.uniform1i(progComposite.u.uScene, 2);
+      gl.activeTexture(gl.TEXTURE3);
+      gl.bindTexture(gl.TEXTURE_2D, bloomA ? bloomA.tex : xrEyeFbo.tex);
+      gl.uniform1i(progComposite.u.uBloom, 3);
+      gl.uniform1f(progComposite.u.uBloomStrength, 0.0);
+      gl.uniform1f(progComposite.u.uExposure, s.exposure);
+      gl.uniform1f(progComposite.u.uContrast, s.grade.contrast);
+      gl.uniform1f(progComposite.u.uSaturation, s.grade.saturation);
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+      gl.bindVertexArray(null);
+      gl.disable(gl.SCISSOR_TEST);
+      gl.depthMask(true);
+    },
+    dispose: freeXrFbo,
   };
   return api;
 }
