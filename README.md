@@ -69,8 +69,23 @@ Launch `./start.sh` to run, monitor, and throttle parallel agent runs live from 
 - **Decode & Prefill Telemetry:** Live aggregated decode `tok/s` + sparkline, steady-state peak `tok/s`, **Prefill throughput (`tok/s`) & mean/live TTFT**, uncached input tokens, KV-cache hit rate, and per-pane `PREFILL` / `CODING` / `PAUSED` / `DONE` badges.
 - **Collapsible `Options ▾` Panel:** Keeps Pi provider/model selection (auto-loaded from `~/.pi/agent/models.json`), thinking level, model-aware sampling defaults (`Temp`, `Top-P`, `Top-K`, `↺ Defaults`), `Worlds` override, `Hardware`, `Run ID`, `Max Passes` (default `3`), and `Auto Sheet + MP4s` collapsed by default so all 24 panes fit on screen.
 - **Per-Pane World Picker & Seeded Duplicates:** Click any pane header before launch to swap worlds or duplicate the same world across multiple panes with unique auto-assigned seeds (`↻ Reroll Seeds`) for variance/ablation testing.
-- **In-Modal Live 3D Preview:** Click any pane to inspect live streaming logs or switch to **3D Preview** (with on-the-fly HTML assembly in `fixed-engine`/`studio` modes, **📷 Save PNG**, **▶ Showcase MP4**, **⛶ Fullscreen**, and **↗ New Tab**).
+- **In-Modal Live 3D Preview:** Click any pane to inspect live streaming logs or switch to **3D Preview** (with on-the-fly HTML assembly in `fixed-engine`/`studio` modes, **📷 Save PNG**, **▶ Showcase MP4**, **🥽 Enter VR**, **⛶ Fullscreen**, and **↗ New Tab**).
+- **Comparison Video Builder (`🎬 Compare Videos`):** Stack 2 (top/bottom) or 4 (2×2) highlight reels from archived runs into a single compressed H.264 comparison MP4 with run labels and live progress streaming.
 - **Local Past Runs Reviewer & Built-in Gallery (`📂 Past Runs` / `Gallery ↗`):** Browse, search, and filter all locally stored runs in `runs/` and `examples/` directly inside Mission Control, load any archived run into a session tab to explore all 3D worlds, telemetry, contact sheets, and scrubbable MP4 showcases (or click **Finalize** on incomplete runs), and open the side-by-side / Blind A-B gallery right at `/gallery/` without starting a separate HTTP server.
+
+---
+
+## Explore Worlds in VR & Apple Vision Pro (WebXR)
+
+Every **Voxel Forge / Lumina** world (`fixed-engine` / `studio` runs, including `examples/deepseek-v4.1-flash-24w/`) and **Three.js** world can be explored in stereo 3D directly from any WebXR headset browser — **Apple Vision Pro (visionOS Safari)**, **Meta Quest 2/3/Pro**, **PICO**, **Android XR**, and **PCVR (SteamVR)** — with zero native app install and without modifying archived HTML files on disk:
+
+- **Automatic Read-Only HTTPS LAN Sidecar:** Running `./start.sh` keeps Mission Control on plain `http://127.0.0.1:8765/` (zero certificate warnings on your Mac) while automatically starting a **read-only HTTPS WebXR Gallery** on `https://<your-mac-ip>:8766/gallery/` (customizable via `--xr-port`, disabled with `--no-xr-server`; control/mutation APIs return `403 Forbidden` on Wi-Fi). Open the printed URL on Vision Pro or Quest (accept the auto-generated local dev TLS cert once) and tap **🥽 Enter VR** on any world.
+- **Two Scales + Auto-Recentering:** Launches in comfort **Diorama** tabletop scale directly in front of your real head pose; double-pinch (Vision Pro) or press **A/X** (Quest/gamepad) to drop inside the world at **1:1 Explorer** scale.
+- **3D Voxel Hands & In-VR Help Panel:** Renders live **25-joint articulated voxel hands** (when WebXR Hand Input is enabled in Vision Pro Safari's *Settings → Apps → Safari → Advanced → Feature Flags*) plus pointer rays and a toggleable **floating 3D Help & Controls panel** with gaze+pinch buttons (**Diorama / 1:1**, **Zoom − / +**, **Next View**, **Reset**, **Hide / Reopen Help**).
+- **Navigation Controls:**
+  - **Apple Vision Pro:** Pinch & drag to orbit/move the diorama · **Two-hand pinch & spread** to zoom/resize · Hold pinch in 1:1 mode to glide along gaze (short pinch steps forward) · Double-pinch toggles Diorama ↔ 1:1 · Paired Bluetooth DualSense/Xbox gamepads also supported.
+  - **Meta Quest / PICO / PCVR:** Left stick move/fly · Right stick snap-turn & elevation · **Grip + stick** zoom · **A/X** scale · **B/Y** viewpoints · **Menu** toggle help.
+  - **Desktop Mac Preview (no headset needed):** Click **🥽 Enter VR** on any world in Gallery or Mission Control and use **Fly Preview** (`WASD` + `Q/E` + drag look + scroll zoom + `Tab` scale) or **Split Stereo**.
 
 ---
 
@@ -172,7 +187,9 @@ Launch `./start.sh` to run, monitor, and throttle parallel agent runs live from 
 ├── examples/                   # Committed playable example runs pre-loaded in index.html
 │   └── deepseek-v4.1-flash-24w/
 ├── tools/
-│   ├── arena.py / arena.html   # Multi-session Mission Control server & UI (Pause/Resume, Studio, live concurrency)
+│   ├── arena.py / arena.html   # Multi-session Mission Control server & UI (Pause/Resume, Studio, live concurrency, read-only HTTPS WebXR sidecar)
+│   ├── xr.js                   # Universal WebXR runtime (Apple Vision Pro, Quest, PCVR, 3D voxel hands, in-VR help panel, desktop fly/stereo)
+│   ├── compare_video.py        # 2-up / 4-up compressed H.264 highlight-reel comparison video builder
 │   ├── catalog.py              # World catalog, sampling defaults, run config & dynamic grid helpers
 │   ├── prepare_run.py          # Scaffold clean runs (--worlds N --parallel K --mode ...)
 │   ├── build.py                # Assemble single-file HTML worlds in studio/fixed-engine modes
