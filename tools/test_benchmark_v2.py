@@ -2774,6 +2774,7 @@ class MultiSessionArenaTests(unittest.TestCase):
         self.assertTrue(arena.is_timeout_agent_error("Request timed out.: This operation was aborted (20)"))
         self.assertTrue(arena.is_transient_agent_error("Request timed out.: Connect Timeout Error (UND_ERR_CONNECT_TIMEOUT)"))
         self.assertTrue(arena.is_transient_agent_error("Connection error.: connect ECONNREFUSED 100.123.40.124:8000"))
+        self.assertTrue(arena.is_transient_agent_error("Stream ended without finish_reason"))
         self.assertTrue(arena.is_transient_agent_error("503 Service Unavailable"))
         self.assertFalse(arena.is_transient_agent_error('403: {"code":403,"message":"model not allowed: stealth model"}'))
         self.assertFalse(arena.is_transient_agent_error('400 "vision is disabled; start server with --vision"'))
@@ -2939,6 +2940,59 @@ class MultiSessionArenaTests(unittest.TestCase):
                 self.assertEqual(slot.session_gen, 1)
             finally:
                 hub.close_all()
+
+        # 5. stopReason="length" mid-thought with missing deliverable auto-continues, steps thinking down (max->high), and succeeds
+        with tempfile.TemporaryDirectory() as tmp:
+            run_dir = Path(tmp)
+            (run_dir / "src").mkdir()
+            mgr = arena.ArenaManager(root=run_dir)
+            try:
+                mgr.backend = "pi"
+                mgr.mode = "studio"
+                mgr.run_dir = run_dir
+                mgr.thinking = "max"
+                mgr.max_retries = 2
+                mgr.retry_backoff_base_s = 0.01
+                slot = arena.AgentSlot({"id": "ancient-library", "index": "21", "title": "Ancient Library"})
+                slot.status = "coding"
+                slot.started_mono = 1.0
+                mgr.slots = [slot]
+                mgr.slots_by_id = {slot.id: slot}
+
+                seen = []
+
+                def fake_length_then_write(backend, prompt, world, rdir, model="", **kwargs):
+                    seen.append({"prompt": prompt, "thinking": kwargs.get("thinking")})
+                    if len(seen) == 1:
+                        script = (
+                            "import json; "
+                            "print(json.dumps({'type': 'message_start', 'message': {'role': 'assistant'}})); "
+                            "print(json.dumps({'type': 'message_end', 'message': {'role': 'assistant', 'stopReason': 'length', "
+                            "'usage': {'output': 32768, 'input': 8000, 'cacheRead': 0}}}))"
+                        )
+                    else:
+                        target = str((run_dir / "src" / "ancient-library.js").resolve())
+                        script = (
+                            "import json, pathlib; "
+                            f"pathlib.Path({target!r}).write_text('window.ART = {{}};\\n'); "
+                            "print(json.dumps({'type': 'message_start', 'message': {'role': 'assistant'}})); "
+                            "print(json.dumps({'type': 'message_end', 'message': {'role': 'assistant', 'stopReason': 'stop', "
+                            "'usage': {'output': 1200, 'input': 2000, 'cacheRead': 0}}}))"
+                        )
+                    return [sys.executable, "-c", script]
+
+                with mock.patch.object(arena, "build_command", side_effect=fake_length_then_write):
+                    mgr._run_subprocess_slot(slot)
+
+                self.assertEqual(slot.status, "done")
+                self.assertEqual(slot.retry_count, 1)
+                self.assertEqual(len(seen), 2)
+                self.assertEqual(seen[0]["thinking"], "max")
+                self.assertEqual(seen[1]["thinking"], "high")
+                self.assertIn("stopReason=length", seen[1]["prompt"])
+                self.assertTrue(any("thinking max->high" in ln for ln in slot.logs))
+            finally:
+                mgr.close()
 
 
 if __name__ == "__main__":

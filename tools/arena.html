@@ -40,9 +40,10 @@
     #sessionBar {
       flex-shrink: 0;
       display: flex;
+      flex-wrap: wrap;
       align-items: center;
       justify-content: space-between;
-      gap: 12px;
+      gap: 6px 12px;
       padding: 6px 16px;
       background: rgba(5, 8, 14, 0.97);
       border-bottom: 1px solid var(--border);
@@ -51,25 +52,26 @@
     }
     .session-tabs-wrap {
       display: flex;
+      flex-wrap: wrap;
       align-items: center;
       gap: 6px;
       min-width: 0;
       flex: 1 1 auto;
-      overflow-x: auto;
-      scrollbar-width: none;
+      overflow: visible;
     }
-    .session-tabs-wrap::-webkit-scrollbar { display: none; }
+    #sessionBar.multi-sessions .session-tabs-wrap {
+      flex: 1 0 100%;
+    }
     .session-tabs {
-      display: flex;
-      align-items: center;
-      gap: 6px;
-      min-width: 0;
+      display: contents;
     }
     .session-tab {
       display: inline-flex;
       align-items: center;
-      gap: 7px;
-      padding: 4px 9px 4px 10px;
+      gap: 6px;
+      flex: 0 0 auto;
+      max-width: 100%;
+      padding: 4px 8px 4px 9px;
       border-radius: 8px;
       background: rgba(255, 255, 255, 0.03);
       border: 1px solid var(--border);
@@ -79,8 +81,16 @@
       cursor: pointer;
       white-space: nowrap;
       user-select: none;
+      overflow: hidden;
       transition: background 0.15s, border-color 0.15s, color 0.15s;
     }
+    #sessionBar.compact-tabs .session-tab {
+      padding: 3px 7px 3px 8px;
+      gap: 5px;
+      font-size: 11px;
+    }
+    #sessionBar.compact-tabs .s-name { max-width: 108px; }
+    #sessionBar.compact-tabs .s-model { max-width: 126px; font-size: 10px; }
     .session-tab:hover {
       background: rgba(255, 255, 255, 0.07);
       border-color: rgba(255, 255, 255, 0.2);
@@ -111,18 +121,21 @@
     .s-dot.done { background: var(--green); }
     .s-dot.error { background: var(--red); }
     .s-name {
-      max-width: 140px;
+      max-width: 132px;
       overflow: hidden;
       text-overflow: ellipsis;
+      flex-shrink: 0;
     }
     .s-model {
       font-family: var(--mono);
       font-size: 10.5px;
       color: #bae6fd;
-      max-width: 170px;
+      max-width: 160px;
       overflow: hidden;
       text-overflow: ellipsis;
       opacity: 0.9;
+      flex-shrink: 1;
+      min-width: 0;
     }
     .session-tab:not(.active) .s-model { color: var(--muted); }
     .s-stat {
@@ -133,6 +146,7 @@
       border-radius: 999px;
       background: rgba(255, 255, 255, 0.05);
       color: var(--muted);
+      flex-shrink: 0;
     }
     .s-stat.running {
       background: rgba(56, 189, 248, 0.14);
@@ -187,6 +201,7 @@
       border-radius: 4px;
       cursor: pointer;
       opacity: 0.65;
+      flex-shrink: 0;
     }
     .s-close:hover {
       opacity: 1;
@@ -217,9 +232,13 @@
     }
     .session-global {
       display: flex;
+      flex-wrap: wrap;
       align-items: center;
-      gap: 8px;
+      justify-content: flex-end;
+      gap: 6px 8px;
+      margin-left: auto;
       flex-shrink: 0;
+      max-width: 100%;
     }
     .session-global-text {
       font-family: var(--mono);
@@ -3695,6 +3714,11 @@
 
     function renderSessionTabs() {
       sessionTabsEl.innerHTML = "";
+      const sessionBarEl = document.getElementById("sessionBar");
+      if (sessionBarEl) {
+        sessionBarEl.classList.toggle("multi-sessions", sessionsList.length >= 3);
+        sessionBarEl.classList.toggle("compact-tabs", sessionsList.length >= 4);
+      }
       const canClose = sessionsList.length > 1;
       sessionsList.forEach(s => {
         const isActive = s.session_id === activeSessionId;

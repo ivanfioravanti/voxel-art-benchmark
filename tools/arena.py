@@ -107,6 +107,8 @@ _TRANSIENT_ERROR_PATTERNS = _TIMEOUT_ERROR_PATTERNS + (
     "network error",
     "other side closed",
     "unexpected eof",
+    "stream ended",
+    "without finish_reason",
     "rate limit",
     "too many requests",
     "429",
@@ -120,6 +122,14 @@ _TRANSIENT_ERROR_PATTERNS = _TIMEOUT_ERROR_PATTERNS + (
     "522",
     "temporarily unavailable",
 )
+
+_THINKING_STEP_DOWN = {
+    "max": "high",
+    "xhigh": "high",
+    "high": "medium",
+    "medium": "low",
+    "low": "minimal",
+}
 
 
 def is_timeout_agent_error(error_text):
@@ -1195,6 +1205,7 @@ class AgentSlot:
         self.exit_code = None
         self.error = ""
         self.last_assistant_error = ""
+        self.last_stop_reason = ""
         self.logs = collections.deque(maxlen=MAX_LOG_LINES)
         self.window = collections.deque()  # (mono_ts, delta_tokens)
         self.proc = None
@@ -1339,7 +1350,10 @@ class AgentSlot:
                     if self.turn_has_start_ts:
                         self.last_ttft_s = round(max(0.01, now_mono - self.turn_started_mono), 2)
 
-            # Track terminal provider/stream errors even when the agent CLI exits 0
+            # Track terminal provider/stream errors & stop_reason even when the agent CLI exits 0
+            ev_sr = str(ev.get("stop_reason") or "").strip().lower()
+            if kind == "usage" and ev_sr:
+                self.last_stop_reason = ev_sr
             ev_err = str(ev.get("error") or "").strip()
             if ev_err:
                 self.last_assistant_error = ev_err
@@ -2373,6 +2387,7 @@ class ArenaManager:
                     slot.status = "queued"
                     slot.error = ""
                     slot.last_assistant_error = ""
+                    slot.last_stop_reason = ""
                     slot.exit_code = None
                     slot.finished_at = None
                     slot.finished_mono = None
@@ -2774,8 +2789,11 @@ class ArenaManager:
             sess_dir.mkdir(parents=True, exist_ok=True)
 
         consecutive_timeouts = 0
+        consecutive_length_stops = 0
         last_retry_reason = ""
+        last_retry_kind = ""  # "" | "transient" | "length"
         rotated_fresh = False
+        active_thinking = self.thinking
 
         while True:
             with slot.lock:
@@ -2785,6 +2803,7 @@ class ArenaManager:
                 retry_count = slot.retry_count
                 session_gen = slot.session_gen
                 slot.last_assistant_error = ""
+                slot.last_stop_reason = ""
 
             sess_id = None
             has_saved_session = False
@@ -2805,7 +2824,23 @@ class ArenaManager:
                     or (slot.role == "engine" and (Path(self.run_dir) / "src" / "engine.js").is_file())
                 )
             )
-            if rotated_fresh or (session_gen > 0 and not has_saved_session and existing_work):
+            if last_retry_kind == "length":
+                if slot.role == "engine":
+                    prompt = (
+                        f"Your previous turn hit the per-turn max_tokens limit (stopReason=length) mid-thought before finishing "
+                        f"all shared engine files ({last_retry_reason or 'src/engine.js, src/controls.js, src/frame.html, docs/SCENE_GUIDE.md'}). "
+                        "Keep your reasoning brief (a few concise lines) and immediately write the remaining file(s) cleanly now."
+                    )
+                else:
+                    prompt = (
+                        f"Your previous turn hit the per-turn max_tokens limit (stopReason=length) mid-thought before creating `{target_file}`. "
+                        f"Do NOT spend a long thinking block planning coordinates — keep reasoning concise (a few short bullet points) and "
+                        f"immediately call write to create `{target_file}` cleanly now. Then preview via `python3 tools/preview.py {slot.id}` "
+                        f"(compact `strip.jpg`/`hero.jpg`), verify with `python3 tools/verify.py {slot.id}`, and save `.captures/agents/{slot.id}/timing.json`."
+                    )
+                rotated_fresh = False
+                last_retry_kind = ""
+            elif rotated_fresh or (session_gen > 0 and not has_saved_session and existing_work):
                 reason_txt = f" ({last_retry_reason[:120]})" if last_retry_reason else ""
                 if slot.role == "engine":
                     prompt = (
@@ -2875,7 +2910,7 @@ class ArenaManager:
                 self.run_dir,
                 self.model,
                 provider=self.provider,
-                thinking=self.thinking,
+                thinking=active_thinking,
                 sampling=self.sampling,
                 session_dir=sess_dir,
                 session_id=sess_id,
@@ -2958,6 +2993,7 @@ class ArenaManager:
                 if slot.status in ("paused", "stopped") or self.stop_event.is_set():
                     return
                 err_msg = slot.last_assistant_error or (f"exit code {code}" if code != 0 else "")
+                last_stop_reason = slot.last_stop_reason
 
             missing_rel = self._missing_deliverable(slot) if (code == 0 and not err_msg) else None
             if not err_msg and not missing_rel:
@@ -2976,6 +3012,7 @@ class ArenaManager:
                 next_retry = retry_count + 1
                 is_to = is_timeout_agent_error(err_msg)
                 consecutive_timeouts = (consecutive_timeouts + 1) if is_to else 0
+                consecutive_length_stops = 0
                 sess_bytes = self._session_jsonl_bytes(sess_dir, sess_id)
                 use_fresh = bool(
                     is_to
@@ -2996,11 +3033,48 @@ class ArenaManager:
                     else:
                         slot.resume_count += 1
                 last_retry_reason = err_msg
+                last_retry_kind = "transient"
                 rotated_fresh = use_fresh
                 size_note = f" (session {sess_bytes / (1024 * 1024):.1f} MB -> fresh compact context)" if use_fresh else " (resuming saved session)"
                 self._append_log(
                     slot,
                     f"[retry {next_retry}/{max_retries}] Transient error: {err_msg[:140]}{size_note} — retrying in {delay_s:.1f}s…",
+                )
+                self.broadcast("agent", slot.to_dict(include_logs=False))
+                if not self._sleep_interruptible(slot, delay_s):
+                    return
+                continue
+
+            # Auto-continue when a reasoning turn was truncated at max_tokens (stopReason="length")
+            # before emitting a tool call to create the deliverable.
+            if self.backend == "pi" and not err_msg and missing_rel and last_stop_reason == "length" and retry_count < max_retries:
+                next_retry = retry_count + 1
+                consecutive_length_stops += 1
+                consecutive_timeouts = 0
+                sess_bytes = self._session_jsonl_bytes(sess_dir, sess_id)
+                use_fresh = bool(
+                    sess_bytes >= int(getattr(self, "retry_fresh_session_bytes", RETRY_FRESH_SESSION_BYTES))
+                    or consecutive_length_stops >= 2
+                )
+                prev_thinking = active_thinking
+                if active_thinking in _THINKING_STEP_DOWN:
+                    active_thinking = _THINKING_STEP_DOWN[active_thinking]
+                base_delay = float(getattr(self, "retry_backoff_base_s", RETRY_BACKOFF_BASE_S))
+                delay_s = min(3.0, base_delay) if base_delay > 0 else 0.0
+                with slot.lock:
+                    slot.retry_count = next_retry
+                    if use_fresh:
+                        slot.session_gen += 1
+                    else:
+                        slot.resume_count += 1
+                last_retry_reason = missing_rel
+                last_retry_kind = "length"
+                rotated_fresh = use_fresh
+                th_note = f", thinking {prev_thinking}->{active_thinking}" if active_thinking != prev_thinking else ""
+                ctx_note = "fresh context" if use_fresh else "resuming session"
+                self._append_log(
+                    slot,
+                    f"[retry {next_retry}/{max_retries}] Turn truncated at max_tokens (stopReason=length) before creating {missing_rel} ({ctx_note}{th_note}) — nudging agent to write deliverable in {delay_s:.1f}s…",
                 )
                 self.broadcast("agent", slot.to_dict(include_logs=False))
                 if not self._sleep_interruptible(slot, delay_s):
@@ -3019,8 +3093,12 @@ class ArenaManager:
                         slot.error = err_msg
                     elif missing_rel:
                         slot.status = "error"
-                        slot.error = f"missing deliverable ({missing_rel})"
-                        extra_err_log = f"[error] Agent exited 0 without creating {missing_rel}"
+                        if last_stop_reason == "length":
+                            slot.error = f"truncated at max_tokens (stopReason=length) before creating {missing_rel}"
+                            extra_err_log = f"[error] Agent hit max_tokens (stopReason=length) without creating {missing_rel}"
+                        else:
+                            slot.error = f"missing deliverable ({missing_rel})"
+                            extra_err_log = f"[error] Agent exited 0 without creating {missing_rel}"
                     else:
                         slot.status = "done"
             if extra_err_log:
