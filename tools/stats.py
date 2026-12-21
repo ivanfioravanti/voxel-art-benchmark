@@ -524,10 +524,12 @@ def compile_stats(root=ROOT):
         },
     }
 
+    export_model = str(run_cfg.get("export_model") or "").strip()
     stats = {
         "benchmark": bench_name,
         "run": run_cfg.get("run", root.name),
         "model": run_cfg.get("model", "unknown"),
+        **({"export_model": export_model} if export_model else {}),
         "hardware": run_cfg.get("hardware", ""),
         "runtime_model_alias": run_cfg.get("runtime_model_alias", ""),
         "mode": mode,

@@ -192,11 +192,11 @@ def capture_scene(b, url, name, title, t=2.0, width=1600, height=900, out=None, 
 
     for label, img in frames:
         img.save(out / f"{label}.png")
-    hero_img.resize((1280, 720), Image.Resampling.LANCZOS).save(out / "hero.jpg", quality=93)
-    strip = Image.new("RGB", (1920, 1080), "#080b12")
+    hero_img.resize((1280, 720), Image.Resampling.LANCZOS).save(out / "hero.jpg", quality=85, optimize=True)
+    strip = Image.new("RGB", (1600, 900), "#080b12")
     for j, (_, img) in enumerate(frames[:4]):
-        strip.paste(img.resize((960, 540), Image.Resampling.LANCZOS), ((j % 2) * 960, (j // 2) * 540))
-    strip.save(out / "strip.jpg", quality=92)
+        strip.paste(img.resize((800, 450), Image.Resampling.LANCZOS), ((j % 2) * 800, (j // 2) * 450))
+    strip.save(out / "strip.jpg", quality=82, optimize=True)
 
     stats = [round(float(max(ImageStat.Stat(img.convert("RGB")).stddev)), 2) for _, img in frames]
     blank = [label for (label, img), sd in zip(frames, stats) if sd < 9]
@@ -303,7 +303,7 @@ def main():
                 print("   ERROR:", e[:600], flush=True)
             if rep["blank_frames"]:
                 print("   BLANK:", rep["blank_frames"], flush=True)
-            print(f"   -> {rep['out']}/strip.jpg", flush=True)
+            print(f"   -> {rep['out']}/strip.jpg (compact 4-view strip) and {rep['out']}/hero.jpg (inspect these JPEGs, not hero.png)", flush=True)
     sys.exit(0 if ok else 1)
 
 

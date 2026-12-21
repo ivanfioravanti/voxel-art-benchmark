@@ -789,8 +789,9 @@
       benchTitle.textContent = (data && data.benchmark) || `${n}-World Voxel Art Benchmark`;
       document.title = benchTitle.textContent;
 
-      if (data && data.model && !blindMode) {
-        modelName.textContent = data.model;
+      const shownModel = (data && (data.export_model || data.model)) || "";
+      if (shownModel && !blindMode) {
+        modelName.textContent = shownModel;
         modelPill.classList.add("visible");
       } else if (blindMode) {
         modelName.textContent = "Blind A/B";

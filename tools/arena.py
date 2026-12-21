@@ -54,6 +54,90 @@ PEAK_WARMUP_S = 5.0
 PEAK_SAMPLE_INTERVAL_S = 1.0
 PEAK_MEDIAN_WINDOW = 7
 MAX_LOG_LINES = 240
+DEFAULT_MAX_RETRIES = 3
+RETRY_BACKOFF_BASE_S = 8.0
+RETRY_BACKOFF_MAX_S = 30.0
+RETRY_FRESH_SESSION_BYTES = 4 * 1024 * 1024
+
+_NON_RETRYABLE_ERROR_PATTERNS = (
+    "400 ",
+    "status 400",
+    "bad request",
+    "401 ",
+    "status 401",
+    "unauthorized",
+    "invalid api key",
+    "authentication",
+    "403 ",
+    "status 403",
+    "forbidden",
+    "model not allowed",
+    "404 ",
+    "status 404",
+    "model not found",
+    "vision is disabled",
+    "missing deliverable",
+)
+
+_TIMEOUT_ERROR_PATTERNS = (
+    "request timed out",
+    "operation was aborted",
+    "aborterror",
+    "timed out",
+    "timeout",
+    "etimedout",
+    "und_err_connect_timeout",
+    "und_err_headers_timeout",
+    "und_err_body_timeout",
+    "stream stall",
+    "gateway timeout",
+    "504",
+    "524",
+)
+
+_TRANSIENT_ERROR_PATTERNS = _TIMEOUT_ERROR_PATTERNS + (
+    "connection error",
+    "econnreset",
+    "econnrefused",
+    "enotfound",
+    "eai_again",
+    "epipe",
+    "socket hang up",
+    "fetch failed",
+    "network error",
+    "other side closed",
+    "unexpected eof",
+    "rate limit",
+    "too many requests",
+    "429",
+    "overloaded",
+    "service unavailable",
+    "bad gateway",
+    "500",
+    "502",
+    "503",
+    "520",
+    "522",
+    "temporarily unavailable",
+)
+
+
+def is_timeout_agent_error(error_text):
+    """Return True when an agent error string indicates a request/connect/stream timeout or abort."""
+    low = str(error_text or "").strip().lower()
+    if not low:
+        return False
+    return any(pat in low for pat in _TIMEOUT_ERROR_PATTERNS)
+
+
+def is_transient_agent_error(error_text):
+    """Return True for transient timeout, network, or provider overload errors worth retrying."""
+    low = str(error_text or "").strip().lower()
+    if not low:
+        return False
+    if any(pat in low for pat in _NON_RETRYABLE_ERROR_PATTERNS):
+        return False
+    return any(pat in low for pat in _TRANSIENT_ERROR_PATTERNS)
 
 DEMO_SNIPPETS = [
     "// Seeding procedural terrain & palette harmony",
@@ -266,6 +350,7 @@ def _summarize_local_run(root, run_dir, source):
     world_count = int(run_cfg.get("world_count") or stats_obj.get("world_count") or len(worlds))
     parallel_agents = int(run_cfg.get("parallel_agents") or stats_obj.get("parallel_agents") or 0)
     model = str(run_cfg.get("model") or stats_obj.get("model") or "Unknown Model")
+    export_model = str(run_cfg.get("export_model") or stats_obj.get("export_model") or "").strip()
     hardware = str(run_cfg.get("hardware") or stats_obj.get("hardware") or "")
     mode = str(run_cfg.get("mode") or stats_obj.get("mode") or "scratch")
     prompt_style = str(run_cfg.get("prompt_style") or stats_obj.get("prompt_style") or catalog.DEFAULT_PROMPT_STYLE)
@@ -278,6 +363,8 @@ def _summarize_local_run(root, run_dir, source):
         "path": str(run_dir.relative_to(root)),
         "source": source,
         "model": model,
+        "export_model": export_model,
+        "display_model": export_model or model,
         "hardware": hardware,
         "mode": mode,
         "prompt_style": prompt_style,
@@ -647,9 +734,9 @@ def build_worker_prompt(
     extra = (
         f"Build a completely self-contained single-file HTML voxel scene at `{target_file}` "
         f"(expose `window.__VOXEL_BENCH__` with `ready: true`, `count`, `shots`, `setShot(index)`, and `setHudVisible(visible)` so multi-angle previews and filming work cleanly). "
-        f"Visually inspect your scene via `python3 tools/preview.py {wid}` (writes `.captures/agents/{wid}/strip.jpg` and `hero.png` — do NOT waste turns writing custom screenshot scripts)."
+        f"Visually inspect your scene via `python3 tools/preview.py {wid}` (read the compact `.captures/agents/{wid}/strip.jpg` and `hero.jpg` — avoid reading large PNGs like `hero.png`, and do NOT waste turns writing custom screenshot scripts)."
         if mode == "scratch"
-        else f"Read `docs/SCENE_GUIDE.md` and author `{target_file}` for the shared engine. Build and preview via `python3 tools/preview.py {wid}`."
+        else f"Read `docs/SCENE_GUIDE.md` and author `{target_file}` for the shared engine. Build and preview via `python3 tools/preview.py {wid}` (inspect compact `.captures/agents/{wid}/strip.jpg` and `hero.jpg` rather than lossless `hero.png` to keep vision requests fast)."
     )
     model_str = str(model or "").strip()
     effort_str = str(effort or "").strip()
@@ -1075,6 +1162,8 @@ class AgentSlot:
         self.in_flight = False
         self.slot_idx = 0
         self.resume_count = 0
+        self.retry_count = 0
+        self.session_gen = 0
         self.demo_step = 0
         self.demo_total_steps = 0
         self.output_tokens = 0
@@ -1434,6 +1523,7 @@ class AgentSlot:
                 "rendered_voxels": self.rendered_voxels,
                 "has_showcase": self.has_showcase,
                 "resume_count": self.resume_count,
+                "retry_count": self.retry_count,
                 "tok_s": 0.0,
                 "exit_code": self.exit_code,
                 "error": self.error,
@@ -1472,6 +1562,7 @@ class ArenaManager:
         self.run_id = ""
         self.run_dir = None
         self.model = ""
+        self.export_model = ""
         self.provider = ""
         self.thinking = ""
         self.hardware = ""
@@ -1480,6 +1571,10 @@ class ArenaManager:
         self.prompt_style = catalog.DEFAULT_PROMPT_STYLE
         self.sampling = {}
         self.max_passes = DEFAULT_MAX_PASSES
+        self.max_retries = DEFAULT_MAX_RETRIES
+        self.retry_backoff_base_s = RETRY_BACKOFF_BASE_S
+        self.retry_backoff_max_s = RETRY_BACKOFF_MAX_S
+        self.retry_fresh_session_bytes = RETRY_FRESH_SESSION_BYTES
         self.parallel_agents = DEFAULT_PARALLEL
         self.auto_finalize = True
         self.phase = "idle"  # idle | engine | scenes | done
@@ -1565,6 +1660,7 @@ class ArenaManager:
             slots = list(self.slots)
             run_id = self.run_id
             model = self.model
+            export_model = self.export_model
             hardware = self.hardware
             backend = self.backend
             mode = self.mode
@@ -1666,6 +1762,8 @@ class ArenaManager:
             "run_id": run_id,
             "run_dir": str(self.run_dir) if self.run_dir else "",
             "model": model,
+            "export_model": export_model,
+            "display_model": export_model or model,
             "provider": self.provider,
             "thinking": self.thinking,
             "hardware": hardware,
@@ -1717,6 +1815,8 @@ class ArenaManager:
             "session_name": snap["session_name"],
             "run_id": snap["run_id"],
             "model": snap["model"],
+            "export_model": snap["export_model"],
+            "display_model": snap["display_model"],
             "provider": snap["provider"],
             "thinking": snap["thinking"],
             "backend": snap["backend"],
@@ -1755,6 +1855,7 @@ class ArenaManager:
             raise ValueError(f"Unsupported prompt_style: {prompt_style}")
 
         model = str(params.get("model") or ("Demo 16x Voxel Cluster" if backend == "demo" else "Local Model")).strip()
+        export_model = str(params.get("export_model") or "").strip()
         provider = str(params.get("provider") or "").strip()
         model_defaults = catalog.resolve_model_defaults(model)
         thinking = str(params.get("thinking") or "").strip().lower()
@@ -1864,6 +1965,7 @@ class ArenaManager:
                     sampling=sampling_cfg,
                     max_passes=max_passes,
                     dest_root=dest_root,
+                    export_model=export_model,
                 )
             run_name = candidate
             tl_dir = run_dir / ".captures" / "run"
@@ -1913,6 +2015,7 @@ class ArenaManager:
             self.run_id = run_name
             self.run_dir = run_dir
             self.model = model
+            self.export_model = export_model
             self.provider = provider
             self.thinking = thinking
             self.hardware = hardware
@@ -2251,6 +2354,78 @@ class ArenaManager:
         self.broadcast("tick", snap)
         return snap
 
+    def retry_agent(self, world_id=None, fresh_session=False):
+        """Re-queue an errored/stopped agent (or all errored agents) to continue from existing files."""
+        with self._work_cond:
+            if world_id:
+                slot = self.slots_by_id.get(world_id)
+                if slot is None:
+                    raise KeyError(f"Unknown world in session: {world_id}")
+                targets = [slot]
+            else:
+                targets = [s for s in self.slots if s.status == "error"]
+            requeued = []
+            engine_retry = None
+            for slot in targets:
+                with slot.lock:
+                    if slot.in_flight or slot.status not in ("error", "stopped"):
+                        continue
+                    slot.status = "queued"
+                    slot.error = ""
+                    slot.last_assistant_error = ""
+                    slot.exit_code = None
+                    slot.finished_at = None
+                    slot.finished_mono = None
+                    slot.retry_count = 0
+                    slot.manually_paused = False
+                    slot.holds_slot = False
+                    if fresh_session:
+                        slot.session_gen += 1
+                    else:
+                        slot.resume_count += 1
+                    if slot.role == "engine":
+                        engine_retry = slot
+                    else:
+                        requeued.append(slot)
+            if not requeued and engine_retry is None:
+                return self.aggregate_snapshot(include_logs=False)
+
+            if not self.running or self.stop_event.is_set():
+                self.stop_event = threading.Event()
+                self._run_seq += 1
+                self.running = True
+                self.paused = False
+                self.paused_since_mono = None
+                self.finished_mono = None
+                self.archived = False
+            run_seq = self._run_seq
+            stop_ev = self.stop_event
+
+            if engine_retry is not None:
+                self.phase = "engine"
+                scene_slots = [s for s in self.slots if s.role != "engine"]
+                t = threading.Thread(
+                    target=self._run_studio_pipeline,
+                    args=(engine_retry, scene_slots, run_seq, stop_ev),
+                    daemon=True,
+                )
+                t.start()
+            else:
+                self.phase = "scenes"
+                for slot in reversed(requeued):
+                    if not any(q_slot.id == slot.id for _, q_slot in self._work_queue):
+                        self._work_queue.appendleft((slot.slot_idx, slot))
+                if not self.paused:
+                    self._ensure_workers_locked(run_seq, stop_ev)
+                self._work_cond.notify_all()
+
+        for slot in ([engine_retry] if engine_retry else []) + requeued:
+            self._append_log(slot, "[retry] Manual retry queued — continuing from existing files on disk…")
+            self.broadcast("agent", slot.to_dict(include_logs=False))
+        snap = self.aggregate_snapshot(include_logs=False)
+        self.broadcast("tick", snap)
+        return snap
+
     def _kill_proc_group(self, proc, grace_s=1.5):
         """Terminate a worker's entire process group and escalate to SIGKILL if it lingers."""
         if not proc or proc.poll() is not None:
@@ -2558,164 +2733,299 @@ class ArenaManager:
             return None
         return f"src/{slot.id}.js"
 
+    def _session_jsonl_bytes(self, sess_dir, sess_id):
+        """Return size in bytes of the saved Pi JSONL session matching sess_id (or largest in sess_dir)."""
+        if not sess_dir or not Path(sess_dir).is_dir():
+            return 0
+        try:
+            files = [p for p in Path(sess_dir).glob("*.jsonl") if p.is_file()]
+        except OSError:
+            return 0
+        if not files:
+            return 0
+        matched = [p for p in files if sess_id and sess_id in p.name]
+        cands = matched or files
+        try:
+            return max(p.stat().st_size for p in cands)
+        except OSError:
+            return 0
+
+    def _sleep_interruptible(self, slot, seconds):
+        deadline = time.monotonic() + max(0.0, float(seconds))
+        while time.monotonic() < deadline:
+            if self.stop_event.is_set():
+                return False
+            with slot.lock:
+                if slot.status in ("stopped", "paused"):
+                    return False
+            rem = deadline - time.monotonic()
+            self.stop_event.wait(min(0.25, max(0.01, rem)))
+        return not self.stop_event.is_set()
+
     def _run_subprocess_slot(self, slot):
-        with slot.lock:
-            if self.stop_event.is_set() or slot.status in ("stopped", "paused"):
-                return
-            resume_count = slot.resume_count
         effort = (
             self.thinking
             or str(self.sampling.get("effort") or "").strip()
             or str(self.sampling.get("thinking") or "").strip()
         )
         sess_dir = None
-        sess_id = None
-        has_saved_session = False
         if self.backend == "pi" and self.run_dir:
             sess_dir = Path(self.run_dir) / ".captures" / "agents" / slot.id / "pi-sessions"
             sess_dir.mkdir(parents=True, exist_ok=True)
-            sess_id = sanitize_pi_session_id(slot.id)
-            has_saved_session = resume_count > 0 and any(sess_dir.glob("*.jsonl"))
 
-        if has_saved_session:
-            if slot.role == "engine":
-                prompt = (
-                    "Session resumed after pause. Inspect existing files in `src/` and `docs/`, continue right where you left off "
-                    "to complete `src/engine.js`, `src/controls.js`, `src/frame.html`, and `docs/SCENE_GUIDE.md`, and stop once all 4 are verified."
+        consecutive_timeouts = 0
+        last_retry_reason = ""
+        rotated_fresh = False
+
+        while True:
+            with slot.lock:
+                if self.stop_event.is_set() or slot.status in ("stopped", "paused"):
+                    return
+                resume_count = slot.resume_count
+                retry_count = slot.retry_count
+                session_gen = slot.session_gen
+                slot.last_assistant_error = ""
+
+            sess_id = None
+            has_saved_session = False
+            if self.backend == "pi" and sess_dir is not None:
+                raw_sid = f"{slot.id}-r{session_gen}" if session_gen > 0 else slot.id
+                sess_id = sanitize_pi_session_id(raw_sid)
+                matching_jsonls = [p for p in sess_dir.glob("*.jsonl") if sess_id in p.name]
+                if not matching_jsonls and session_gen == 0:
+                    matching_jsonls = list(sess_dir.glob("*.jsonl"))
+                has_saved_session = (resume_count > 0 or retry_count > 0) and bool(matching_jsonls)
+
+            target_file = f"{slot.id}/index.html" if self.mode == "scratch" else f"src/{slot.id}.js"
+            existing_work = bool(
+                self.run_dir
+                and (
+                    (Path(self.run_dir) / target_file).is_file()
+                    or (Path(self.run_dir) / slot.id / "index.html").is_file()
+                    or (slot.role == "engine" and (Path(self.run_dir) / "src" / "engine.js").is_file())
+                )
+            )
+            if rotated_fresh or (session_gen > 0 and not has_saved_session and existing_work):
+                reason_txt = f" ({last_retry_reason[:120]})" if last_retry_reason else ""
+                if slot.role == "engine":
+                    prompt = (
+                        f"Previous attempt timed out or stopped{reason_txt}. "
+                        "Inspect existing files in `src/` and `docs/` on disk and continue right where it left off "
+                        "to finish `src/engine.js`, `src/controls.js`, `src/frame.html`, and `docs/SCENE_GUIDE.md` cleanly. "
+                        "Avoid reading large PNGs; stop once all 4 files are verified."
+                    )
+                else:
+                    prompt = (
+                        f"Previous attempt timed out or stopped{reason_txt}. "
+                        f"Inspect your existing files on disk (`{target_file}`, `{slot.id}/index.html`, and `.captures/agents/{slot.id}/preview-passes.json`) "
+                        f"and continue right where it left off without re-reading old screenshots. "
+                        f"If another visual preview is needed and budget allows, inspect only compact `strip.jpg`/`hero.jpg` (never `hero.png`). "
+                        f"Verify with `python3 tools/verify.py {slot.id}` until zero browser errors, save `.captures/agents/{slot.id}/timing.json`, and finish."
+                    )
+                rotated_fresh = False
+            elif has_saved_session:
+                if retry_count > 0 and last_retry_reason:
+                    if slot.role == "engine":
+                        prompt = (
+                            f"Previous API request hit a transient error ({last_retry_reason[:120]}). "
+                            "Continue right where you left off to finish `src/engine.js`, `src/controls.js`, `src/frame.html`, and `docs/SCENE_GUIDE.md`."
+                        )
+                    else:
+                        prompt = (
+                            f"Previous API request hit a transient error ({last_retry_reason[:120]}). "
+                            f"Continue right where you left off for world `{slot.id}`, inspect only compact `strip.jpg`/`hero.jpg` if needed, "
+                            f"verify with `python3 tools/verify.py {slot.id}` until zero browser errors, and save `.captures/agents/{slot.id}/timing.json`."
+                        )
+                elif slot.role == "engine":
+                    prompt = (
+                        "Session resumed after pause. Inspect existing files in `src/` and `docs/`, continue right where you left off "
+                        "to complete `src/engine.js`, `src/controls.js`, `src/frame.html`, and `docs/SCENE_GUIDE.md`, and stop once all 4 are verified."
+                    )
+                else:
+                    prompt = (
+                        f"Session resumed after pause. Inspect your existing files for world `{slot.id}`, continue right where you left off, "
+                        f"verify with `python3 tools/verify.py {slot.id}` until zero browser errors, and save `.captures/agents/{slot.id}/timing.json`."
+                    )
+                if retry_count == 0:
+                    self._append_log(slot, f"[resume] Resuming saved Pi session (resume #{resume_count})…")
+            elif slot.role == "engine":
+                scene_worlds = [s.world for s in self.slots if s.role != "engine"]
+                display_model = self.export_model or self.model
+                prompt = build_studio_engine_prompt(
+                    scene_worlds,
+                    prompt_style=self.prompt_style,
+                    model=display_model,
+                    effort=effort,
                 )
             else:
-                prompt = (
-                    f"Session resumed after pause. Inspect your existing files for world `{slot.id}`, continue right where you left off, "
-                    f"verify with `python3 tools/verify.py {slot.id}` until zero browser errors, and save `.captures/agents/{slot.id}/timing.json`."
+                display_model = self.export_model or self.model
+                prompt = build_worker_prompt(
+                    slot.world,
+                    self.mode,
+                    self.max_passes,
+                    prompt_style=self.prompt_style,
+                    model=display_model,
+                    effort=effort,
                 )
-            self._append_log(slot, f"[resume] Resuming saved Pi session (resume #{resume_count})…")
-        elif slot.role == "engine":
-            scene_worlds = [s.world for s in self.slots if s.role != "engine"]
-            prompt = build_studio_engine_prompt(
-                scene_worlds,
-                prompt_style=self.prompt_style,
-                model=self.model,
-                effort=effort,
-            )
-        else:
-            prompt = build_worker_prompt(
+
+            cmd = build_command(
+                self.backend,
+                prompt,
                 slot.world,
-                self.mode,
-                self.max_passes,
-                prompt_style=self.prompt_style,
-                model=self.model,
-                effort=effort,
+                self.run_dir,
+                self.model,
+                provider=self.provider,
+                thinking=self.thinking,
+                sampling=self.sampling,
+                session_dir=sess_dir,
+                session_id=sess_id,
             )
-        cmd = build_command(
-            self.backend,
-            prompt,
-            slot.world,
-            self.run_dir,
-            self.model,
-            provider=self.provider,
-            thinking=self.thinking,
-            sampling=self.sampling,
-            session_dir=sess_dir,
-            session_id=sess_id,
-        )
-        self._append_log(slot, f"$ {' '.join(shlex.quote(c) for c in cmd[:4])} ...")
+            self._append_log(slot, f"$ {' '.join(shlex.quote(c) for c in cmd[:4])} ...")
 
-        env = dict(os.environ)
-        env["VOXEL_MODEL"] = self.model
-        env["VOXEL_TRACE"] = self.run_id
-        env["VOXEL_SOURCE"] = "1"
-        env["VOXEL_DIFF"] = "1"
-        env["VOXEL_WORLD"] = slot.id
-        env["VOXEL_BASE_WORLD"] = slot.base_id
-        if slot.seed is not None:
-            env["VOXEL_SEED"] = str(slot.seed)
-        if self.sampling.get("temperature") is not None:
-            env["VOXEL_TEMPERATURE"] = str(self.sampling["temperature"])
-        if self.sampling.get("top_p") is not None:
-            env["VOXEL_TOP_P"] = str(self.sampling["top_p"])
-        if self.sampling.get("top_k") is not None:
-            env["VOXEL_TOP_K"] = str(self.sampling["top_k"])
-        if self.thinking:
-            env["VOXEL_THINKING"] = self.thinking
-        if effort:
-            env["VOXEL_EFFORT"] = effort
-        if self.max_passes:
-            env["VOXEL_MAX_PASSES"] = str(self.max_passes)
+            env = dict(os.environ)
+            env["VOXEL_MODEL"] = self.model
+            if self.export_model:
+                env["VOXEL_EXPORT_MODEL"] = self.export_model
+            env["VOXEL_TRACE"] = self.run_id
+            env["VOXEL_SOURCE"] = "1"
+            env["VOXEL_DIFF"] = "1"
+            env["VOXEL_WORLD"] = slot.id
+            env["VOXEL_BASE_WORLD"] = slot.base_id
+            if slot.seed is not None:
+                env["VOXEL_SEED"] = str(slot.seed)
+            if self.sampling.get("temperature") is not None:
+                env["VOXEL_TEMPERATURE"] = str(self.sampling["temperature"])
+            if self.sampling.get("top_p") is not None:
+                env["VOXEL_TOP_P"] = str(self.sampling["top_p"])
+            if self.sampling.get("top_k") is not None:
+                env["VOXEL_TOP_K"] = str(self.sampling["top_k"])
+            if self.thinking:
+                env["VOXEL_THINKING"] = self.thinking
+            if effort:
+                env["VOXEL_EFFORT"] = effort
+            if self.max_passes:
+                env["VOXEL_MAX_PASSES"] = str(self.max_passes)
 
-        proc = subprocess.Popen(
-            cmd,
-            cwd=str(self.run_dir),
-            env=env,
-            stdin=subprocess.DEVNULL,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.STDOUT,
-            text=True,
-            bufsize=1,
-            start_new_session=True,
-        )
-        aborted_early = False
-        with slot.lock:
-            slot.proc = proc
-            if self.stop_event.is_set() or slot.status in ("stopped", "paused"):
-                aborted_early = True
-        if aborted_early:
-            self._kill_proc_group(proc, grace_s=0.5)
-            return
-
-        json_only = self.backend == "pi"
-        assert proc.stdout is not None
-        try:
-            for raw_line in proc.stdout:
+            proc = subprocess.Popen(
+                cmd,
+                cwd=str(self.run_dir),
+                env=env,
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+                text=True,
+                bufsize=1,
+                start_new_session=True,
+            )
+            aborted_early = False
+            with slot.lock:
+                slot.proc = proc
                 if self.stop_event.is_set() or slot.status in ("stopped", "paused"):
-                    break
-                ev = parse_stream_event(raw_line, json_only=json_only)
-                lines = slot.apply_stream_event(ev, time.monotonic())
-                for ln in lines:
-                    self._append_log(slot, ln)
-        finally:
-            try:
-                proc.stdout.close()
-            except Exception:
-                pass
-
-        if self.stop_event.is_set() or slot.status in ("stopped", "paused"):
-            self._kill_proc_group(proc, grace_s=0.5)
-
-        with slot.lock:
-            tail = slot.line_buf.strip()
-            slot.line_buf = ""
-        if tail:
-            self._append_log(slot, tail)
-
-        code = proc.wait()
-        with slot.lock:
-            if slot.status == "paused":
-                slot.proc = None
+                    aborted_early = True
+            if aborted_early:
+                self._kill_proc_group(proc, grace_s=0.5)
                 return
-        missing_rel = self._missing_deliverable(slot) if code == 0 else None
-        extra_err_log = ""
-        with slot.lock:
-            slot.proc = None
-            slot.exit_code = code
-            if slot.finished_at is None:
-                slot.finished_at = utc_now()
-            if slot.finished_mono is None:
-                slot.finished_mono = time.monotonic()
-            if slot.status != "stopped":
-                if code != 0:
-                    slot.status = "error"
-                    slot.error = slot.last_assistant_error or f"exit code {code}"
-                elif slot.last_assistant_error:
-                    slot.status = "error"
-                    slot.error = slot.last_assistant_error
-                elif missing_rel:
-                    slot.status = "error"
-                    slot.error = f"missing deliverable ({missing_rel})"
-                    extra_err_log = f"[error] Agent exited 0 without creating {missing_rel}"
-                else:
+
+            json_only = self.backend == "pi"
+            assert proc.stdout is not None
+            try:
+                for raw_line in proc.stdout:
+                    if self.stop_event.is_set() or slot.status in ("stopped", "paused"):
+                        break
+                    ev = parse_stream_event(raw_line, json_only=json_only)
+                    lines = slot.apply_stream_event(ev, time.monotonic())
+                    for ln in lines:
+                        self._append_log(slot, ln)
+            finally:
+                try:
+                    proc.stdout.close()
+                except Exception:
+                    pass
+
+            if self.stop_event.is_set() or slot.status in ("stopped", "paused"):
+                self._kill_proc_group(proc, grace_s=0.5)
+
+            with slot.lock:
+                tail = slot.line_buf.strip()
+                slot.line_buf = ""
+            if tail:
+                self._append_log(slot, tail)
+
+            code = proc.wait()
+            with slot.lock:
+                slot.proc = None
+                slot.exit_code = code
+                if slot.status in ("paused", "stopped") or self.stop_event.is_set():
+                    return
+                err_msg = slot.last_assistant_error or (f"exit code {code}" if code != 0 else "")
+
+            missing_rel = self._missing_deliverable(slot) if (code == 0 and not err_msg) else None
+            if not err_msg and not missing_rel:
+                with slot.lock:
                     slot.status = "done"
-        if extra_err_log:
-            self._append_log(slot, extra_err_log)
+                    slot.error = ""
+                    if slot.finished_at is None:
+                        slot.finished_at = utc_now()
+                    if slot.finished_mono is None:
+                        slot.finished_mono = time.monotonic()
+                return
+
+            # Automatic retry on transient timeout / network / provider-overload errors
+            max_retries = max(0, int(getattr(self, "max_retries", DEFAULT_MAX_RETRIES)))
+            if self.backend == "pi" and err_msg and is_transient_agent_error(err_msg) and retry_count < max_retries:
+                next_retry = retry_count + 1
+                is_to = is_timeout_agent_error(err_msg)
+                consecutive_timeouts = (consecutive_timeouts + 1) if is_to else 0
+                sess_bytes = self._session_jsonl_bytes(sess_dir, sess_id)
+                use_fresh = bool(
+                    is_to
+                    and (
+                        sess_bytes >= int(getattr(self, "retry_fresh_session_bytes", RETRY_FRESH_SESSION_BYTES))
+                        or consecutive_timeouts >= 2
+                    )
+                )
+                base_delay = float(getattr(self, "retry_backoff_base_s", RETRY_BACKOFF_BASE_S))
+                max_delay = float(getattr(self, "retry_backoff_max_s", RETRY_BACKOFF_MAX_S))
+                delay_s = min(max_delay, base_delay * (2 ** (next_retry - 1))) if base_delay > 0 else 0.0
+                if delay_s >= 1.0:
+                    delay_s = round(delay_s * random.uniform(0.85, 1.15), 1)
+                with slot.lock:
+                    slot.retry_count = next_retry
+                    if use_fresh:
+                        slot.session_gen += 1
+                    else:
+                        slot.resume_count += 1
+                last_retry_reason = err_msg
+                rotated_fresh = use_fresh
+                size_note = f" (session {sess_bytes / (1024 * 1024):.1f} MB -> fresh compact context)" if use_fresh else " (resuming saved session)"
+                self._append_log(
+                    slot,
+                    f"[retry {next_retry}/{max_retries}] Transient error: {err_msg[:140]}{size_note} — retrying in {delay_s:.1f}s…",
+                )
+                self.broadcast("agent", slot.to_dict(include_logs=False))
+                if not self._sleep_interruptible(slot, delay_s):
+                    return
+                continue
+
+            extra_err_log = ""
+            with slot.lock:
+                if slot.finished_at is None:
+                    slot.finished_at = utc_now()
+                if slot.finished_mono is None:
+                    slot.finished_mono = time.monotonic()
+                if slot.status != "stopped":
+                    if err_msg:
+                        slot.status = "error"
+                        slot.error = err_msg
+                    elif missing_rel:
+                        slot.status = "error"
+                        slot.error = f"missing deliverable ({missing_rel})"
+                        extra_err_log = f"[error] Agent exited 0 without creating {missing_rel}"
+                    else:
+                        slot.status = "done"
+            if extra_err_log:
+                self._append_log(slot, extra_err_log)
+            return
 
     def _persist_slot_timing(self, slot):
         if self.backend == "demo" or not self.run_dir:
@@ -2857,6 +3167,7 @@ class ArenaManager:
         prompt_style = str(run_cfg.get("prompt_style") or stats_obj.get("prompt_style") or catalog.DEFAULT_PROMPT_STYLE)
         sampling = dict(run_cfg.get("sampling") or stats_obj.get("sampling") or {})
         model = str(run_cfg.get("model") or stats_obj.get("model") or "Archived Run")
+        export_model = str(run_cfg.get("export_model") or stats_obj.get("export_model") or "").strip()
         hardware = str(run_cfg.get("hardware") or stats_obj.get("hardware") or "")
         run_id = str(run_cfg.get("run") or stats_obj.get("run") or run_dir.name)
         parallel_agents = int(run_cfg.get("parallel_agents") or stats_obj.get("parallel_agents") or len(world_ids) or 1)
@@ -3023,6 +3334,7 @@ class ArenaManager:
             self.run_id = run_id
             self.run_dir = run_dir
             self.model = model
+            self.export_model = export_model
             self.provider = str(sampling.get("provider") or "")
             self.thinking = str(sampling.get("thinking") or sampling.get("effort") or "")
             self.hardware = hardware
@@ -3079,12 +3391,65 @@ class ArenaManager:
             plan.append(("index", [py, "tools/judge.py", "index"], self.root))
         return plan
 
-    def start_finalize(self, run_dir=None, include_film=True, film_jobs=4, blocking=False):
+    def _sync_export_model_to_run_dir(self, target_dir, export_model, upgrade_tools=False):
+        """Persist `export_model` to <target_dir>/tools/run.json (and upgrade legacy run scripts if needed)."""
+        if not target_dir:
+            return
+        run_dir = Path(target_dir).resolve()
+        if run_dir == self.root.resolve() or not run_dir.is_dir():
+            return
+        cfg_path = run_dir / "tools" / "run.json"
+        if cfg_path.is_file():
+            try:
+                cfg = json.loads(cfg_path.read_text(encoding="utf-8"))
+                if isinstance(cfg, dict):
+                    if export_model:
+                        cfg["export_model"] = export_model
+                    else:
+                        cfg.pop("export_model", None)
+                    tmp = cfg_path.with_suffix(".json.tmp")
+                    tmp.write_text(json.dumps(cfg, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+                    os.replace(tmp, cfg_path)
+            except Exception:
+                pass
+        if upgrade_tools and export_model:
+            cat_copy = run_dir / "tools" / "catalog.py"
+            try:
+                needs_upgrade = cat_copy.is_file() and "resolve_export_model" not in cat_copy.read_text(encoding="utf-8", errors="ignore")
+            except Exception:
+                needs_upgrade = False
+            if needs_upgrade:
+                for rel_name in ("catalog.py", "build.py", "stats.py", "sheet.py", "film.py"):
+                    src_f = self.root / "tools" / rel_name
+                    dst_f = run_dir / "tools" / rel_name
+                    if src_f.is_file() and dst_f.is_file():
+                        try:
+                            shutil.copyfile(src_f, dst_f)
+                        except Exception:
+                            pass
+
+    def set_export_model(self, export_model):
+        clean = str(export_model or "").strip()
+        with self.lock:
+            self.export_model = clean
+            target_dir = self.run_dir
+        self._sync_export_model_to_run_dir(target_dir, clean, upgrade_tools=False)
+        snap = self.aggregate_snapshot(include_logs=False)
+        self.broadcast("tick", snap)
+        return snap
+
+    def start_finalize(self, run_dir=None, include_film=True, film_jobs=4, blocking=False, export_model=None):
         target_dir = Path(run_dir).resolve() if run_dir else (Path(self.run_dir).resolve() if self.run_dir else None)
         if not target_dir or not target_dir.is_dir():
             raise ValueError("No active run directory to finalize")
         if self.backend == "demo" and run_dir is None:
             raise ValueError("Demo mode does not generate real scenes to finalize")
+        with self.lock:
+            if export_model is not None:
+                self.export_model = str(export_model or "").strip()
+            active_export_model = self.export_model
+        if export_model is not None or active_export_model:
+            self._sync_export_model_to_run_dir(target_dir, active_export_model, upgrade_tools=True)
         with self.lock:
             if self.postproc.get("status") == "running":
                 return dict(self.postproc)
@@ -3461,8 +3826,18 @@ class ArenaHub:
         self.broadcast("sessions", self.list_sessions())
         return snap
 
+    def retry_agent(self, session_id=None, world_id=None, fresh_session=False):
+        snap = self.get_session(session_id).retry_agent(world_id=world_id, fresh_session=fresh_session)
+        self.broadcast("sessions", self.list_sessions())
+        return snap
+
     def set_parallel(self, parallel, session_id=None):
         snap = self.get_session(session_id).set_parallel(parallel)
+        self.broadcast("sessions", self.list_sessions())
+        return snap
+
+    def set_export_model(self, export_model, session_id=None):
+        snap = self.get_session(session_id).set_export_model(export_model)
         self.broadcast("sessions", self.list_sessions())
         return snap
 
@@ -3472,13 +3847,14 @@ class ArenaHub:
     def aggregate_snapshot(self, include_logs=False, session_id=None):
         return self.get_session(session_id).aggregate_snapshot(include_logs=include_logs)
 
-    def start_finalize(self, run_dir=None, include_film=True, film_jobs=4, blocking=False, session_id=None):
+    def start_finalize(self, run_dir=None, include_film=True, film_jobs=4, blocking=False, session_id=None, export_model=None):
         resolved_dir = resolve_local_run_dir(self.root, run_dir) if (run_dir and not Path(run_dir).is_absolute()) else run_dir
         return self.get_session(session_id).start_finalize(
             run_dir=resolved_dir,
             include_film=include_film,
             film_jobs=film_jobs,
             blocking=blocking,
+            export_model=export_model,
         )
 
     def list_local_runs(self):
@@ -3522,7 +3898,10 @@ class ArenaHub:
             rel_runs.append(run_dir.relative_to(root_resolved).as_posix())
             stats_obj = _safe_read_json(run_dir / "benchmark-stats.json") or {}
             run_cfg = _safe_read_json(run_dir / "tools" / "run.json") or {}
-            model_name = str(stats_obj.get("model") or run_cfg.get("model") or run_dir.name).strip()
+            model_name = catalog.resolve_export_model(
+                stats_obj,
+                fallback=catalog.resolve_export_model(run_cfg, fallback=run_dir.name),
+            )
             model_labels.append(model_name)
 
         comp_dir = (root_resolved / "comparisons").resolve()
@@ -3732,12 +4111,16 @@ def make_handler(manager, read_only_xr=False):
             title = slot.title if slot else wid.replace("-", " ").title()
             index = str(slot.index) if slot else "00"
             run_cfg = catalog.load_run_config(base)
-            model_name = str(run_cfg.get("model") or getattr(sess, "model", "") or "").strip()
+            real_model = str(run_cfg.get("model") or getattr(sess, "model", "") or "").strip()
+            display_model = (
+                str(getattr(sess, "export_model", "") or "").strip()
+                or catalog.resolve_export_model(run_cfg, fallback=real_model)
+            )
             effort_level = (
                 str(getattr(sess, "thinking", "") or "").strip()
-                or catalog.resolve_run_effort(run_cfg, fallback_model=model_name)
+                or catalog.resolve_run_effort(run_cfg, fallback_model=real_model)
             )
-            model_badge = catalog.format_model_badge_html(model_name, effort_level)
+            model_badge = catalog.format_model_badge_html(display_model, effort_level)
             try:
                 assembled = (
                     frame_path.read_text(encoding="utf-8")
@@ -4295,10 +4678,36 @@ def make_handler(manager, read_only_xr=False):
                     self._send_json({"error": str(exc)}, status=HTTPStatus.BAD_REQUEST)
                 return
 
+            if parsed.path == "/api/retry":
+                sid = body.get("session_id")
+                try:
+                    snap = hub.retry_agent(
+                        session_id=sid,
+                        world_id=body.get("world_id"),
+                        fresh_session=bool(body.get("fresh_session", False)),
+                    )
+                    self._send_json(snap)
+                except KeyError as exc:
+                    self._send_json({"error": str(exc)}, status=HTTPStatus.NOT_FOUND)
+                except Exception as exc:
+                    self._send_json({"error": str(exc)}, status=HTTPStatus.BAD_REQUEST)
+                return
+
             if parsed.path == "/api/parallel":
                 sid = body.get("session_id")
                 try:
                     snap = hub.set_parallel(body.get("parallel"), session_id=sid)
+                    self._send_json(snap)
+                except KeyError as exc:
+                    self._send_json({"error": str(exc)}, status=HTTPStatus.NOT_FOUND)
+                except Exception as exc:
+                    self._send_json({"error": str(exc)}, status=HTTPStatus.BAD_REQUEST)
+                return
+
+            if parsed.path == "/api/export-model":
+                sid = body.get("session_id")
+                try:
+                    snap = hub.set_export_model(body.get("export_model", ""), session_id=sid)
                     self._send_json(snap)
                 except KeyError as exc:
                     self._send_json({"error": str(exc)}, status=HTTPStatus.NOT_FOUND)
@@ -4383,6 +4792,7 @@ def make_handler(manager, read_only_xr=False):
                         include_film=bool(body.get("include_film", True)),
                         film_jobs=int(body.get("film_jobs", 4)),
                         session_id=sid,
+                        export_model=body.get("export_model") if "export_model" in body else None,
                     )
                     self._send_json(pp)
                 except KeyError as exc:

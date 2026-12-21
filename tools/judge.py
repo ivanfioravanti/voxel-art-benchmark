@@ -64,7 +64,7 @@ def inspect_run_dir(run_dir, rel_prefix):
     totals = stats.get("totals", {})
     return {
         "id": stats.get("run") or run_cfg.get("run") or run_dir.name,
-        "label": stats.get("model") or run_cfg.get("model") or run_dir.name,
+        "label": catalog.resolve_export_model(stats, fallback=catalog.resolve_export_model(run_cfg, fallback=run_dir.name)),
         "path": rel_prefix,
         "hardware": stats.get("hardware") or run_cfg.get("hardware") or "",
         "mode": stats.get("mode") or run_cfg.get("mode") or ("studio" if (run_dir / "src").is_dir() else "scratch"),

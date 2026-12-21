@@ -136,7 +136,7 @@ def scene_opts(scene, stats, mode="scene", seg=0, timing=None, root=ROOT):
         "tokS": scene.get("model_tok_s", 0),
         "passes": scene.get("iterations", 0),
         "durationLabel": scene["duration_label"],
-        "model": stats["model"],
+        "model": catalog.resolve_export_model(stats, fallback=stats.get("model", "")),
         "runMode": run_mode,
         "promptStyle": prompt_style,
         "effort": effort,
@@ -312,7 +312,7 @@ def render_reel(stats, root=ROOT):
     timing = reel_timing(n)
     run_mode, prompt_style, effort = _run_meta(stats)
     base_opts = {
-        "model": stats["model"],
+        "model": catalog.resolve_export_model(stats, fallback=stats.get("model", "")),
         "runMode": run_mode,
         "promptStyle": prompt_style,
         "effort": effort,

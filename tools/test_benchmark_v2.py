@@ -1144,6 +1144,7 @@ class MultiSessionArenaTests(unittest.TestCase):
                 mgr.backend = "pi"
                 mgr.mode = "fixed-engine"
                 mgr.run_dir = run_dir
+                mgr.max_retries = 0
                 slot = arena.AgentSlot({"id": "arctic-aurora-outpost", "index": "16", "title": "Arctic Aurora Outpost"})
                 slot.status = "coding"
                 slot.started_mono = 1.0
@@ -1172,6 +1173,7 @@ class MultiSessionArenaTests(unittest.TestCase):
                 mgr.backend = "pi"
                 mgr.mode = "fixed-engine"
                 mgr.run_dir = run_dir
+                mgr.max_retries = 0
                 slot = arena.AgentSlot({"id": "coral-reef-galleon", "index": "11", "title": "Coral Reef Galleon"})
                 slot.status = "coding"
                 slot.started_mono = 1.0
@@ -1196,6 +1198,7 @@ class MultiSessionArenaTests(unittest.TestCase):
                 mgr.backend = "pi"
                 mgr.mode = "fixed-engine"
                 mgr.run_dir = run_dir
+                mgr.max_retries = 0
                 slot = arena.AgentSlot({"id": "cyberpunk-alley", "index": "07", "title": "Cyberpunk Alley"})
                 slot.status = "coding"
                 slot.started_mono = 1.0
@@ -2625,6 +2628,315 @@ class MultiSessionArenaTests(unittest.TestCase):
                 self.assertEqual(st, 403)
                 st, _, _ = dispatch_ro("DELETE", "/api/sessions/session-1")
                 self.assertEqual(st, 403)
+            finally:
+                hub.close_all()
+
+    def test_export_model_stealth_alias_across_pipeline_and_api(self):
+        import io
+        from unittest import mock
+        from PIL import Image
+        import build as build_mod
+        import film as film_mod
+        import judge as judge_mod
+        import sheet as sheet_mod
+        import stats as stats_mod
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "worlds.json").write_text((catalog.ROOT / "worlds.json").read_text(encoding="utf-8"))
+
+            # 1. prepare_run stores real model + export_model, and START.md uses export_model (no stealth leak)
+            run_dir = prepare_run.prepare(
+                "stealth-run-1w",
+                "internal-secret-v9",
+                worlds_count=1,
+                parallel=1,
+                mode="fixed-engine",
+                dest_root=root / "runs",
+                export_model="Stealth-Alpha",
+            )
+            run_cfg = json.loads((run_dir / "tools" / "run.json").read_text(encoding="utf-8"))
+            self.assertEqual(run_cfg["model"], "internal-secret-v9")
+            self.assertEqual(run_cfg["export_model"], "Stealth-Alpha")
+            self.assertEqual(catalog.resolve_export_model(run_cfg), "Stealth-Alpha")
+            start_md = (run_dir / "START.md").read_text(encoding="utf-8")
+            self.assertNotIn("internal-secret-v9", start_md)
+
+            # 2. build.py embeds export_model into %%MODEL_BADGE%%, never leaking real model
+            (run_dir / "src" / "medieval-castle.js").write_text("window.ART = {};\n", encoding="utf-8")
+            orig_root = build_mod.root
+            try:
+                build_mod.root = run_dir
+                build_mod.build(quiet=True)
+            finally:
+                build_mod.root = orig_root
+            built_html = (run_dir / "medieval-castle" / "index.html").read_text(encoding="utf-8")
+            self.assertIn("Stealth-Alpha", built_html)
+            self.assertNotIn("internal-secret-v9", built_html)
+
+            # 3. stats.py preserves both model & export_model; sheet.py, film.py & judge.py use export_model
+            stats_obj = stats_mod.compile_stats(root=run_dir)
+            self.assertEqual(stats_obj["model"], "internal-secret-v9")
+            self.assertEqual(stats_obj["export_model"], "Stealth-Alpha")
+
+            heroes_dir = run_dir / ".captures" / "heroes"
+            heroes_dir.mkdir(parents=True, exist_ok=True)
+            Image.new("RGB", (640, 360), (40, 60, 90)).save(heroes_dir / "medieval-castle.png")
+            out_sheet = sheet_mod.render_sheet(
+                stats_path=run_dir / "benchmark-stats.json",
+                heroes_dir=heroes_dir,
+                out_path=run_dir / "contact-sheet.png",
+                width=1920,
+            )
+            self.assertTrue(out_sheet.is_file())
+
+            opts = film_mod.scene_opts(stats_obj["scenes"][0], stats_obj, root=run_dir)
+            self.assertEqual(opts["model"], "Stealth-Alpha")
+
+            entry = judge_mod.inspect_run_dir(run_dir, "runs/stealth-run-1w")
+            self.assertEqual(entry["label"], "Stealth-Alpha")
+
+            # 4. ArenaHub + HTTP API: load run, inspect export_model, live update via POST /api/export-model
+            hub = arena.ArenaHub(root=root)
+            try:
+                handler_cls = arena.make_handler(hub)
+
+                class FakeSocket:
+                    def __init__(self, raw_req: bytes):
+                        self._rfile = io.BytesIO(raw_req)
+                        self._wfile = io.BytesIO()
+
+                    def makefile(self, mode, *args, **kwargs):
+                        return self._rfile if "r" in mode else self._wfile
+
+                    def sendall(self, data):
+                        self._wfile.write(data)
+
+                    def close(self):
+                        pass
+
+                def dispatch(method, path, payload=None):
+                    body_bytes = json.dumps(payload).encode("utf-8") if payload is not None else b""
+                    hdrs = [f"{method} {path} HTTP/1.1", "Host: 127.0.0.1"]
+                    if payload is not None:
+                        hdrs.append("Content-Type: application/json")
+                        hdrs.append(f"Content-Length: {len(body_bytes)}")
+                    req = ("\r\n".join(hdrs) + "\r\n\r\n").encode("utf-8") + body_bytes
+                    sock = FakeSocket(req)
+                    handler_cls(sock, ("127.0.0.1", 0), mock.MagicMock())
+                    raw_resp = sock._wfile.getvalue()
+                    head, _, body = raw_resp.partition(b"\r\n\r\n")
+                    status = int(head.splitlines()[0].split()[1])
+                    return status, body
+
+                st, raw = dispatch("GET", "/api/runs")
+                self.assertEqual(st, 200)
+                runs = json.loads(raw.decode("utf-8"))["runs"]
+                self.assertEqual(runs[0]["model"], "internal-secret-v9")
+                self.assertEqual(runs[0]["export_model"], "Stealth-Alpha")
+                self.assertEqual(runs[0]["display_model"], "Stealth-Alpha")
+
+                st, raw = dispatch("POST", "/api/runs/load", {"path": "runs/stealth-run-1w", "session_id": "session-1"})
+                self.assertEqual(st, 200)
+                loaded = json.loads(raw.decode("utf-8"))["session"]
+                self.assertEqual(loaded["model"], "internal-secret-v9")
+                self.assertEqual(loaded["export_model"], "Stealth-Alpha")
+
+                # Update export_model live and verify run.json is updated
+                st, raw = dispatch("POST", "/api/export-model", {"session_id": "session-1", "export_model": "Mystery-Nova"})
+                self.assertEqual(st, 200)
+                updated = json.loads(raw.decode("utf-8"))
+                self.assertEqual(updated["export_model"], "Mystery-Nova")
+                self.assertEqual(updated["display_model"], "Mystery-Nova")
+                cfg_after = json.loads((run_dir / "tools" / "run.json").read_text(encoding="utf-8"))
+                self.assertEqual(cfg_after["model"], "internal-secret-v9")
+                self.assertEqual(cfg_after["export_model"], "Mystery-Nova")
+
+                # Clear export_model reverts to real model
+                st, raw = dispatch("POST", "/api/export-model", {"session_id": "session-1", "export_model": ""})
+                self.assertEqual(st, 200)
+                cleared = json.loads(raw.decode("utf-8"))
+                self.assertEqual(cleared["export_model"], "")
+                self.assertEqual(cleared["display_model"], "internal-secret-v9")
+                cfg_cleared = json.loads((run_dir / "tools" / "run.json").read_text(encoding="utf-8"))
+                self.assertNotIn("export_model", cfg_cleared)
+            finally:
+                hub.close_all()
+
+    def test_transient_timeout_auto_retry_fresh_rotation_and_manual_retry(self):
+        import io
+        import sys
+        import time
+        from unittest import mock
+
+        # 1. Classifier accuracy
+        self.assertTrue(arena.is_transient_agent_error("Request timed out.: This operation was aborted (20)"))
+        self.assertTrue(arena.is_timeout_agent_error("Request timed out.: This operation was aborted (20)"))
+        self.assertTrue(arena.is_transient_agent_error("Request timed out.: Connect Timeout Error (UND_ERR_CONNECT_TIMEOUT)"))
+        self.assertTrue(arena.is_transient_agent_error("Connection error.: connect ECONNREFUSED 100.123.40.124:8000"))
+        self.assertTrue(arena.is_transient_agent_error("503 Service Unavailable"))
+        self.assertFalse(arena.is_transient_agent_error('403: {"code":403,"message":"model not allowed: stealth model"}'))
+        self.assertFalse(arena.is_transient_agent_error('400 "vision is disabled; start server with --vision"'))
+        self.assertFalse(arena.is_transient_agent_error("401 Unauthorized"))
+        self.assertFalse(arena.is_transient_agent_error("missing deliverable (src/medieval-castle.js)"))
+
+        # 2. Auto-retry recovers from Request timed out.: This operation was aborted (20)
+        #    AND rotates to a fresh Pi session ID when saved JSONL exceeds threshold
+        with tempfile.TemporaryDirectory() as tmp:
+            run_dir = Path(tmp)
+            (run_dir / "src").mkdir()
+            (run_dir / "src" / "jungle-temple.js").write_text("// partial scene\n", encoding="utf-8")
+            sess_dir = run_dir / ".captures" / "agents" / "jungle-temple" / "pi-sessions"
+            sess_dir.mkdir(parents=True)
+            # Simulate a bloated JSONL session (> threshold)
+            (sess_dir / "2026-12-21_jungle-temple.jsonl").write_bytes(b"x" * 2048)
+
+            mgr = arena.ArenaManager(root=run_dir)
+            try:
+                mgr.backend = "pi"
+                mgr.mode = "studio"
+                mgr.run_dir = run_dir
+                mgr.max_retries = 3
+                mgr.retry_backoff_base_s = 0.01
+                mgr.retry_backoff_max_s = 0.02
+                mgr.retry_fresh_session_bytes = 1024  # trigger fresh-session rotation
+
+                slot = arena.AgentSlot({"id": "jungle-temple", "index": "05", "title": "Jungle Temple"})
+                slot.status = "coding"
+                slot.started_mono = 1.0
+                mgr.slots = [slot]
+                mgr.slots_by_id = {slot.id: slot}
+
+                seen_calls = []
+
+                def fake_build_cmd(backend, prompt, world, rdir, model="", **kwargs):
+                    seen_calls.append({"prompt": prompt, "session_id": kwargs.get("session_id")})
+                    if len(seen_calls) == 1:
+                        script = (
+                            "import json; "
+                            "print(json.dumps({'type': 'message_start', 'message': {'role': 'assistant'}})); "
+                            "print(json.dumps({'type': 'message_end', 'message': {'role': 'assistant', 'stopReason': 'error', "
+                            "'errorMessage': 'Request timed out.: This operation was aborted (20)', "
+                            "'usage': {'output': 0, 'input': 0, 'cacheRead': 0}}}))"
+                        )
+                    else:
+                        script = (
+                            "import json; "
+                            "print(json.dumps({'type': 'message_start', 'message': {'role': 'assistant'}})); "
+                            "print(json.dumps({'type': 'message_end', 'message': {'role': 'assistant', 'stopReason': 'stop', "
+                            "'usage': {'output': 240, 'input': 500, 'cacheRead': 0}}}))"
+                        )
+                    return [sys.executable, "-c", script]
+
+                with mock.patch.object(arena, "build_command", side_effect=fake_build_cmd):
+                    mgr._run_subprocess_slot(slot)
+
+                self.assertEqual(slot.status, "done")
+                self.assertEqual(slot.error, "")
+                self.assertEqual(slot.retry_count, 1)
+                self.assertEqual(len(seen_calls), 2)
+                self.assertEqual(seen_calls[0]["session_id"], "jungle-temple")
+                self.assertEqual(seen_calls[1]["session_id"], "jungle-temple-r1")
+                self.assertIn("existing files on disk", seen_calls[1]["prompt"])
+                self.assertTrue(any("[retry 1/3]" in ln and "fresh compact context" in ln for ln in slot.logs))
+            finally:
+                mgr.close()
+
+        # 3. Non-retryable 403 error fails immediately on attempt 1 (zero retries)
+        with tempfile.TemporaryDirectory() as tmp:
+            run_dir = Path(tmp)
+            (run_dir / "src").mkdir()
+            mgr = arena.ArenaManager(root=run_dir)
+            try:
+                mgr.backend = "pi"
+                mgr.mode = "fixed-engine"
+                mgr.run_dir = run_dir
+                mgr.max_retries = 3
+                mgr.retry_backoff_base_s = 0.01
+                slot = arena.AgentSlot({"id": "pirate-cove", "index": "04", "title": "Pirate Cove"})
+                slot.status = "coding"
+                slot.started_mono = 1.0
+                mgr.slots = [slot]
+                mgr.slots_by_id = {slot.id: slot}
+                calls = []
+
+                def fake_403(*args, **kwargs):
+                    calls.append(1)
+                    script = (
+                        "import json; "
+                        "print(json.dumps({'type': 'message_end', 'message': {'role': 'assistant', 'stopReason': 'error', "
+                        "'errorMessage': '403: {\"code\":403,\"message\":\"model not allowed\"}', "
+                        "'usage': {'output': 0, 'input': 0, 'cacheRead': 0}}}))"
+                    )
+                    return [sys.executable, "-c", script]
+
+                with mock.patch.object(arena, "build_command", side_effect=fake_403):
+                    mgr._run_subprocess_slot(slot)
+                self.assertEqual(len(calls), 1)
+                self.assertEqual(slot.status, "error")
+                self.assertEqual(slot.retry_count, 0)
+            finally:
+                mgr.close()
+
+        # 4. Manual POST /api/retry re-queues an errored agent and runs it to done
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "worlds.json").write_text((catalog.ROOT / "worlds.json").read_text(encoding="utf-8"))
+            run_dir = root / "runs" / "retry-test"
+            (run_dir / "src").mkdir(parents=True)
+            (run_dir / "src" / "medieval-castle.js").write_text("// existing\n", encoding="utf-8")
+
+            hub = arena.ArenaHub(root=root)
+            try:
+                sess = hub.get_session("session-1")
+                sess.backend = "pi"
+                sess.mode = "fixed-engine"
+                sess.run_id = "retry-test"
+                sess.run_dir = run_dir
+                sess.running = False
+                sess.auto_finalize = False
+                slot = arena.AgentSlot({"id": "medieval-castle", "index": "01", "title": "Medieval Castle"})
+                slot.status = "error"
+                slot.error = "Request timed out.: This operation was aborted (20)"
+                sess.slots = [slot]
+                sess.slots_by_id = {slot.id: slot}
+
+                ok_script = (
+                    "import json; "
+                    "print(json.dumps({'type': 'message_start', 'message': {'role': 'assistant'}})); "
+                    "print(json.dumps({'type': 'message_end', 'message': {'role': 'assistant', 'stopReason': 'stop', "
+                    "'usage': {'output': 120, 'input': 200, 'cacheRead': 0}}}))"
+                )
+                handler_cls = arena.make_handler(hub)
+
+                class FakeSocket:
+                    def __init__(self, raw_req: bytes):
+                        self._rfile = io.BytesIO(raw_req)
+                        self._wfile = io.BytesIO()
+                    def makefile(self, mode, *args, **kwargs):
+                        return self._rfile if "r" in mode else self._wfile
+                    def sendall(self, data):
+                        self._wfile.write(data)
+                    def close(self):
+                        pass
+
+                with mock.patch.object(arena, "build_command", return_value=[sys.executable, "-c", ok_script]):
+                    body_bytes = json.dumps({"session_id": "session-1", "world_id": "medieval-castle", "fresh_session": True}).encode("utf-8")
+                    req = (
+                        f"POST /api/retry HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Type: application/json\r\n"
+                        f"Content-Length: {len(body_bytes)}\r\n\r\n"
+                    ).encode("utf-8") + body_bytes
+                    sock = FakeSocket(req)
+                    handler_cls(sock, ("127.0.0.1", 0), mock.MagicMock())
+                    raw_resp = sock._wfile.getvalue()
+                    head, _, _ = raw_resp.partition(b"\r\n\r\n")
+                    self.assertEqual(int(head.splitlines()[0].split()[1]), 200)
+
+                    deadline = time.monotonic() + 5.0
+                    while time.monotonic() < deadline and slot.status != "done":
+                        time.sleep(0.05)
+                self.assertEqual(slot.status, "done")
+                self.assertEqual(slot.session_gen, 1)
             finally:
                 hub.close_all()
 

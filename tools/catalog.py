@@ -392,6 +392,19 @@ def benchmark_title(world_count):
     return f"{world_count}-World Voxel Art Benchmark"
 
 
+def resolve_export_model(cfg=None, fallback=""):
+    """Return the model display name for exported images, videos, and scene badges.
+
+    Prefers `export_model` (stealth/public alias) when set, falling back to `model`.
+    """
+    d = cfg if isinstance(cfg, dict) else {}
+    for key in ("export_model", "model"):
+        val = str(d.get(key) or "").strip()
+        if val:
+            return val
+    return str(fallback or "").strip()
+
+
 def resolve_run_effort(run_cfg=None, fallback_model=""):
     """Extract the configured effort/thinking level from a run config dict."""
     cfg = run_cfg if isinstance(run_cfg, dict) else {}

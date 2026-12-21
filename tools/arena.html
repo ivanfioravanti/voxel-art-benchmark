@@ -1265,6 +1265,16 @@
       border-color: rgba(56, 189, 248, 0.36);
       background: rgba(56, 189, 248, 0.06);
     }
+    .field.export-alias-active {
+      border-color: rgba(245, 205, 126, 0.52);
+      background: rgba(245, 205, 126, 0.08);
+    }
+    .field.export-alias-active label {
+      color: var(--gold);
+    }
+    #exportModelInput {
+      width: 138px;
+    }
     .btn.ghost {
       padding: 6px 9px;
       font-size: 11px;
@@ -2287,9 +2297,14 @@
           <label for="modelInput">Model</label>
           <input id="modelInput" type="text" placeholder="e.g. DeepSeek v4.1 Flash" value="16x Parallel Cluster" />
         </div>
+        <div id="exportModelField" class="field" title="Optional display name used in exported PNGs, contact sheets, showcase/reel MP4s &amp; scene badges instead of the real Model ID (handy for stealth models). Editable anytime before Save PNG or Finalize.">
+          <label for="exportModelInput">Export As</label>
+          <input id="exportModelInput" type="text" placeholder="same as Model" autocomplete="off" />
+        </div>
         <button id="advToggleBtn" class="btn ghost" type="button" aria-expanded="false" aria-controls="advancedBar" title="Show or hide Pi provider, model, thinking, sampling &amp; run options">Options ▾</button>
         <button id="launchBtn" class="btn primary" type="button">Launch 24 Worlds (4x)</button>
         <button id="pauseBtn" class="btn warn hidden" type="button" title="Pause this session immediately (releases inference slots; Resume continues from saved Pi sessions)">⏸ Pause</button>
+        <button id="retryErrorsBtn" class="btn warn hidden" type="button" title="Retry all errored agents in this session using fresh compact context from existing files on disk">↻ Retry Errors</button>
         <button id="stopBtn" class="btn danger" type="button">Stop All</button>
         <button id="finalizeBtn" class="btn ghost" type="button" title="Build contact-sheet.png, benchmark-stats.json, showcase MP4s &amp; highlight-reel.mp4">Finalize</button>
         <button id="clearBtn" class="btn ghost" type="button">Clear All</button>
@@ -2439,6 +2454,7 @@
           <a id="modalVrBtn" class="btn" href="#" target="_blank" rel="noopener" title="Launch this world in WebXR for Apple Vision Pro, Meta Quest, PCVR, or Desktop Fly / Stereo Preview">🥽 Enter VR</a>
           <a id="modalNewTabBtn" class="btn" href="#" target="_blank" rel="noopener" title="Open 3D scene in a separate browser tab">↗ New Tab</a>
           <button id="modalPauseBtn" class="btn warn" type="button" disabled title="Pause or resume just this agent">⏸ Pause Agent</button>
+          <button id="modalRetryBtn" class="btn resume hidden" type="button" title="Retry this world with fresh compact context continuing from existing files on disk">↻ Retry Agent</button>
           <button id="modalStopBtn" class="btn danger" type="button" disabled>Stop Agent</button>
           <button id="modalCloseBtn" class="btn" type="button">Close</button>
         </div>
@@ -2671,6 +2687,8 @@
     const modeGuideBtn = document.getElementById("modeGuideBtn");
     const modeGuideBar = document.getElementById("modeGuideBar");
     const modelInput = document.getElementById("modelInput");
+    const exportModelField = document.getElementById("exportModelField");
+    const exportModelInput = document.getElementById("exportModelInput");
     const worldsInput = document.getElementById("worldsInput");
     const worldsHintBadge = document.getElementById("worldsHintBadge");
     const worldsHintText = document.getElementById("worldsHintText");
@@ -2695,6 +2713,7 @@
     const piReloadBtn = document.getElementById("piReloadBtn");
     const launchBtn = document.getElementById("launchBtn");
     const pauseBtn = document.getElementById("pauseBtn");
+    const retryErrorsBtn = document.getElementById("retryErrorsBtn");
     const stopBtn = document.getElementById("stopBtn");
     const finalizeBtn = document.getElementById("finalizeBtn");
     const clearBtn = document.getElementById("clearBtn");
@@ -2731,6 +2750,7 @@
     const xrSetupLaunchCmd = document.getElementById("xrSetupLaunchCmd");
     const xrSetupCopyCmdBtn = document.getElementById("xrSetupCopyCmdBtn");
     const modalPauseBtn = document.getElementById("modalPauseBtn");
+    const modalRetryBtn = document.getElementById("modalRetryBtn");
     const modalStopBtn = document.getElementById("modalStopBtn");
     const modalCloseBtn = document.getElementById("modalCloseBtn");
 
@@ -2824,7 +2844,7 @@
 
     function classifyLine(line) {
       if (line.startsWith("$ ")) return "cmd";
-      if (line.startsWith("[tool]") || line.startsWith("[paused]")) return "tool";
+      if (line.startsWith("[tool]") || line.startsWith("[paused]") || line.startsWith("[retry")) return "tool";
       if (line.startsWith("[verify]") || line.startsWith("[preview]") || line.startsWith("[done]") || line.startsWith("[resume]")) return "ok";
       if (line.startsWith("[error]")) return "err";
       if (line.trim().startsWith("//")) return "comment";
@@ -3388,6 +3408,11 @@
       pauseBtn.title = isPaused
         ? "Resume this paused session from saved Pi sessions"
         : "Pause this session immediately (releases inference slots; Resume continues from saved Pi sessions)";
+      const errCount = isDraftView ? 0 : Number(st.error_agents || 0);
+      retryErrorsBtn.classList.toggle("hidden", errCount <= 0);
+      if (errCount > 0) {
+        retryErrorsBtn.textContent = `↻ Retry ${errCount} Error${errCount === 1 ? "" : "s"}`;
+      }
       parallelField.classList.toggle("live-editable", Boolean(st.running));
       if (st.running && st.parallel_agents && document.activeElement !== parallelInput) {
         const livePar = Math.max(1, Math.min(totalN, Number(st.parallel_agents) || parN));
@@ -3526,6 +3551,7 @@
         mode: modeSelect.value,
         promptStyle: promptStyleSelect.value,
         model: modelInput.value,
+        exportModel: exportModelInput.value,
         provider: piProviderSelect.value,
         piModel: piModelSelect.value,
         thinking: piThinkingSelect.value,
@@ -3567,6 +3593,8 @@
           piModelSelect.value = "";
         }
         modelInput.value = saved.model || "";
+        exportModelInput.value = saved.exportModel || "";
+        syncExportModelFieldStyle();
         piThinkingSelect.value = saved.thinking || "";
         piTempInput.value = saved.temp || "";
         piTopPInput.value = saved.topP || "";
@@ -3616,6 +3644,8 @@
           piModelSelect.value = st.model;
         }
       }
+      exportModelInput.value = st.export_model || "";
+      syncExportModelFieldStyle();
       const samp = st.sampling || {};
       piSamplingManual = samp.source === "explicit";
       piThinkingSelect.value = st.thinking || samp.thinking || "";
@@ -3942,6 +3972,9 @@
       const running = Boolean(lastState && lastState.running);
       const st = agent ? (agent.status || "") : "";
       const canControl = Boolean(agent && running && (st === "coding" || st === "queued" || st === "paused"));
+      const canRetry = Boolean(agent && (st === "error" || st === "stopped"));
+      modalRetryBtn.classList.toggle("hidden", !canRetry);
+      modalRetryBtn.disabled = !canRetry;
       modalPauseBtn.classList.remove("hidden");
       modalStopBtn.disabled = !canControl;
       if (!canControl) {
@@ -4163,7 +4196,7 @@
         const worldTitle = String(item.title || activeModalId).trim();
         const modeName = String(st.mode || modeSelect.value || "fixed-engine").trim();
         const promptStyle = String(st.prompt_style || promptStyleSelect.value || "creative").trim();
-        const modelName = String(st.model || modelInput.value || "").trim() || "Unknown Model";
+        const modelName = String(exportModelInput.value || st.export_model || st.model || modelInput.value || "").trim() || "Unknown Model";
         const effortVal = String(
           st.thinking
           || (st.sampling && (st.sampling.effort || st.sampling.thinking))
@@ -4643,6 +4676,7 @@
         mode: modeSelect.value,
         prompt_style: promptStyleSelect.value,
         model: modelInput.value.trim(),
+        export_model: exportModelInput.value.trim(),
         provider: backendSelect.value === "pi" ? piProviderSelect.value : "",
         thinking: backendSelect.value === "pi" ? piThinkingSelect.value : "",
         temperature: backendSelect.value === "pi" && piTempInput.value.trim() !== "" ? Number(piTempInput.value) : null,
@@ -4687,6 +4721,31 @@
       });
     }
 
+    async function retryAgent(worldId = null, { freshSession = true } = {}) {
+      const targetSid = activeSessionId;
+      const body = { session_id: targetSid, fresh_session: Boolean(freshSession) };
+      if (worldId) body.world_id = worldId;
+      const res = await fetch("/api/retry", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        alert(data.error || "Failed to retry agent");
+        return;
+      }
+      sessionStates[targetSid] = data;
+      if (activeSessionId === targetSid) {
+        previewingDraft = false;
+        applyTick(data);
+        if (activeModalId) {
+          const ag = (data.agents || []).find(a => a.id === activeModalId);
+          if (ag) syncModalAgentControls(ag);
+        }
+      }
+    }
+
     function clearPanesUI(worldId = null, sessionId = activeSessionId) {
       const sid = sessionId || activeSessionId;
       const store = getSessionLogStore(sid);
@@ -4704,12 +4763,43 @@
       });
     }
 
+    function syncExportModelFieldStyle() {
+      const hasAlias = Boolean((exportModelInput.value || "").trim());
+      exportModelField.classList.toggle("export-alias-active", hasAlias);
+    }
+
+    async function syncExportModelToServer() {
+      syncExportModelFieldStyle();
+      const targetSid = activeSessionId;
+      const st = sessionStates[targetSid] || lastState || {};
+      if (!st.run_id && !st.run_dir) return;
+      try {
+        const res = await fetch("/api/export-model", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            session_id: targetSid,
+            export_model: exportModelInput.value.trim(),
+          }),
+        });
+        if (res.ok) {
+          const snap = await res.json();
+          sessionStates[targetSid] = snap;
+          if (activeSessionId === targetSid) lastState = snap;
+        }
+      } catch (_) {}
+    }
+
     async function finalizeRun() {
       const targetSid = activeSessionId;
       const res = await fetch("/api/finalize", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ session_id: targetSid, include_film: true }),
+        body: JSON.stringify({
+          session_id: targetSid,
+          include_film: true,
+          export_model: exportModelInput.value.trim(),
+        }),
       });
       const data = await res.json();
       if (!res.ok) {
@@ -4982,6 +5072,14 @@
         }
         renderSessionTabs();
       });
+      exportModelInput.addEventListener("input", syncExportModelFieldStyle);
+      exportModelInput.addEventListener("change", syncExportModelToServer);
+      exportModelInput.addEventListener("keydown", (ev) => {
+        if (ev.key === "Enter") {
+          ev.preventDefault();
+          exportModelInput.blur();
+        }
+      });
       [piTempInput, piTopPInput, piTopKInput, piThinkingSelect].forEach(el => {
         el.addEventListener("input", () => {
           piSamplingManual = true;
@@ -5006,6 +5104,7 @@
       syncBackendUI();
       launchBtn.addEventListener("click", launchRun);
       pauseBtn.addEventListener("click", () => togglePauseSession(activeSessionId));
+      retryErrorsBtn.addEventListener("click", () => retryAgent(null, { freshSession: true }));
       stopBtn.addEventListener("click", () => stopRun());
       finalizeBtn.addEventListener("click", finalizeRun);
       clearBtn.addEventListener("click", () => clearAll());
@@ -5013,6 +5112,7 @@
       modalCloseBtn.addEventListener("click", closeModal);
       modalBackdrop.addEventListener("click", ev => { if (ev.target === modalBackdrop) closeModal(); });
       modalPauseBtn.addEventListener("click", () => { if (activeModalId) togglePauseAgent(activeModalId); });
+      modalRetryBtn.addEventListener("click", () => { if (activeModalId) retryAgent(activeModalId, { freshSession: true }); });
       modalStopBtn.addEventListener("click", () => { if (activeModalId) stopRun(activeModalId); });
       modalTabStream.addEventListener("click", () => {
         if (document.fullscreenElement) {
@@ -5255,7 +5355,7 @@
             </div>
           </div>
           <div class="run-card-meta">
-            <span><strong>${escHtml(r.model)}</strong>${r.hardware ? ` · ${escHtml(r.hardware)}` : ""}</span>
+            <span><strong>${escHtml(r.model)}</strong>${r.export_model ? ` <span class="run-tag mode-studio" title="Exported images &amp; videos use this stealth alias">export: ${escHtml(r.export_model)}</span>` : ""}${r.hardware ? ` · ${escHtml(r.hardware)}` : ""}</span>
             <span class="${builtCls}"><strong>${r.built_count}/${r.world_count}</strong> worlds</span>
             ${r.rendered_voxels > 0 ? `<span><strong>${Number(r.rendered_voxels).toLocaleString()}</strong> voxels</span>` : ""}
             ${r.output_tokens > 0 ? `<span><strong>${Number(r.output_tokens).toLocaleString()}</strong> tok</span>` : ""}
@@ -5457,7 +5557,7 @@
         const slot = document.createElement("div");
         slot.className = `cmp-slot${runPath ? " filled" : ""}${i === cmpTargetSlot ? " active-target" : ""}`;
         slot.dataset.idx = String(i);
-        const title = run ? run.model : (runPath || "");
+        const title = run ? (run.display_model || run.model) : (runPath || "");
         const sub = run
           ? `${run.run_id} · ${run.mode}${run.effort ? ` · ${run.effort}` : ""}`
           : (runPath ? runPath : "");
@@ -5540,9 +5640,10 @@
         const badgeHtml = assignedIndices.length
           ? assignedIndices.map(idx => `<span class="cmp-pos-badge">${labels[idx]}</span>`).join(" ")
           : `<span class="cmp-mini-btn">+ Slot ${cmpTargetSlot + 1}</span>`;
+        const displayLabel = r.display_model || r.model;
         item.innerHTML = `
           <div class="cmp-run-item-main">
-            <div class="cmp-run-item-title">${escHtml(r.model)}${r.effort ? ` <span class="run-tag">${escHtml(r.effort)}</span>` : ""}</div>
+            <div class="cmp-run-item-title">${escHtml(displayLabel)}${r.effort ? ` <span class="run-tag">${escHtml(r.effort)}</span>` : ""}</div>
             <div class="cmp-run-item-sub">${escHtml(r.run_id)} · ${escHtml(r.mode)} · ${r.built_count}/${r.world_count}w${r.rendered_voxels ? ` · ${Number(r.rendered_voxels).toLocaleString()} vox` : ""}</div>
           </div>
           <div class="run-card-actions">${badgeHtml}</div>

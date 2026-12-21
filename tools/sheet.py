@@ -194,9 +194,10 @@ def render_sheet(stats_path=None, heroes_dir=None, out_path=None, width=3840):
     draw.text((MX - 4, 98), bench_title, font=title_font, fill=WHITE)
 
     # model line
+    display_model = catalog.resolve_export_model(s, fallback="unknown")
     draw.rounded_rectangle((MX, 224, MX + 5, 260), radius=2, fill=accent_gold)
-    model_font = fit_font(draw, s["model"], lambda sz: font(sz, "bold"), 2200, 37, 22)
-    draw.text((MX + 20, 218), s["model"], font=model_font, fill=WHITE)
+    model_font = fit_font(draw, display_model, lambda sz: font(sz, "bold"), 2200, 37, 22)
+    draw.text((MX + 20, 218), display_model, font=model_font, fill=WHITE)
     gen = s.get("generated_at", "")[:10]
     hw = f"{s['hardware']}  ·  " if s.get("hardware") else ""
     wall_part = f"{totals.get('agent_team_wall_label', '')} agent wall  ·  " if totals.get("agent_team_wall_label") else ""

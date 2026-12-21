@@ -42,9 +42,10 @@ def build(only=None, quiet=False):
     engine = (src_dir / "engine.js").read_text(encoding="utf-8")
     controls = (src_dir / "controls.js").read_text(encoding="utf-8")
     run_cfg = catalog.load_run_config(base_root) or RUN
-    model_name = str(run_cfg.get("model") or "").strip()
-    effort_level = catalog.resolve_run_effort(run_cfg, fallback_model=model_name)
-    model_badge = catalog.format_model_badge_html(model_name, effort_level)
+    real_model = str(run_cfg.get("model") or "").strip()
+    display_model = catalog.resolve_export_model(run_cfg, fallback=real_model)
+    effort_level = catalog.resolve_run_effort(run_cfg, fallback_model=real_model)
+    model_badge = catalog.format_model_badge_html(display_model, effort_level)
     built = []
     for index, name, title in world_list:
         if only and name not in only:
@@ -79,7 +80,7 @@ def build(only=None, quiet=False):
         if not quiet:
             print(f"  built {name}: {len(after):,} bytes in {time.time()-t0:.2f}s")
     if not quiet:
-        model_label = run_cfg.get("model", "unknown model")
+        model_label = catalog.resolve_export_model(run_cfg, fallback="unknown model")
         print(f"Built {len(built)}/{len(world_list)} worlds for {model_label}")
     return built
 

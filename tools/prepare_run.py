@@ -181,6 +181,7 @@ def prepare(
     max_minutes=None,
     max_tokens_per_world=None,
     dest_root=None,
+    export_model="",
 ):
     if not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_-]{0,79}", name) or name in {"off", "local"}:
         raise ValueError("Choose a distinct run name using letters, digits, - or _")
@@ -254,6 +255,7 @@ def prepare(
             sampling_cfg["source"] = "explicit"
     sampling_cfg = {k: v for k, v in sampling_cfg.items() if v not in (None, "")}
 
+    export_model_clean = str(export_model or "").strip()
     run_cfg = {
         "run": name,
         "model": model,
@@ -267,6 +269,8 @@ def prepare(
         "worlds": [w["id"] for w in selected],
         "record_source": True,
     }
+    if export_model_clean:
+        run_cfg["export_model"] = export_model_clean
     has_custom_specs = any(
         (w.get("base_id") and w["base_id"] != w["id"]) or w.get("seed") is not None
         for w in selected
@@ -290,6 +294,7 @@ def prepare(
         run_cfg["budget"] = budget
 
     (dest / "tools" / "run.json").write_text(json.dumps(run_cfg, indent=2) + "\n", encoding="utf-8")
+    display_model = catalog.resolve_export_model(run_cfg, fallback=model)
     (dest / "START.md").write_text(
         build_start_md(
             selected,
@@ -297,7 +302,7 @@ def prepare(
             mode,
             budget,
             prompt_style=prompt_style,
-            model=model,
+            model=display_model,
             effort=catalog.resolve_run_effort(run_cfg, fallback_model=model),
         ),
         encoding="utf-8",
@@ -309,6 +314,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("run", help="Unique run identifier (letters, digits, - or _)")
     parser.add_argument("--model", required=True, help="Human-readable model name")
+    parser.add_argument("--export-model", default="", help="Optional display alias used in exported images, videos & scene badges (for stealth models)")
     parser.add_argument("--hardware", default="", help="Optional hardware label (e.g. '4x DGX Spark')")
     parser.add_argument(
         "--worlds",
@@ -385,6 +391,7 @@ def main():
         max_minutes=args.max_minutes,
         max_tokens_per_world=args.max_tokens_per_world,
         dest_root=args.dest,
+        export_model=args.export_model,
     )
     print(dest)
 
