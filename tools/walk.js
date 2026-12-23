@@ -487,8 +487,68 @@ function createThreeAdapter() {
   };
 }
 
+function createBitmapAdapter() {
+  const w = window.world;
+  if (!w || !w._walk || w._walk.engine !== 'pixel-forge-hd2d') return null;
+  const wk = w._walk;
+  let spatial = null;
+  function getSpatial() {
+    if (!spatial) {
+      spatial = new SpatialBoxes(4);
+      const boxes = wk.colliderBoxes || [];
+      for (let i = 0; i < boxes.length; i++) {
+        const b = boxes[i];
+        spatial.addAABB(b[0], b[1], b[2], b[3], b[4], b[5]);
+      }
+    }
+    return spatial;
+  }
+  const b = wk.bounds || w.bounds || { min: [-24, 0, -24], max: [24, 24, 24], center: [0, 8, 0], radius: 36 };
+  const shots = [wk.hero || w.hero, ...(wk.shots || w.shots || [])].filter(Boolean);
+  const labels = ['Hero', ...((wk.meta && wk.meta.shotLabels) || []).slice(1)];
+  const waterLevel = typeof wk.waterLevel === 'number' ? wk.waterLevel : null;
+
+  return {
+    kind: 'pixel-forge-hd2d',
+    label: 'Pixel Forge HD-2D',
+    canvas: wk.canvas,
+    bounds: b,
+    waterLevel,
+    shots,
+    labels,
+    getOrbitCam() {
+      const st = typeof w.state === 'function' ? w.state() : null;
+      return (st && (st.cam || st.goal)) || shots[0] || [b.center[0], b.center[1], b.center[2], b.radius * 1.4, 32, 24, 42];
+    },
+    togglePlay() {
+      if (typeof w.setPlaying === 'function' && typeof w.state === 'function') {
+        return !!w.setPlaying(!w.state().live);
+      }
+      return true;
+    },
+    setActive(on) {
+      if (!on) wk.setFirstPerson(null);
+    },
+    sampleGround(x, z, footY, maxStep, radius) {
+      return getSpatial().sampleGround(x, z, footY, maxStep, radius);
+    },
+    sampleHighestFloor(x, z, radius, minY, maxY) {
+      return getSpatial().sampleHighestFloor(x, z, radius, minY, maxY);
+    },
+    isBlocked(x, z, footY, stepHeight, eyeHeight, radius) {
+      return getSpatial().isBlocked(x, z, footY, stepHeight, eyeHeight, radius);
+    },
+    hasCollider() {
+      return getSpatial().boxes.length > 0;
+    },
+    renderFirstPerson(_dt, eye, yaw, pitch, fovDeg) {
+      wk.setFirstPerson({ eye, yaw, pitch, fov: fovDeg || 72 });
+    },
+  };
+}
+
 function detectAdapter() {
-  return createVoxelForgeAdapter() || createVoxelAnimAdapter() || createThreeAdapter();
+  return createVoxelForgeAdapter() || createVoxelAnimAdapter() || createBitmapAdapter() || createThreeAdapter();
 }
 
 /* ------------------------------------------------ Main Walk Controller */

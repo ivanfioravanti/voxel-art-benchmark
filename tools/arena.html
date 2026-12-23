@@ -2674,10 +2674,11 @@
 
     <div class="controls">
       <div class="ctrl-row">
-        <div class="field" title="Choose benchmark track: 24 Voxel Art Worlds, Animation Scenarios (e.g. Soccer Super Goal), or your own Custom Prompt">
+        <div class="field" title="Choose benchmark track: 24 Voxel Art Worlds, Animation Scenarios, HD-2D Bitmap Worlds, or your own Custom Prompt">
           <label for="trackSelect">Track</label>
           <select id="trackSelect">
             <option value="art" selected>Worlds (24)</option>
+            <option value="bitmap">HD-2D Bitmap (24)</option>
             <option value="animation">Animation</option>
             <option value="custom">Custom Prompt</option>
           </select>
@@ -2866,10 +2867,11 @@
 
   <div id="customPromptBar" role="region" aria-label="Custom Prompt Composer">
     <div class="custom-prompt-top">
-      <div class="field" title="Voxel Art uses the diorama engine (src/); Voxel Animation uses the animation engine (src-anim/) and motion verification">
+      <div class="field" title="Voxel Art uses src/, HD-2D Bitmap uses src-bitmap/, Voxel Animation uses src-anim/">
         <label for="customKindSelect">Kind</label>
         <select id="customKindSelect">
           <option value="art" selected>Voxel Art</option>
+          <option value="bitmap">HD-2D Bitmap</option>
           <option value="animation">Voxel Animation</option>
         </select>
       </div>
@@ -3578,12 +3580,12 @@
         const loadBtn = document.createElement("button");
         loadBtn.type = "button";
         loadBtn.className = "saved-prompt-load";
-        loadBtn.textContent = `${item.kind === "animation" ? "▶" : "🎨"} ${item.title}`;
+        loadBtn.textContent = `${item.kind === "animation" ? "▶" : (item.kind === "bitmap" ? "🖼" : "🎨")} ${item.title}`;
         loadBtn.addEventListener("click", () => {
           if (trackSelect && trackSelect.value !== "custom") {
             trackSelect.value = "custom";
           }
-          if (customKindSelect) customKindSelect.value = item.kind === "animation" ? "animation" : "art";
+          if (customKindSelect) customKindSelect.value = item.kind === "animation" ? "animation" : (item.kind === "bitmap" ? "bitmap" : "art");
           if (customTitleInput) customTitleInput.value = item.title || "";
           if (customPromptInput) customPromptInput.value = item.prompt || "";
           syncTrackUI({ rebuild: true });
@@ -4905,7 +4907,12 @@
         const joined = [pfRate, ttftTxt].filter(Boolean).join(" / ");
         if (joined) prefillPart = ` · ${joined}`;
       }
-      const voxPart = a.rendered_voxels > 0 ? ` · ${Number(a.rendered_voxels).toLocaleString()} voxels` : "";
+      const isBmpSession = Boolean(
+        (lastState && (lastState.track === "bitmap" || lastState.kind === "bitmap")) ||
+        (trackSelect && trackSelect.value === "bitmap") ||
+        (trackSelect && trackSelect.value === "custom" && customKindSelect && customKindSelect.value === "bitmap")
+      );
+      const voxPart = a.rendered_voxels > 0 ? ` · ${Number(a.rendered_voxels).toLocaleString()} ${isBmpSession ? "bitmap px" : "voxels"}` : "";
       const ratePart = a.tok_s > 0 ? `${a.tok_s.toFixed(1)} tok/s` : (a.model_tok_s > 0 ? `${a.model_tok_s.toFixed(1)} tok/s` : "0.0 tok/s");
       const runId = (lastState && lastState.run_id) ? ` · run ${lastState.run_id}` : "";
       const wallPart = a.elapsed_s != null ? ` · ${fmtWall(a.elapsed_s)}` : "";
@@ -4924,7 +4931,8 @@
         if (isPrefill) {
           node.rate.textContent = `pf ${fmtSec(a.live_prefill_s)}`;
         } else if (a.status === "done" && !a.tok_s && a.rendered_voxels > 0) {
-          node.rate.textContent = `${fmtTok(a.rendered_voxels)} vox`;
+          const isBmp = Boolean((lastState && (lastState.track === "bitmap" || lastState.kind === "bitmap")) || (trackSelect && trackSelect.value === "bitmap"));
+          node.rate.textContent = `${fmtTok(a.rendered_voxels)} ${isBmp ? "px" : "vox"}`;
         } else {
           node.rate.textContent = `${(a.tok_s || 0).toFixed(1)} t/s`;
         }
@@ -5055,6 +5063,10 @@
         launchBtn.textContent = par < n
           ? `Launch ${n} Animations (${par}x)`
           : `Launch ${n} Animation${n === 1 ? "" : "s"}`;
+      } else if (track === "bitmap") {
+        launchBtn.textContent = par < n
+          ? `Launch ${n} Bitmap Worlds (${par}x)`
+          : `Launch ${n} Bitmap World${n === 1 ? "" : "s"}`;
       } else if (track === "custom") {
         launchBtn.textContent = par < n
           ? `Launch ${n} Custom (${par}x)`
@@ -5365,7 +5377,7 @@
       if (trackSelect) trackSelect.value = st.track || "art";
       if (customPromptInput) customPromptInput.value = st.custom_prompt || "";
       if (customTitleInput) customTitleInput.value = st.custom_title || "";
-      if (customKindSelect) customKindSelect.value = st.custom_kind || (st.track === "animation" ? "animation" : "art");
+      if (customKindSelect) customKindSelect.value = st.custom_kind || (st.track === "animation" ? "animation" : (st.track === "bitmap" ? "bitmap" : "art"));
       if (st.prompt_style) promptStyleSelect.value = st.prompt_style;
       hardwareInput.value = st.hardware || "";
       runNameInput.value = "";
@@ -5663,10 +5675,12 @@
       sessionStates[newSid] = newSess;
       sessionLogStores[newSid] = {};
       // Clone current session's worlds/mode/count so comparing another model on the same setup is 1 click
+      // Never inherit Export As alias across sessions so one model's stealth label never leaks onto another
       if (prev) {
         sessionDrafts[newSid] = {
           ...prev,
           runName: "",
+          exportModel: "",
           sessionTestResult: null,
           draftSlots: (prev.draftSlots || []).map(s => ({
             worldId: s.worldId,
@@ -6133,7 +6147,13 @@
         if (hwVal) metaBits.push(hwVal);
         if (passesN > 0) metaBits.push(`${passesN} pass${passesN === 1 ? "" : "es"}`);
         if (callsN > 0) metaBits.push(`${callsN} call${callsN === 1 ? "" : "s"}`);
-        metaBits.push("Voxel Art Benchmark");
+        const isBitmapShot = Boolean(
+          (ctxObj.win && ctxObj.win.__BITMAP_WORLD__) ||
+          (lastState && (lastState.track === "bitmap" || lastState.kind === "bitmap")) ||
+          (trackSelect && trackSelect.value === "bitmap") ||
+          (trackSelect && trackSelect.value === "custom" && customKindSelect && customKindSelect.value === "bitmap")
+        );
+        metaBits.push(isBitmapShot ? "HD-2D Bitmap Benchmark" : "Voxel Art Benchmark");
         if (metaBits.length) {
           c.font = `500 ${Math.round(13.5 * sc)}px ${monoFont}`;
           c.fillStyle = "#8a9bb8";
@@ -6144,7 +6164,7 @@
 
         // Right block: Per-world telemetry KPI columns (only populate available stats)
         const kpis = [];
-        if (liveVoxels > 0) kpis.push({ label: "VOXELS", val: liveVoxels.toLocaleString(), color: "#7dd3fc" });
+        if (liveVoxels > 0) kpis.push({ label: isBitmapShot ? "BITMAP PX" : "VOXELS", val: liveVoxels.toLocaleString(), color: "#7dd3fc" });
         if (outTokens > 0) kpis.push({ label: "OUTPUT TOKENS", val: outTokens.toLocaleString(), color: "#f1f5f9" });
         if (decodeRate > 0) kpis.push({ label: "DECODE", val: `${decodeRate.toFixed(1)} t/s`, color: "#f5cd7e" });
         if (prefillRate > 0) kpis.push({ label: "PREFILL", val: fmtPrefillRate(prefillRate), color: "#c4b5fd" });
@@ -6591,15 +6611,25 @@
       const p = promptStyleSelect.value || "creative";
       const track = trackSelect ? trackSelect.value : "art";
       const isAnimTrack = track === "animation" || (track === "custom" && customKindSelect && customKindSelect.value === "animation");
+      const isBitmapTrack = track === "bitmap" || (track === "custom" && customKindSelect && customKindSelect.value === "bitmap");
+      document.title = isBitmapTrack
+        ? "Bitmap Arena — HD-2D Live Mission Control"
+        : "Voxel Arena — 24-Agent Live Mission Control";
       modeHintBadge.textContent = m;
       if (m === "fixed-engine" && isAnimTrack) {
         modeHintText.textContent = "Locked animation reference engine (src-anim/); agents author animated scene JS at t=0 with motion verification.";
+      } else if (m === "fixed-engine" && isBitmapTrack) {
+        modeHintText.textContent = "Locked HD-2D Pixel Forge bitmap engine (src-bitmap/); agents author procedural pixel-art bitmaps, sprites & 3D diorama JS at t=0.";
       } else {
         modeHintText.textContent = MODE_DESCRIPTIONS[m] || "";
       }
       if (track === "custom") {
-        promptHintBadge.textContent = customKindSelect && customKindSelect.value === "animation" ? "custom animation" : "custom prompt";
+        const ck = customKindSelect ? customKindSelect.value : "art";
+        promptHintBadge.textContent = ck === "animation" ? "custom animation" : (ck === "bitmap" ? "custom bitmap" : "custom prompt");
         promptHintText.textContent = "Your custom prompt runs across 1..N seeded copies using the full benchmark & verification pipeline.";
+      } else if (track === "bitmap") {
+        promptHintBadge.textContent = `HD-2D bitmap · ${p}`;
+        promptHintText.textContent = "Same 24 world themes reimagined as Octopath-style HD-2D pixel-art bitmap 3D worlds with nearest-neighbor textures & animated sprites.";
       } else if (track === "animation") {
         promptHintBadge.textContent = "animation prompt";
         promptHintText.textContent = "Open voxel animation prompt (soccer-super-goal) with continuous frame-motion verification & 4-beat storyboards.";
@@ -6729,7 +6759,7 @@
         track,
         custom_prompt: track === "custom" ? customPrompt : "",
         custom_title: track === "custom" ? customTitle : "",
-        custom_kind: track === "custom" ? customKind : (track === "animation" ? "animation" : "art"),
+        custom_kind: track === "custom" ? customKind : (track === "animation" ? "animation" : (track === "bitmap" ? "bitmap" : "art")),
         prompt_style: promptStyleSelect.value,
         model: isMulti ? "" : modelInput.value.trim(),
         export_model: exportModelInput.value.trim(),
@@ -6832,6 +6862,13 @@
     function syncExportModelFieldStyle() {
       const hasAlias = Boolean((exportModelInput.value || "").trim());
       exportModelField.classList.toggle("export-alias-active", hasAlias);
+    }
+
+    function clearStaleExportAlias() {
+      if (exportModelInput && exportModelInput.value.trim() && (!lastState || !lastState.running)) {
+        exportModelInput.value = "";
+        syncExportModelFieldStyle();
+      }
     }
 
     async function syncExportModelToServer() {
@@ -7301,10 +7338,12 @@
       });
       promptStyleSelect.addEventListener("change", syncModeAndPromptHints);
       backendSelect.addEventListener("change", () => {
+        clearStaleExportAlias();
         syncBackendUI({ applyToSlots: true });
         clearActiveSessionTestResults();
       });
       piProviderSelect.addEventListener("change", () => {
+        clearStaleExportAlias();
         piSamplingManual = false;
         const cliBk = cliBackendFromProviderVal(piProviderSelect.value);
         if (cliBk) {
@@ -7329,6 +7368,7 @@
         if (previewingDraft && (!lastState || !lastState.running)) buildPanes([]);
       });
       piModelSelect.addEventListener("change", () => {
+        clearStaleExportAlias();
         const cliBk = cliBackendFromProviderVal(piProviderSelect.value);
         if (cliBk) {
           modelInput.value = piModelSelect.value || "";
@@ -7342,6 +7382,7 @@
       });
       modelInput.addEventListener("input", () => clearActiveSessionTestResults());
       modelInput.addEventListener("change", () => {
+        clearStaleExportAlias();
         if (backendSelect.value === "pi") {
           applyPiModelDefaults({ force: false });
         } else if (cliBackendFromProviderVal(piProviderSelect.value)) {
@@ -7683,6 +7724,7 @@
             <div class="run-card-id-row">
               <span class="run-card-id" title="Click to copy Run ID (${escHtml(r.path)})">${escHtml(r.run_id)}</span>
               <span class="run-tag mode-${escHtml(r.mode)}">${escHtml(r.mode)}</span>
+              ${(r.kind === "bitmap" || r.track === "bitmap") ? `<span class="run-tag" style="color:#7dd3fc;border-color:rgba(125,211,252,0.4);background:rgba(56,189,248,0.12)">HD-2D bitmap</span>` : ""}
               <span class="run-tag">${escHtml(r.prompt_style || "creative")}</span>
               ${r.source === "examples" ? `<span class="run-tag src-example">example</span>` : ""}
               ${r.effort ? `<span class="run-tag">${escHtml(r.effort)}</span>` : ""}
@@ -7698,7 +7740,7 @@
           <div class="run-card-meta">
             <span><strong>${escHtml(r.model)}</strong>${r.export_model ? ` <span class="run-tag mode-studio" title="Exported images &amp; videos use this stealth alias">export: ${escHtml(r.export_model)}</span>` : ""}${r.hardware ? ` · ${escHtml(r.hardware)}` : ""}</span>
             <span class="${builtCls}"><strong>${r.built_count}/${r.world_count}</strong> worlds</span>
-            ${r.rendered_voxels > 0 ? `<span><strong>${Number(r.rendered_voxels).toLocaleString()}</strong> voxels</span>` : ""}
+            ${r.rendered_voxels > 0 ? `<span><strong>${Number(r.rendered_voxels).toLocaleString()}</strong> ${(r.kind === "bitmap" || r.track === "bitmap") ? "bitmap px" : "voxels"}</span>` : ""}
             ${r.output_tokens > 0 ? `<span><strong>${Number(r.output_tokens).toLocaleString()}</strong> tok</span>` : ""}
             ${r.parallel_tok_s > 0 ? `<span><strong>${Number(r.parallel_tok_s).toFixed(1)}</strong> tok/s</span>` : ""}
             ${r.prefill_tok_s > 0 ? `<span>pf <strong>${fmtCompactTokS(r.prefill_tok_s)}</strong> t/s</span>` : ""}
@@ -8036,7 +8078,7 @@
         item.innerHTML = `
           <div class="cmp-run-item-main">
             <div class="cmp-run-item-title">${escHtml(displayLabel)}${r.effort ? ` <span class="run-tag">${escHtml(r.effort)}</span>` : ""}</div>
-            <div class="cmp-run-item-sub">${escHtml(r.run_id)} · ${escHtml(r.mode)} · ${r.built_count}/${r.world_count}w${r.rendered_voxels ? ` · ${Number(r.rendered_voxels).toLocaleString()} vox` : ""}</div>
+            <div class="cmp-run-item-sub">${escHtml(r.run_id)} · ${escHtml(r.mode)} · ${r.built_count}/${r.world_count}w${r.rendered_voxels ? ` · ${Number(r.rendered_voxels).toLocaleString()} ${(r.kind === "bitmap" || r.track === "bitmap") ? "px" : "vox"}` : ""}</div>
           </div>
           <div class="run-card-actions">${badgeHtml}</div>
         `;

@@ -11,6 +11,7 @@ ROOT = Path(__file__).resolve().parents[1]
 root = ROOT  # Legacy alias used by prepare_run.py and test_build_log.py
 SRC = ROOT / "src"
 SRC_ANIM = ROOT / "src-anim"
+SRC_BITMAP = ROOT / "src-bitmap"
 RUN = catalog.load_run_config(ROOT)
 WORLDS = catalog.world_tuples(ROOT)
 worlds = [(wid, title) for _, wid, title in WORLDS]
@@ -22,6 +23,8 @@ def _resolve_src_dir(base_root, run_cfg=None):
         return candidate
     if catalog.is_animation_world(run_cfg=run_cfg) and (SRC_ANIM / "frame.html").is_file():
         return SRC_ANIM
+    if catalog.is_bitmap_world(run_cfg=run_cfg) and (SRC_BITMAP / "frame.html").is_file():
+        return SRC_BITMAP
     return SRC
 
 

@@ -64,6 +64,13 @@ FIXED_ANIM_ENGINE_MAP = [
     ("docs/ANIMATION_SCENE_GUIDE.md", "docs/SCENE_GUIDE.md"),
 ]
 
+FIXED_BITMAP_ENGINE_MAP = [
+    ("src-bitmap/frame.html", "src/frame.html"),
+    ("src-bitmap/engine.js", "src/engine.js"),
+    ("src-bitmap/controls.js", "src/controls.js"),
+    ("docs/BITMAP_SCENE_GUIDE.md", "docs/SCENE_GUIDE.md"),
+]
+
 
 def build_start_md(
     world_list,
@@ -73,8 +80,17 @@ def build_start_md(
     prompt_style=catalog.DEFAULT_PROMPT_STYLE,
     model="",
     effort="",
+    track=catalog.DEFAULT_TRACK,
+    run_kind="art",
 ):
     n = len(world_list)
+    is_bitmap = run_kind == "bitmap" or track == "bitmap"
+    is_anim = run_kind == "animation" or track == "animation"
+    bench_heading = (
+        f"Fresh {n}-World HD-2D Bitmap Benchmark Run"
+        if is_bitmap
+        else (f"Fresh {n}-World Voxel Animation Benchmark Run" if is_anim else f"Fresh {n}-World Voxel Benchmark Run")
+    )
     ids_line = ", ".join(w["id"] for w in world_list)
     model_line = f"- **Model**: `{model}`\n" if model else ""
     effort_line = f"- **Effort level**: `{effort}`\n" if effort else ""
@@ -122,7 +138,7 @@ def build_start_md(
         else ""
     )
 
-    return f"""# Fresh {n}-World Voxel Benchmark Run
+    return f"""# {bench_heading}
 
 Read `AGENTS.md` and complete the full benchmark here. Use only this folder as your project. Do not modify `worlds.json`, `index.html`, or any `<world-id>/prompt.md`.
 
@@ -257,11 +273,24 @@ def prepare(
         or (track == "custom" and custom_kind == "animation")
         or (n > 0 and all(catalog.is_animation_world(w) for w in selected))
     )
-    run_kind = "animation" if is_anim_run else "art"
+    is_bitmap_run = (
+        not is_anim_run
+        and (
+            track == "bitmap"
+            or (track == "custom" and custom_kind == "bitmap")
+            or (n > 0 and all(catalog.is_bitmap_world(w) for w in selected))
+        )
+    )
+    if is_bitmap_run:
+        for w in selected:
+            w["kind"] = "bitmap"
+    run_kind = "animation" if is_anim_run else ("bitmap" if is_bitmap_run else "art")
     if not clean_custom_prompt and any(w.get("custom") for w in selected):
         track = "custom"
     elif track == "art" and is_anim_run:
         track = "animation"
+    elif track == "art" and is_bitmap_run:
+        track = "bitmap"
 
     parallel_agents = min(n, catalog.DEFAULT_PARALLEL) if parallel is None else int(parallel)
     if parallel_agents < 1:
@@ -283,6 +312,8 @@ def prepare(
     if mode == "fixed-engine":
         if is_anim_run and (ROOT / "src-anim" / "frame.html").is_file():
             copy_list.extend(STUDIO_TOOL_FILES)
+        elif is_bitmap_run and (ROOT / "src-bitmap" / "frame.html").is_file():
+            copy_list.extend(STUDIO_TOOL_FILES)
         else:
             copy_list.extend(FIXED_ENGINE_FILES)
     elif mode == "studio":
@@ -300,6 +331,14 @@ def prepare(
 
     if mode == "fixed-engine" and is_anim_run and (ROOT / "src-anim" / "frame.html").is_file():
         for src_rel, dst_rel in FIXED_ANIM_ENGINE_MAP:
+            src = ROOT / src_rel
+            if not src.exists():
+                continue
+            dst = dest / dst_rel
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(src, dst)
+    elif mode == "fixed-engine" and is_bitmap_run and (ROOT / "src-bitmap" / "frame.html").is_file():
+        for src_rel, dst_rel in FIXED_BITMAP_ENGINE_MAP:
             src = ROOT / src_rel
             if not src.exists():
                 continue
@@ -379,7 +418,7 @@ def prepare(
                     "title": w["title"],
                     "variant": w.get("variant"),
                     "seed": w.get("seed"),
-                    "kind": w.get("kind") if w.get("kind") == "animation" else None,
+                    "kind": w.get("kind") if w.get("kind") in ("animation", "bitmap") else None,
                     "custom": True if w.get("custom") else None,
                     "prompt": w.get("prompt") if w.get("custom") else None,
                     "backend": w.get("backend"),
@@ -405,6 +444,8 @@ def prepare(
             prompt_style=prompt_style,
             model=display_model,
             effort=catalog.resolve_run_effort(run_cfg, fallback_model=model),
+            track=track,
+            run_kind=run_kind,
         ),
         encoding="utf-8",
     )

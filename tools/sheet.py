@@ -178,14 +178,34 @@ def render_sheet(stats_path=None, heroes_dir=None, out_path=None, width=3840):
     mode = s.get("mode", "studio")
     prompt_style = (s.get("prompt_style") or catalog.DEFAULT_PROMPT_STYLE).strip().lower()
     prompt_badge = f"  ·  {prompt_style.upper()} PROMPTS" if prompt_style != "standard" else ""
-    bench_title = s.get("benchmark") or catalog.benchmark_title(n)
+    run_cfg = catalog.load_run_config(stats_path.parent)
+    is_bitmap = (
+        catalog.is_bitmap_world(run_cfg=s)
+        or catalog.is_bitmap_world(run_cfg=run_cfg)
+        or ("bitmap" in str(s.get("benchmark") or "").lower())
+    )
+    is_anim = (
+        not is_bitmap
+        and (
+            catalog.is_animation_world(run_cfg=s)
+            or catalog.is_animation_world(run_cfg=run_cfg)
+        )
+    )
+    run_track = s.get("track") or run_cfg.get("track") or ("bitmap" if is_bitmap else ("animation" if is_anim else "art"))
+    run_kind = "bitmap" if is_bitmap else ("animation" if is_anim else "art")
+    bench_title = s.get("benchmark") or catalog.benchmark_title(n, track=run_track, kind=run_kind)
+    eyebrow_study = (
+        "AUTONOMOUS HD-2D BITMAP STUDY"
+        if is_bitmap
+        else ("AUTONOMOUS VOXEL ANIMATION STUDY" if is_anim else "AUTONOMOUS VOXEL SCENE STUDY")
+    )
 
     # ---------------- header
     tracked(
         draw,
         MX,
         72,
-        f"AUTONOMOUS VOXEL SCENE STUDY  /  {n} WORLDS  ·  {parallel_agents} PARALLEL AGENTS  ·  {mode.upper()}{prompt_badge}",
+        f"{eyebrow_study}  /  {n} WORLDS  ·  {parallel_agents} PARALLEL AGENTS  ·  {mode.upper()}{prompt_badge}",
         font(18, "demi"),
         (196, 188, 172),
         3.2,
@@ -215,7 +235,7 @@ def render_sheet(stats_path=None, heroes_dir=None, out_path=None, width=3840):
     )
     parallel_rate = totals.get("parallel_tok_s", 0.0)
     stat_blocks = [
-        ("RENDERED VOXELS", f"{totals.get('rendered_voxels', 0):,}", WHITE),
+        ("BITMAP PIXELS" if is_bitmap else "RENDERED VOXELS", f"{totals.get('rendered_voxels', 0):,}", WHITE),
         ("OUTPUT TOKENS", f"{totals.get('output_tokens', 0):,}", WHITE),
         ("PARALLEL THROUGHPUT", f"{parallel_rate:.1f} tok/s" if parallel_rate else totals.get("duration_label", "—"), WHITE),
         ("BROWSER ERRORS", f"{err_total}", GREEN if err_total == 0 else (255, 130, 120)),
@@ -303,8 +323,9 @@ def render_sheet(stats_path=None, heroes_dir=None, out_path=None, width=3840):
 
         sy = cy + (64 if compact else 80)
         scene_errs = scene.get("console_errors", 0) + scene.get("page_errors", 0) + scene.get("browser_errors", 0)
+        count_lab = ("px" if compact else "bitmap px") if is_bitmap else ("vox" if compact else "voxels")
         parts = [
-            (f"{scene.get('rendered_voxels', 0):,}", WHITE, "vox" if compact else "voxels"),
+            (f"{scene.get('rendered_voxels', 0):,}", WHITE, count_lab),
             (f"{scene.get('output_tokens', 0):,}", WHITE, "tok" if compact else "output tokens"),
         ]
         if scene.get("model_tok_s"):
@@ -338,8 +359,13 @@ def render_sheet(stats_path=None, heroes_dir=None, out_path=None, width=3840):
         if isinstance(totals.get("cache_hit_ratio"), (int, float)) and totals["cache_hit_ratio"] > 0
         else ""
     )
+    count_method_line = (
+        "Bitmap pixels are the total procedural pixel-art texels authored across textures and animated sprite frames in each HD-2D world."
+        if is_bitmap
+        else "Voxels are the live instanced-cuboid count reported by the final renderer for each world; scenery and animated blocks count once across shadow and reflection passes."
+    )
     method_lines = [
-        "Voxels are the live instanced-cuboid count reported by the final renderer for each world; scenery and animated blocks count once across shadow and reflection passes.",
+        count_method_line,
         f"Output tokens total {totals.get('output_tokens', 0):,} across {totals.get('model_calls', 0)} model calls ({s.get('token_measurement', 'provider usage / cl100k_base')}).",
         f"Throughput: {per_agent_rate:.1f} tok/s per agent{rate_range}. Effective parallel throughput: {parallel_rate:.1f} tok/s over {totals.get('agent_team_wall_label', '—')} team wall ({totals.get('full_run_tok_s', 0.0):.1f} tok/s full run).{peak_note}{cache_note}",
         f"Benchmark config: {n} worlds · {parallel_agents} parallel agents · mode={mode}. End-to-end wall clock: {totals.get('duration_label', '—')} (excludes media capture and verification).",
@@ -363,7 +389,15 @@ def render_sheet(stats_path=None, heroes_dir=None, out_path=None, width=3840):
             f"{totals.get('output_tokens', 0):,} tok · {totals.get('model_calls', 0)} calls · "
             f"{per_agent_rate:.1f} tok/s/agent · {parallel_rate:.1f} tok/s parallel · {totals.get('duration_label', '—')}",
         ),
-        ("RENDERER", s.get("renderer", "WebGL 2 · instanced cuboids · shadows · reflections · bloom · FXAA")),
+        (
+            "RENDERER",
+            s.get(
+                "renderer",
+                "WebGL 2 · HD-2D pixel-art bitmaps · 2.5D billboards · shadows · bloom · tilt-shift"
+                if is_bitmap
+                else "WebGL 2 · instanced cuboids · shadows · reflections · bloom · FXAA",
+            ),
+        ),
         ("DELIVERABLES", f"contact-sheet.png · {n}× showcase.mp4 · highlight-reel.mp4 · benchmark-stats.json"),
         ("GRID", f"{W} × {H} ({cols} × {rows}) · tools/build.py · verify.py · capture.py · stats.py · sheet.py · film.py"),
     ]

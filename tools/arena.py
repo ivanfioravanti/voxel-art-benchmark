@@ -417,6 +417,8 @@ def _summarize_local_run(root, run_dir, source):
     prompt_style = str(run_cfg.get("prompt_style") or stats_obj.get("prompt_style") or catalog.DEFAULT_PROMPT_STYLE)
     sampling = run_cfg.get("sampling") or stats_obj.get("sampling") or {}
     effort = str(sampling.get("effort") or sampling.get("thinking") or "")
+    run_track = str(run_cfg.get("track") or stats_obj.get("track") or ("bitmap" if catalog.is_bitmap_world(run_cfg=run_cfg) or catalog.is_bitmap_world(run_cfg=stats_obj) else ("animation" if catalog.is_animation_world(run_cfg=run_cfg) or catalog.is_animation_world(run_cfg=stats_obj) else "art")))
+    run_kind = str(run_cfg.get("kind") or stats_obj.get("kind") or ("bitmap" if run_track == "bitmap" else ("animation" if run_track == "animation" else "art")))
 
     return {
         "run_id": str(run_cfg.get("run") or stats_obj.get("run") or run_dir.name),
@@ -429,6 +431,8 @@ def _summarize_local_run(root, run_dir, source):
         "hardware": hardware,
         "mode": mode,
         "prompt_style": prompt_style,
+        "track": run_track,
+        "kind": run_kind,
         "effort": effort,
         "world_count": world_count,
         "parallel_agents": parallel_agents,
@@ -1059,6 +1063,7 @@ def build_worker_prompt(
     seed = world.get("seed")
     variant = world.get("variant")
     is_anim = catalog.is_animation_world(world)
+    is_bmp = catalog.is_bitmap_world(world)
     is_custom = bool(world.get("custom"))
     target_file = f"{wid}/index.html" if mode == "scratch" else f"src/{wid}.js"
     if max_passes:
@@ -1076,6 +1081,10 @@ def build_worker_prompt(
     if is_anim:
         creative_note = (
             " Invent expressive articulated character/object motion, choreography, lighting atmosphere, and dynamic camera direction to bring the animation prompt to life."
+        )
+    elif is_bmp:
+        creative_note = (
+            " Craft rich procedural pixel-art bitmaps (tiled brick/wood/stone/roof textures, emissive windows, animated multi-frame pixel sprites, layered billboards & crossed foliage, sculpted terrain, dynamic point lights, and atmospheric HD-2D lighting)."
         )
     elif is_custom:
         creative_note = (
@@ -1104,6 +1113,13 @@ def build_worker_prompt(
                 f"(expose `window.__VOXEL_ANIM__` with `ready: true`, `count`, `duration`, `setTime(seconds)`, and `setHudVisible(visible)` so multi-timestamp verification, storyboard previews, and MP4 filming work cleanly; also support `?capture` and `H` to hide UI overlays). "
                 f"Visually inspect your animation beats via `python3 tools/preview.py {wid}` (read the compact `.captures/agents/{wid}/strip.jpg` 4-beat storyboard and `hero.jpg` — avoid reading large PNGs like `hero.png`, and do NOT waste turns writing custom screenshot scripts)."
             )
+        elif is_bmp:
+            extra = (
+                f"Build a completely self-contained single-file HTML HD-2D pixel-art bitmap 3D world at `{target_file}` "
+                f"using procedural nearest-neighbor pixel-art bitmaps and animated sprites on 3D geometry/billboards with lighting, shadows, and orbit controls "
+                f"(expose `window.__VOXEL_BENCH__` with `ready: true`, `count`, `shots`, `setShot(index)`, and `setHudVisible(visible)` so multi-angle previews and filming work cleanly). "
+                f"Visually inspect your scene via `python3 tools/preview.py {wid}` (read the compact `.captures/agents/{wid}/strip.jpg` and `hero.jpg` — avoid reading large PNGs like `hero.png`, and do NOT waste turns writing custom screenshot scripts)."
+            )
         else:
             extra = (
                 f"Build a completely self-contained single-file HTML voxel scene at `{target_file}` "
@@ -1111,8 +1127,9 @@ def build_worker_prompt(
                 f"Visually inspect your scene via `python3 tools/preview.py {wid}` (read the compact `.captures/agents/{wid}/strip.jpg` and `hero.jpg` — avoid reading large PNGs like `hero.png`, and do NOT waste turns writing custom screenshot scripts)."
             )
     else:
+        eng_kind_lbl = "animation " if is_anim else ("HD-2D bitmap " if is_bmp else "")
         extra = (
-            f"Read `docs/SCENE_GUIDE.md` and author `{target_file}` for the shared {'animation ' if is_anim else ''}engine. "
+            f"Read `docs/SCENE_GUIDE.md` and author `{target_file}` for the shared {eng_kind_lbl}engine. "
             f"Build and preview via `python3 tools/preview.py {wid}` (inspect compact `.captures/agents/{wid}/strip.jpg` and `hero.jpg` rather than lossless `hero.png` to keep vision requests fast)."
         )
     model_str = str(model or "").strip()
@@ -2663,7 +2680,7 @@ class ArenaManager:
             raise ValueError(f"Unsupported track: {track!r} (supported: {', '.join(catalog.VALID_TRACKS)})")
         custom_prompt = str(params.get("custom_prompt") or "").strip()
         custom_title = str(params.get("custom_title") or "").strip()
-        custom_kind = str(params.get("custom_kind") or ("animation" if track == "animation" else "art")).strip().lower()
+        custom_kind = str(params.get("custom_kind") or ("animation" if track == "animation" else ("bitmap" if track == "bitmap" else "art"))).strip().lower()
         if custom_kind not in catalog.VALID_KINDS:
             raise ValueError(f"Unsupported custom_kind: {custom_kind!r}")
         if track == "custom" and not custom_prompt and not params.get("worlds"):
@@ -2748,6 +2765,9 @@ class ArenaManager:
             selected = catalog.select_worlds(combined_w, count=count, select=select, allow_duplicates=True, seeds=seeds)
         else:
             selected = catalog.select_worlds(self.catalog_worlds(), count=count, select=None, allow_duplicates=True, seeds=seeds)
+        if track == "bitmap":
+            for w in selected:
+                w["kind"] = "bitmap"
         if len(selected) > MAX_AGENTS:
             selected = selected[:MAX_AGENTS]
 
@@ -3780,7 +3800,7 @@ class ArenaManager:
                     prompt_style=self.prompt_style,
                     model=display_model,
                     effort=effort,
-                    kind=self.custom_kind if self.track in ("animation", "custom") else "art",
+                    kind=self.custom_kind if self.track in ("animation", "bitmap", "custom") else "art",
                 )
             else:
                 display_model = self.export_model or eff_model or ENGINE_LABELS.get(eff_backend, eff_backend)
@@ -4405,6 +4425,56 @@ class ArenaManager:
             plan.append(("index", [py, "tools/judge.py", "index"], self.root))
         return plan
 
+    def _upgrade_run_tools(self, target_dir):
+        """Refresh copied post-production scripts in an existing run dir when newer fixes exist."""
+        if not target_dir:
+            return
+        run_dir = Path(target_dir).resolve()
+        if run_dir == self.root.resolve() or not run_dir.is_dir():
+            return
+        tools_dir = run_dir / "tools"
+        if not tools_dir.is_dir():
+            return
+        checks = {
+            "catalog.py": "resolve_export_model",
+            "film_overlay.js": "worldPresentFn",
+            "film.py": "_is_bitmap_run",
+            "sheet.py": "is_bitmap",
+            "stats.py": "is_bitmap",
+        }
+        needs_upgrade = False
+        for rel_name, marker in checks.items():
+            dst_f = tools_dir / rel_name
+            if dst_f.is_file():
+                try:
+                    if marker not in dst_f.read_text(encoding="utf-8", errors="ignore"):
+                        needs_upgrade = True
+                        break
+                except Exception:
+                    pass
+        if needs_upgrade:
+            for rel_name in ("catalog.py", "build.py", "stats.py", "sheet.py", "film.py", "film_overlay.js"):
+                src_f = self.root / "tools" / rel_name
+                dst_f = tools_dir / rel_name
+                if src_f.is_file() and (dst_f.is_file() or rel_name == "film_overlay.js"):
+                    try:
+                        shutil.copyfile(src_f, dst_f)
+                    except Exception:
+                        pass
+        # Also upgrade untouched fixed-engine HD-2D bitmap engine copy if it lacks present()
+        cfg_path = tools_dir / "run.json"
+        eng_dst = run_dir / "src" / "engine.js"
+        eng_src = self.root / "src-bitmap" / "engine.js"
+        if cfg_path.is_file() and eng_dst.is_file() and eng_src.is_file():
+            try:
+                cfg = json.loads(cfg_path.read_text(encoding="utf-8"))
+                if cfg.get("mode") == "fixed-engine" and catalog.is_bitmap_world(run_cfg=cfg):
+                    txt = eng_dst.read_text(encoding="utf-8", errors="ignore")
+                    if "pixel-forge-hd2d" in txt and "present(" not in txt:
+                        shutil.copyfile(eng_src, eng_dst)
+            except Exception:
+                pass
+
     def _sync_export_model_to_run_dir(self, target_dir, export_model, upgrade_tools=False):
         """Persist `export_model` to <target_dir>/tools/run.json (and upgrade legacy run scripts if needed)."""
         if not target_dir:
@@ -4426,21 +4496,8 @@ class ArenaManager:
                     os.replace(tmp, cfg_path)
             except Exception:
                 pass
-        if upgrade_tools and export_model:
-            cat_copy = run_dir / "tools" / "catalog.py"
-            try:
-                needs_upgrade = cat_copy.is_file() and "resolve_export_model" not in cat_copy.read_text(encoding="utf-8", errors="ignore")
-            except Exception:
-                needs_upgrade = False
-            if needs_upgrade:
-                for rel_name in ("catalog.py", "build.py", "stats.py", "sheet.py", "film.py"):
-                    src_f = self.root / "tools" / rel_name
-                    dst_f = run_dir / "tools" / rel_name
-                    if src_f.is_file() and dst_f.is_file():
-                        try:
-                            shutil.copyfile(src_f, dst_f)
-                        except Exception:
-                            pass
+        if upgrade_tools:
+            self._upgrade_run_tools(run_dir)
 
     def set_export_model(self, export_model):
         clean = str(export_model or "").strip()
@@ -4464,6 +4521,8 @@ class ArenaManager:
             active_export_model = self.export_model
         if export_model is not None or active_export_model:
             self._sync_export_model_to_run_dir(target_dir, active_export_model, upgrade_tools=True)
+        else:
+            self._upgrade_run_tools(target_dir)
         with self.lock:
             if self.postproc.get("status") == "running":
                 return dict(self.postproc)
@@ -5574,6 +5633,7 @@ def make_handler(manager, read_only_xr=False):
                         "animations": hub.catalog_animations(),
                         "custom_prompts": hub.list_custom_prompts(),
                         "has_anim_engine": (ROOT / "src-anim" / "frame.html").is_file(),
+                        "has_bitmap_engine": (ROOT / "src-bitmap" / "frame.html").is_file(),
                         "active_session_id": sess.session_id,
                         "sessions": sessions_info,
                         "state": sess.aggregate_snapshot(include_logs=True),

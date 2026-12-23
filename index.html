@@ -785,8 +785,13 @@
         activeScenes = catalogWorlds.slice(0, 16);
       }
 
+      const isBitmap = Boolean(
+        (data && (data.kind === "bitmap" || data.track === "bitmap" || /bitmap/i.test(data.benchmark || ""))) ||
+        (runCfg && (runCfg.kind === "bitmap" || runCfg.track === "bitmap" || /bitmap/i.test(runCfg.benchmark || "")))
+      );
+      window.__GALLERY_IS_BITMAP__ = isBitmap;
       const n = activeScenes.length;
-      benchTitle.textContent = (data && data.benchmark) || `${n}-World Voxel Art Benchmark`;
+      benchTitle.textContent = (data && data.benchmark) || (isBitmap ? `HD-2D Bitmap Benchmark (${n} ${n === 1 ? "World" : "Worlds"})` : `${n}-World Voxel Art Benchmark`);
       document.title = benchTitle.textContent;
 
       const shownModel = (data && (data.export_model || data.model)) || "";
@@ -816,7 +821,7 @@
       if (data && data.totals && !blindMode) {
         const t = data.totals;
         const parts = [
-          `${(t.rendered_voxels || 0).toLocaleString()} voxels`,
+          `${(t.rendered_voxels || 0).toLocaleString()} ${isBitmap ? "bitmap px" : "voxels"}`,
           `${((t.output_tokens || 0) / 1000).toFixed(1)}k output tokens`
         ];
         if (t.parallel_tok_s) parts.push(`${Number(t.parallel_tok_s).toFixed(1)} tok/s parallel`);
@@ -827,7 +832,7 @@
       } else if (blindMode) {
         headerSub.textContent = "Model labels hidden during blind evaluation";
       } else {
-        headerSub.textContent = `${n} configured voxel worlds · interactive viewer`;
+        headerSub.textContent = `${n} configured ${isBitmap ? "HD-2D bitmap" : "voxel"} worlds · interactive viewer`;
       }
 
       const sheetCandidates = [];
@@ -859,8 +864,9 @@
           const v = blindVotes[scene.id];
           if (v) statsHtml = `<div class="card-stats"><span class="mini-stat voted">Voted: ${v}</span></div>`;
         } else if (st) {
+          const isBmp = Boolean(window.__GALLERY_IS_BITMAP__);
           const pills = [
-            `<span class="mini-stat">${(st.rendered_voxels || 0).toLocaleString()} vox</span>`,
+            `<span class="mini-stat">${(st.rendered_voxels || 0).toLocaleString()} ${isBmp ? "px" : "vox"}</span>`,
             `<span class="mini-stat">${((st.output_tokens || 0) / 1000).toFixed(1)}k tok</span>`
           ];
           if (st.duration_label) pills.push(`<span class="mini-stat">${st.duration_label}</span>`);
@@ -874,7 +880,7 @@
               <span class="card-num">${scene.index}</span>
               <span class="card-title">${scene.title}</span>
             </div>
-            <span class="tag">${scene.tag || "Voxel"}</span>
+            <span class="tag">${scene.tag || (window.__GALLERY_IS_BITMAP__ ? "Bitmap" : "Voxel")}</span>
           </div>
           <div class="card-desc">${scene.desc || ""}</div>
           ${statsHtml}
