@@ -3206,6 +3206,34 @@ class MultiSessionArenaTests(unittest.TestCase):
         for bk, expected_bin in (("pi", "pi"), ("codex", "codex"), ("claude", "claude"), ("agy", "agy"), ("gemini", "gemini")):
             cmd = arena.build_command(bk, "test prompt", world_stub, catalog.ROOT, model="test-m", thinking="high")
             self.assertEqual(cmd[0], expected_bin)
+            if bk == "codex":
+                self.assertNotIn("--trust", cmd)
+
+        # Codex JSONL events & stdin stderr banner parsing
+        self.assertEqual(
+            arena.parse_stream_event("Reading additional input from stdin. Close stdin to start the turn.", json_only=True)["kind"],
+            "ignore",
+        )
+        ev_ts = arena.parse_stream_event('{"type":"turn.started"}', json_only=True)
+        self.assertEqual(ev_ts["kind"], "turn_start")
+        ev_msg = arena.parse_stream_event(
+            '{"type":"item.completed","item":{"id":"item_0","type":"agent_message","text":"PONG"}}',
+            json_only=True,
+        )
+        self.assertEqual(ev_msg["kind"], "delta")
+        self.assertEqual(ev_msg["text"].strip(), "PONG")
+        ev_cmd = arena.parse_stream_event(
+            '{"type":"item.started","item":{"id":"item_1","type":"command_execution","command":"ls -la"}}',
+            json_only=True,
+        )
+        self.assertEqual(ev_cmd["kind"], "log")
+        self.assertIn("ls -la", ev_cmd["text"])
+        ev_usage = arena.parse_stream_event(
+            '{"type":"turn.completed","usage":{"input_tokens":17651,"cached_input_tokens":11008,"output_tokens":6}}',
+            json_only=True,
+        )
+        self.assertEqual(ev_usage["kind"], "usage")
+        self.assertEqual(ev_usage["usage"], {"output": 6, "input": 6643, "cache": 11008})
 
         # 6. ArenaManager demo runs work for both animation track and custom prompt track
         mgr = arena.ArenaManager(root=catalog.ROOT)
@@ -3586,6 +3614,105 @@ class MultiSessionArenaTests(unittest.TestCase):
             self.assertIn(token, html_txt)
         gitignore_txt = (catalog.ROOT / ".gitignore").read_text(encoding="utf-8")
         self.assertIn("custom-prompts.json", gitignore_txt)
+
+    def test_first_person_walk_preview_injection_and_endpoints(self):
+        import io
+        from unittest import mock
+
+        # 1. Static runtime & engine hooks exist
+        self.assertTrue(arena.WALK_JS.is_file())
+        walk_js = arena.WALK_JS.read_text(encoding="utf-8")
+        for token in (
+            "SpatialBoxes",
+            "createVoxelForgeAdapter",
+            "createVoxelAnimAdapter",
+            "createThreeAdapter",
+            "voxel-walk-toggle",
+            "voxel-walk-state",
+            "window.__VOXEL_WALK__",
+        ):
+            self.assertIn(token, walk_js)
+
+        self.assertIn("staticBytes,", (catalog.ROOT / "src" / "engine.js").read_text(encoding="utf-8"))
+        self.assertIn("setFirstPerson(", (catalog.ROOT / "src-anim" / "engine.js").read_text(encoding="utf-8"))
+
+        # 2. inject_walk_html augments archived Voxel Forge HTML in memory without modifying disk
+        ex_castle = catalog.ROOT / "examples" / "deepseek-v4.1-flash-24w" / "medieval-castle" / "index.html"
+        if ex_castle.is_file():
+            raw = ex_castle.read_bytes()
+            patched = arena.inject_walk_html(raw).decode("utf-8")
+            self.assertIn("/walk/voxel-walk.js", patched)
+            self.assertIn("api._xr =", patched)
+            self.assertIn("staticBytes", patched)
+            self.assertIn("waterLevel", patched)
+
+        # 3. HTTP endpoints serve /walk/voxel-walk.js and respect ?capture=1 vs ?xr=1 vs default walk preview
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            world_dir = root / "medieval-castle"
+            world_dir.mkdir(parents=True)
+            (world_dir / "index.html").write_text(
+                "<!doctype html><html><body><canvas id='stage'></canvas></body></html>",
+                encoding="utf-8",
+            )
+            hub = arena.ArenaHub(root=root)
+            try:
+                handler_cls = arena.make_handler(hub)
+                ro_cls = arena.make_handler(hub, read_only_xr=True)
+
+                def _get(cls, path):
+                    h = cls.__new__(cls)
+                    h.path = path
+                    h.headers = {}
+                    h.rfile = io.BytesIO(b"")
+                    h.wfile = io.BytesIO()
+                    h.server = mock.Mock(read_only_xr=(cls is ro_cls), xr_info=None)
+                    status_box = {}
+                    h.send_response = lambda code, msg=None: status_box.setdefault("code", int(code))
+                    h.send_header = lambda k, v: None
+                    h.end_headers = lambda: None
+                    h.send_error = lambda code, msg=None: status_box.setdefault("code", int(code))
+                    h.do_GET()
+                    return status_box.get("code"), h.wfile.getvalue().decode("utf-8", errors="replace")
+
+                # /walk/voxel-walk.js accessible on both main & read-only sidecar servers
+                code, js_body = _get(handler_cls, "/walk/voxel-walk.js")
+                self.assertEqual(code, 200)
+                self.assertIn("__VOXEL_WALK__", js_body)
+                code_ro, js_ro = _get(ro_cls, "/walk/voxel-walk.js")
+                self.assertEqual(code_ro, 200)
+                self.assertIn("__VOXEL_WALK__", js_ro)
+
+                # Default preview injects walk runtime
+                code, html_walk = _get(handler_cls, "/preview/medieval-castle/index.html")
+                self.assertEqual(code, 200)
+                self.assertIn("/walk/voxel-walk.js", html_walk)
+                self.assertNotIn("/xr/voxel-xr.js", html_walk)
+
+                # ?capture=1 keeps preview completely clean (no walk/XR injection)
+                code, html_cap = _get(handler_cls, "/preview/medieval-castle/index.html?capture=1")
+                self.assertEqual(code, 200)
+                self.assertNotIn("/walk/voxel-walk.js", html_cap)
+                self.assertNotIn("/xr/voxel-xr.js", html_cap)
+
+                # ?xr=1 injects WebXR runtime instead of walk runtime
+                code, html_xr = _get(handler_cls, "/preview/medieval-castle/index.html?xr=1")
+                self.assertEqual(code, 200)
+                self.assertIn("/xr/voxel-xr.js", html_xr)
+                self.assertNotIn("/walk/voxel-walk.js", html_xr)
+            finally:
+                hub.close_all()
+
+        # 4. Mission Control modal wires Walk Inside button & postMessage bridge
+        html_txt = arena.ARENA_HTML.read_text(encoding="utf-8")
+        for token in (
+            "modalWalkBtn",
+            "toggleModalWalk",
+            "voxel-walk-toggle",
+            "voxel-walk-state",
+            "voxel-walk-exit",
+        ):
+            self.assertIn(token, html_txt)
 
 
 if __name__ == "__main__":

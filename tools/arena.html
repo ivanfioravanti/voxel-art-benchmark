@@ -1706,7 +1706,8 @@
     }
     #saveCustomPromptBtn.saved,
     .hint-toggle-btn.saved,
-    #modalSavePromptBtn.saved {
+    #modalSavePromptBtn.saved,
+    #modalWalkBtn.active {
       border-color: rgba(52, 211, 153, 0.52);
       background: rgba(52, 211, 153, 0.14);
       color: #a7f3d0;
@@ -2796,20 +2797,20 @@
     <div id="piBar">
       <div id="piSourceMeta" class="pi-meta"><strong>Pi models.json</strong> — checking ~/.pi/agent/models.json…</div>
       <div class="pi-fields">
-        <div class="field">
+        <div class="field" title="Choose a CLI engine (Codex, Agy, Gemini, Claude) or a Pi models.json provider">
           <label for="piProviderSelect">Provider</label>
           <select id="piProviderSelect">
-            <option value="">auto (default)</option>
+            <option value="">Pi · auto (default)</option>
           </select>
         </div>
         <div class="field">
-          <label for="piModelSelect">Pi Model</label>
+          <label id="piModelLabel" for="piModelSelect">Model</label>
           <select id="piModelSelect">
             <option value="">custom / use Model box</option>
           </select>
         </div>
-        <div class="field">
-          <label for="piThinkingSelect">Thinking</label>
+        <div id="piThinkingField" class="field" title="Reasoning / thinking effort (Pi, Codex &amp; Agy)">
+          <label for="piThinkingSelect">Effort</label>
           <select id="piThinkingSelect">
             <option value="">default</option>
             <option value="off">off</option>
@@ -2821,15 +2822,15 @@
             <option value="max">max</option>
           </select>
         </div>
-        <div class="field" title="Sampling temperature (auto-selected from model defaults; avoid 0)">
+        <div id="piTempField" class="field" title="Sampling temperature (auto-selected from model defaults; avoid 0)">
           <label for="piTempInput">Temp</label>
           <input id="piTempInput" type="number" min="0" max="2" step="0.05" placeholder="auto" />
         </div>
-        <div class="field" title="Nucleus sampling top_p (auto-selected from model defaults)">
+        <div id="piTopPField" class="field" title="Nucleus sampling top_p (auto-selected from model defaults)">
           <label for="piTopPInput">Top-P</label>
           <input id="piTopPInput" type="number" min="0" max="1" step="0.01" placeholder="auto" />
         </div>
-        <div class="field" title="Top-K sampling (optional; auto-selected when model recommends it)">
+        <div id="piTopKField" class="field" title="Top-K sampling (optional; auto-selected when model recommends it)">
           <label for="piTopKInput">Top-K</label>
           <input id="piTopKInput" type="number" min="0" max="1000" step="1" placeholder="—" />
         </div>
@@ -2913,6 +2914,7 @@
         <div class="modal-actions">
           <button id="modalTabStream" class="btn active" type="button">Live Stream</button>
           <button id="modalTabPreview" class="btn" type="button">3D Preview</button>
+          <button id="modalWalkBtn" class="btn" type="button" title="Walk inside this voxel world in first person (WASD + click/drag look + Space jump + F fly)">🚶 Walk Inside</button>
           <button id="modalFullscreenBtn" class="btn" type="button" title="Toggle fullscreen 3D preview">⛶ Fullscreen</button>
           <button id="modalSavePromptBtn" class="btn hidden" type="button" title="Optional: save this custom prompt locally to custom-prompts.json for future reuse">💾 Save Prompt</button>
           <button id="modalSaveImgBtn" class="btn" type="button" title="Save annotated PNG screenshot with model, mode, voxels, tokens &amp; world stats">📷 Save PNG</button>
@@ -3183,10 +3185,15 @@
     const piBar = document.getElementById("piBar");
     const piSourceMeta = document.getElementById("piSourceMeta");
     const piProviderSelect = document.getElementById("piProviderSelect");
+    const piModelLabel = document.getElementById("piModelLabel");
     const piModelSelect = document.getElementById("piModelSelect");
+    const piThinkingField = document.getElementById("piThinkingField");
     const piThinkingSelect = document.getElementById("piThinkingSelect");
+    const piTempField = document.getElementById("piTempField");
     const piTempInput = document.getElementById("piTempInput");
+    const piTopPField = document.getElementById("piTopPField");
     const piTopPInput = document.getElementById("piTopPInput");
+    const piTopKField = document.getElementById("piTopKField");
     const piTopKInput = document.getElementById("piTopKInput");
     const piResetDefaultsBtn = document.getElementById("piResetDefaultsBtn");
     const piDefaultsNote = document.getElementById("piDefaultsNote");
@@ -3216,6 +3223,7 @@
     const modalPreview = document.getElementById("modalPreview");
     const modalTabStream = document.getElementById("modalTabStream");
     const modalTabPreview = document.getElementById("modalTabPreview");
+    const modalWalkBtn = document.getElementById("modalWalkBtn");
     const modalFullscreenBtn = document.getElementById("modalFullscreenBtn");
     const modalSavePromptBtn = document.getElementById("modalSavePromptBtn");
     const modalSaveImgBtn = document.getElementById("modalSaveImgBtn");
@@ -3243,6 +3251,26 @@
     let detectedBackends = { pi: false, codex: false, claude: false, agy: false, gemini: false, demo: true };
     const ENGINE_ORDER = ["pi", "codex", "agy", "gemini", "claude", "demo"];
     const ENGINE_LABELS = { pi: "Pi", codex: "Codex", agy: "Agy", gemini: "Gemini", claude: "Claude", demo: "Demo" };
+    const CLI_PROVIDER_PREFIX = "__cli__:";
+    const CLI_PROVIDER_ENGINES = ["codex", "agy", "gemini", "claude"];
+    const CLI_PROVIDER_LABELS = { codex: "Codex CLI", agy: "Agy CLI", gemini: "Gemini CLI", claude: "Claude Code" };
+    function cliBackendFromProviderVal(val) {
+      const s = String(val || "");
+      return s.startsWith(CLI_PROVIDER_PREFIX) ? s.slice(CLI_PROVIDER_PREFIX.length) : "";
+    }
+    function getEffectivePiProvider() {
+      const v = piProviderSelect ? piProviderSelect.value.trim() : "";
+      return cliBackendFromProviderVal(v) ? "" : v;
+    }
+    function getEffectivePiModel() {
+      if (!piModelSelect) return "";
+      return cliBackendFromProviderVal(piProviderSelect ? piProviderSelect.value : "") ? "" : piModelSelect.value.trim();
+    }
+    function shouldOpenProviderBar() {
+      const b = backendSelect ? backendSelect.value : "pi";
+      if (b !== "demo") return true;
+      return draftSlots.some(s => s.backend && s.backend !== "demo") || (modeSelect.value === "studio" && draftLead.backend && draftLead.backend !== "demo");
+    }
     let draftSlots = [];  // [{ worldId, seed, backend, model, provider, thinking, customModel, testResult }]
     let draftLead = { backend: "", model: "", provider: "", thinking: "", customModel: false, testResult: null };
     let maxAgents = 24;
@@ -3269,6 +3297,7 @@
     let lastState = null;
     let previewingDraft = false;
     let activeModalId = null;
+    let modalWalkActive = false;
 
     let currentGridCount = 24;
 
@@ -3673,6 +3702,9 @@
         if (data && typeof data === "object") {
           engineModelsCatalog = data;
           syncEngineModelSuggestions();
+          if (cliBackendFromProviderVal(piProviderSelect.value)) {
+            renderPiModelsForProvider(piProviderSelect.value, { autoSelect: false });
+          }
           if (previewingDraft && (!lastState || !lastState.running)) {
             buildPanes([]);
           }
@@ -3787,7 +3819,7 @@
     function effectiveDraftModelNote(slot, bk) {
       if (slot.model) return ` · model: ${slot.provider ? `${slot.provider}/` : ""}${slot.model}`;
       if (bk === "pi") {
-        const sessMod = (piModelSelect.value || modelInput.value || "").trim();
+        const sessMod = (getEffectivePiModel() || modelInput.value || "").trim();
         if (sessMod) return ` · model: ${sessMod} (session default)`;
       } else if (backendSelect.value === bk && modelInput.value.trim()) {
         return ` · model: ${modelInput.value.trim()} (session default)`;
@@ -4246,12 +4278,13 @@
     function buildPaneTestPayload(targetObj = null) {
       const bk = (targetObj && targetObj.backend) || (backendSelect.value !== "multi" ? backendSelect.value : defaultEngineForSlot(0)) || "pi";
       const isPi = bk === "pi";
+      const supportsEffort = isPi || bk === "codex" || bk === "agy";
       const sessDefaultModel = isPi
-        ? (piModelSelect.value || modelInput.value.trim())
+        ? (getEffectivePiModel() || modelInput.value.trim())
         : (backendSelect.value === bk ? modelInput.value.trim() : "");
       const model = ((targetObj && targetObj.model) || sessDefaultModel || "").trim();
-      const provider = ((targetObj && targetObj.provider) || (isPi ? piProviderSelect.value.trim() : "")).trim();
-      const thinking = ((targetObj && targetObj.thinking) || (isPi ? piThinkingSelect.value.trim() : "")).trim();
+      const provider = ((targetObj && targetObj.provider) || (isPi ? getEffectivePiProvider() : "")).trim();
+      const thinking = ((targetObj && targetObj.thinking) || (supportsEffort ? piThinkingSelect.value.trim() : "")).trim();
       const temperature = isPi && piTempInput.value.trim() !== "" ? Number(piTempInput.value) : null;
       const top_p = isPi && piTopPInput.value.trim() !== "" ? Number(piTopPInput.value) : null;
       const top_k = isPi && piTopKInput.value.trim() !== "" ? Number(piTopKInput.value) : null;
@@ -4551,8 +4584,7 @@
               const distinct = new Set(draftSlots.map(s => s.backend));
               if (distinct.size > 1) backendSelect.value = "multi";
             }
-            const anyPi = backendSelect.value === "pi" || draftSlots.some(s => s.backend === "pi") || (modeSelect.value === "studio" && draftLead.backend === "pi");
-            piBar.classList.toggle("open", anyPi);
+            piBar.classList.toggle("open", shouldOpenProviderBar());
             updateLaunchButtonLabel();
             buildPanes([]);
           });
@@ -4565,7 +4597,7 @@
             ? "Loading CLI models…"
             : (engEntry.default_model ? `CLI default (${engEntry.default_model})` : "CLI default");
           if (bk === "pi") {
-            const sessMod = (piModelSelect.value || modelInput.value || "").trim();
+            const sessMod = (getEffectivePiModel() || modelInput.value || "").trim();
             if (sessMod) defLabel = `Session (${sessMod})`;
           } else if (backendSelect.value === bk && modelInput.value.trim()) {
             defLabel = `Session (${modelInput.value.trim()})`;
@@ -5319,7 +5351,7 @@
         syncTrackUI({ rebuild: false });
         syncModeAndPromptHints();
         syncEngineModelSuggestions();
-        piBar.classList.toggle("open", backendSelect.value === "pi");
+        piBar.classList.toggle("open", shouldOpenProviderBar());
         if (backendSelect.value === "pi") updatePiDefaultsNote();
         return;
       }
@@ -5339,9 +5371,11 @@
       runNameInput.value = "";
       maxPassesInput.value = st.max_passes != null ? String(st.max_passes) : String(defaultMaxPasses);
       autoFinalizeInput.checked = st.auto_finalize !== false;
-      if (st.provider && Array.from(piProviderSelect.options).some(o => o.value === st.provider)) {
+      if (CLI_PROVIDER_ENGINES.includes(backendSelect.value)) {
+        piProviderSelect.value = CLI_PROVIDER_PREFIX + backendSelect.value;
+      } else if (st.provider && Array.from(piProviderSelect.options).some(o => o.value === st.provider)) {
         piProviderSelect.value = st.provider;
-      } else if (backendSelect.value === "pi" && piModelsData.providers && piModelsData.providers.length && !piProviderSelect.value) {
+      } else if (backendSelect.value === "pi" && piModelsData.providers && piModelsData.providers.length && (!piProviderSelect.value || cliBackendFromProviderVal(piProviderSelect.value))) {
         piProviderSelect.value = piModelsData.providers[0].id;
       }
       renderPiModelsForProvider(piProviderSelect.value, { autoSelect: !st.model });
@@ -5415,7 +5449,7 @@
       syncTrackUI({ rebuild: false });
       syncModeAndPromptHints();
       syncEngineModelSuggestions();
-      piBar.classList.toggle("open", backendSelect.value === "pi");
+      piBar.classList.toggle("open", shouldOpenProviderBar());
       if (backendSelect.value === "pi") updatePiDefaultsNote();
     }
 
@@ -5819,10 +5853,13 @@
       modalTabPreview.classList.remove("active");
       const isEngineModal = Boolean(agent && agent.role === "engine") || id === "__studio_engine__";
       modalTabPreview.style.display = isEngineModal ? "none" : "";
+      if (modalWalkBtn) modalWalkBtn.style.display = isEngineModal ? "none" : "";
       modalFullscreenBtn.style.display = isEngineModal ? "none" : "";
       modalSaveImgBtn.style.display = isEngineModal ? "none" : "";
       modalVrBtn.style.display = isEngineModal ? "none" : "";
       modalNewTabBtn.style.display = isEngineModal ? "none" : "";
+      modalWalkActive = false;
+      syncModalWalkButton();
       modalFullscreenBtn.textContent = "⛶ Fullscreen";
       modalSaveImgBtn.textContent = "📷 Save PNG";
       modalSaveImgBtn.disabled = false;
@@ -5844,7 +5881,13 @@
       }
     }
 
-    function openPreviewTabInModal() {
+    function syncModalWalkButton() {
+      if (!modalWalkBtn) return;
+      modalWalkBtn.classList.toggle("active", modalWalkActive);
+      modalWalkBtn.textContent = modalWalkActive ? "🚶 Exit Walk" : "🚶 Walk Inside";
+    }
+
+    function openPreviewTabInModal({ walk = false } = {}) {
       if (!activeModalId) return;
       const previewUrl = `/preview/s/${encodeURIComponent(activeSessionId)}/${encodeURIComponent(activeModalId)}/index.html`;
       modalBox.classList.add("preview-mode");
@@ -5852,7 +5895,27 @@
       modalTabStream.classList.remove("active");
       modalNewTabBtn.href = previewUrl;
       modalVrBtn.href = `${previewUrl}?xr=1`;
-      modalPreview.src = `${previewUrl}?t=${Date.now()}`;
+      modalWalkActive = false;
+      syncModalWalkButton();
+      const qs = walk ? `walk=1&t=${Date.now()}` : `t=${Date.now()}`;
+      modalPreview.src = `${previewUrl}?${qs}`;
+      try { modalPreview.focus(); } catch (_) {}
+    }
+
+    function toggleModalWalk() {
+      if (!activeModalId) return;
+      const loaded = modalBox.classList.contains("preview-mode") && modalPreview.src && !modalPreview.src.startsWith("about:");
+      if (!loaded) {
+        openPreviewTabInModal({ walk: true });
+        return;
+      }
+      try {
+        if (modalPreview.contentWindow) {
+          modalPreview.contentWindow.postMessage({ type: "voxel-walk-toggle" }, "*");
+          modalPreview.focus();
+          modalPreview.contentWindow.focus();
+        }
+      } catch (_) {}
     }
 
     function syncFullscreenButton() {
@@ -6271,9 +6334,81 @@
       } catch (_) {}
     }
 
+    function setProviderBarFieldsMode(cliBk) {
+      const isPi = !cliBk;
+      const showEffort = isPi || cliBk === "codex" || cliBk === "agy";
+      if (piModelLabel) piModelLabel.textContent = isPi ? "Pi Model" : `${ENGINE_LABELS[cliBk] || cliBk} Model`;
+      if (piThinkingField) piThinkingField.classList.toggle("hidden", !showEffort);
+      if (piTempField) piTempField.classList.toggle("hidden", !isPi);
+      if (piTopPField) piTopPField.classList.toggle("hidden", !isPi);
+      if (piTopKField) piTopKField.classList.toggle("hidden", !isPi);
+      if (piResetDefaultsBtn) piResetDefaultsBtn.classList.toggle("hidden", !isPi);
+      if (piReloadBtn) {
+        piReloadBtn.textContent = isPi ? "↻ Reload models.json" : "↻ Refresh Models";
+        piReloadBtn.title = isPi ? "Reload ~/.pi/agent/models.json" : `Refresh discovered models for ${CLI_PROVIDER_LABELS[cliBk] || cliBk}`;
+      }
+    }
+
+    function updateProviderMetaBanner(cliBk) {
+      if (cliBk) {
+        const entry = engineModelsCatalog[cliBk] || {};
+        const models = Array.isArray(entry.models) ? entry.models : [];
+        const lbl = CLI_PROVIDER_LABELS[cliBk] || cliBk;
+        const availNote = detectedBackends[cliBk] === false ? " — not found on PATH" : "";
+        if (entry.loading) {
+          piSourceMeta.innerHTML = `<strong>${escHtml(lbl)}</strong> · discovering models…${availNote}`;
+        } else if (models.length) {
+          const defBit = entry.default_model ? ` · default: <span>${escHtml(entry.default_model)}</span>` : "";
+          piSourceMeta.innerHTML = `<strong>${escHtml(lbl)}</strong> · ${models.length} model${models.length === 1 ? "" : "s"}${defBit}${availNote}`;
+        } else {
+          piSourceMeta.innerHTML = `<strong>${escHtml(lbl)}</strong>${availNote || " · using CLI default model (or type any model ID in Model box)"}`;
+        }
+        return;
+      }
+      const providers = piModelsData.providers || [];
+      if (piModelsData.error) {
+        piSourceMeta.innerHTML = `<strong>Pi models.json</strong> — parse error in ${piModelsData.path}: ${piModelsData.error}`;
+      } else if (piModelsData.found) {
+        const totalModels = providers.reduce((sum, p) => sum + (p.models || []).length, 0);
+        piSourceMeta.innerHTML = `<strong>Pi models.json</strong> · ${providers.length} provider${providers.length === 1 ? "" : "s"}, ${totalModels} model${totalModels === 1 ? "" : "s"} · <span>${piModelsData.path}</span>`;
+      } else {
+        piSourceMeta.innerHTML = `<strong>Pi models.json</strong> — not found (checked ~/.pi/agent/models.json &amp; ./models.json; pass --pi-models PATH)`;
+      }
+    }
+
     function renderPiModelsForProvider(providerId, { autoSelect = true } = {}) {
       const prevModel = piModelSelect.value;
       piModelSelect.innerHTML = "";
+      const cliBk = cliBackendFromProviderVal(providerId);
+      setProviderBarFieldsMode(cliBk);
+      updateProviderMetaBanner(cliBk);
+
+      if (cliBk) {
+        const entry = engineModelsCatalog[cliBk] || {};
+        const models = Array.isArray(entry.models) ? entry.models : [];
+        const defLabel = entry.loading
+          ? "Loading models…"
+          : (entry.default_model ? `— CLI default (${entry.default_model}) —` : "— CLI default —");
+        piModelSelect.add(new Option(defLabel, ""));
+        models.forEach(m => {
+          const label = m.name && m.name !== m.id ? `${m.name} (${m.id})` : (m.name || m.id);
+          piModelSelect.add(new Option(label, m.id));
+        });
+        const curInput = modelInput.value.trim();
+        if (curInput && models.some(m => m.id === curInput)) {
+          piModelSelect.value = curInput;
+        } else if (prevModel && models.some(m => m.id === prevModel)) {
+          piModelSelect.value = prevModel;
+        } else {
+          piModelSelect.value = "";
+        }
+        piDefaultsNote.className = "";
+        piDefaultsNote.innerHTML = (cliBk === "codex" || cliBk === "agy")
+          ? `<strong>${escHtml(CLI_PROVIDER_LABELS[cliBk] || cliBk)}</strong> — leave Model on default to use CLI config, or pick a model &amp; Effort level here (override per pane anytime).`
+          : `<strong>${escHtml(CLI_PROVIDER_LABELS[cliBk] || cliBk)}</strong> — leave Model on default to use CLI config, or pick a model ID here.`;
+        return;
+      }
+
       const providers = piModelsData.providers || [];
       const chosen = providers.find(p => p.id === providerId);
       const models = chosen
@@ -6325,6 +6460,7 @@
     }
 
     function updatePiDefaultsNote(preset = null) {
+      if (cliBackendFromProviderVal(piProviderSelect ? piProviderSelect.value : "")) return;
       const activePreset = preset || resolveModelDefaultsClient(piModelSelect.value || modelInput.value.trim(), findSelectedPiModel());
       const rawT = piTempInput.value.trim();
       const tNum = rawT === "" ? null : Number(rawT);
@@ -6358,29 +6494,38 @@
       piModelsData = data || { found: false, path: null, providers: [] };
       const prevProvider = piProviderSelect.value;
       piProviderSelect.innerHTML = "";
-      piProviderSelect.add(new Option("auto (default)", ""));
+
+      const cliGroup = document.createElement("optgroup");
+      cliGroup.label = "CLI Engines";
+      CLI_PROVIDER_ENGINES.forEach(eng => {
+        const missing = detectedBackends[eng] === false ? " (not on PATH)" : "";
+        const entry = engineModelsCatalog[eng] || {};
+        const cnt = Array.isArray(entry.models) && entry.models.length ? ` (${entry.models.length})` : "";
+        cliGroup.appendChild(new Option(`${CLI_PROVIDER_LABELS[eng] || eng}${cnt}${missing}`, CLI_PROVIDER_PREFIX + eng));
+      });
+      piProviderSelect.appendChild(cliGroup);
+
+      const piGroup = document.createElement("optgroup");
+      piGroup.label = "Pi Providers (models.json)";
+      piGroup.appendChild(new Option("Pi · auto (default)", ""));
       const providers = piModelsData.providers || [];
       providers.forEach(p => {
         const count = (p.models || []).length;
         const label = `${p.id}${p.name && p.name !== p.id ? ` — ${p.name}` : ""} (${count})`;
-        piProviderSelect.add(new Option(label, p.id));
+        piGroup.appendChild(new Option(label, p.id));
       });
+      piProviderSelect.appendChild(piGroup);
 
-      if (piModelsData.error) {
-        piSourceMeta.innerHTML = `<strong>Pi models.json</strong> — parse error in ${piModelsData.path}: ${piModelsData.error}`;
-      } else if (piModelsData.found) {
-        const totalModels = providers.reduce((sum, p) => sum + (p.models || []).length, 0);
-        piSourceMeta.innerHTML = `<strong>Pi models.json</strong> · ${providers.length} provider${providers.length === 1 ? "" : "s"}, ${totalModels} model${totalModels === 1 ? "" : "s"} · <span>${piModelsData.path}</span>`;
-      } else {
-        piSourceMeta.innerHTML = `<strong>Pi models.json</strong> — not found (checked ~/.pi/agent/models.json &amp; ./models.json; pass --pi-models PATH)`;
-      }
-
-      if (prevProvider && providers.some(p => p.id === prevProvider)) {
+      if (CLI_PROVIDER_ENGINES.includes(backendSelect.value)) {
+        piProviderSelect.value = CLI_PROVIDER_PREFIX + backendSelect.value;
+      } else if (prevProvider && Array.from(piProviderSelect.options).some(o => o.value === prevProvider)) {
         piProviderSelect.value = prevProvider;
       } else if (providers.length && backendSelect.value === "pi") {
         piProviderSelect.value = providers[0].id;
+      } else {
+        piProviderSelect.value = "";
       }
-      renderPiModelsForProvider(piProviderSelect.value);
+      renderPiModelsForProvider(piProviderSelect.value, { autoSelect: backendSelect.value === "pi" });
     }
 
     const MODE_DESCRIPTIONS = {
@@ -6501,13 +6646,23 @@
         if (previewingDraft) buildPanes([]);
       }
       const anyPi = b === "pi" || (b === "multi" && (draftSlots.some(s => s.backend === "pi") || (modeSelect.value === "studio" && draftLead.backend === "pi")));
-      piBar.classList.toggle("open", anyPi);
+      piBar.classList.toggle("open", shouldOpenProviderBar());
       syncEngineModelSuggestions();
-      if (anyPi) {
-        if (piModelsData.providers && piModelsData.providers.length && !piProviderSelect.value) {
+      if (CLI_PROVIDER_ENGINES.includes(b)) {
+        const targetVal = CLI_PROVIDER_PREFIX + b;
+        if (piProviderSelect.value !== targetVal) {
+          piProviderSelect.value = targetVal;
+        }
+        renderPiModelsForProvider(piProviderSelect.value, { autoSelect: false });
+      } else if (anyPi) {
+        if (cliBackendFromProviderVal(piProviderSelect.value)) {
+          piProviderSelect.value = (piModelsData.providers && piModelsData.providers.length) ? piModelsData.providers[0].id : "";
+          renderPiModelsForProvider(piProviderSelect.value, { autoSelect: true });
+        } else if (piModelsData.providers && piModelsData.providers.length && !piProviderSelect.value) {
           piProviderSelect.value = piModelsData.providers[0].id;
           renderPiModelsForProvider(piProviderSelect.value);
         } else {
+          renderPiModelsForProvider(piProviderSelect.value, { autoSelect: false });
           applyPiModelDefaults({ force: false });
         }
       }
@@ -6578,7 +6733,7 @@
         prompt_style: promptStyleSelect.value,
         model: isMulti ? "" : modelInput.value.trim(),
         export_model: exportModelInput.value.trim(),
-        provider: anyPi ? piProviderSelect.value : "",
+        provider: anyPi ? getEffectivePiProvider() : "",
         thinking: (anyPi || effBackend === "codex" || effBackend === "agy") ? piThinkingSelect.value : "",
         temperature: anyPi && piTempInput.value.trim() !== "" ? Number(piTempInput.value) : null,
         top_p: anyPi && piTopPInput.value.trim() !== "" ? Number(piTopPInput.value) : null,
@@ -7151,14 +7306,37 @@
       });
       piProviderSelect.addEventListener("change", () => {
         piSamplingManual = false;
-        renderPiModelsForProvider(piProviderSelect.value);
+        const cliBk = cliBackendFromProviderVal(piProviderSelect.value);
+        if (cliBk) {
+          const prevBk = backendSelect.value;
+          backendSelect.value = cliBk;
+          if (prevBk !== cliBk) {
+            // Clear stale Pi model name if it isn't part of the newly selected CLI's model catalog
+            const cliModels = ((engineModelsCatalog[cliBk] || {}).models) || [];
+            if (modelInput.value.trim() && !cliModels.some(m => m.id === modelInput.value.trim())) {
+              modelInput.value = "";
+            }
+          }
+          syncBackendUI({ applyToSlots: true });
+        } else {
+          if (backendSelect.value !== "pi" && backendSelect.value !== "multi") {
+            backendSelect.value = "pi";
+            syncBackendUI({ applyToSlots: true });
+          }
+          renderPiModelsForProvider(piProviderSelect.value);
+        }
         clearActiveSessionTestResults();
         if (previewingDraft && (!lastState || !lastState.running)) buildPanes([]);
       });
       piModelSelect.addEventListener("change", () => {
-        if (piModelSelect.value) modelInput.value = piModelSelect.value;
-        piSamplingManual = false;
-        applyPiModelDefaults({ force: true });
+        const cliBk = cliBackendFromProviderVal(piProviderSelect.value);
+        if (cliBk) {
+          modelInput.value = piModelSelect.value || "";
+        } else {
+          if (piModelSelect.value) modelInput.value = piModelSelect.value;
+          piSamplingManual = false;
+          applyPiModelDefaults({ force: true });
+        }
         clearActiveSessionTestResults();
         if (previewingDraft && (!lastState || !lastState.running)) buildPanes([]);
       });
@@ -7166,6 +7344,9 @@
       modelInput.addEventListener("change", () => {
         if (backendSelect.value === "pi") {
           applyPiModelDefaults({ force: false });
+        } else if (cliBackendFromProviderVal(piProviderSelect.value)) {
+          const v = modelInput.value.trim();
+          piModelSelect.value = Array.from(piModelSelect.options).some(o => o.value === v) ? v : "";
         }
         clearActiveSessionTestResults();
         if (previewingDraft && (!lastState || !lastState.running)) buildPanes([]);
@@ -7188,12 +7369,22 @@
           piSamplingManual = true;
           updatePiDefaultsNote();
           clearActiveSessionTestResults();
+          if (el === piThinkingSelect && previewingDraft && (!lastState || !lastState.running)) buildPanes([]);
         });
       });
       piResetDefaultsBtn.addEventListener("click", () => {
         applyPiModelDefaults({ force: true });
       });
       piReloadBtn.addEventListener("click", async () => {
+        if (cliBackendFromProviderVal(piProviderSelect.value)) {
+          piReloadBtn.disabled = true;
+          try {
+            await refreshEngineModels({ force: true });
+          } finally {
+            piReloadBtn.disabled = false;
+          }
+          return;
+        }
         const fresh = await (await fetch("/api/pi-models")).json();
         applyPiModelsConfig(fresh);
       });
@@ -7218,15 +7409,25 @@
         if (document.fullscreenElement) {
           document.exitFullscreen().catch(() => {});
         }
+        modalWalkActive = false;
+        syncModalWalkButton();
         modalBox.classList.remove("preview-mode", "maximized");
         modalBackdrop.classList.remove("maximized");
         modalTabStream.classList.add("active");
         modalTabPreview.classList.remove("active");
         syncFullscreenButton();
       });
-      modalTabPreview.addEventListener("click", openPreviewTabInModal);
+      modalTabPreview.addEventListener("click", () => openPreviewTabInModal());
+      if (modalWalkBtn) modalWalkBtn.addEventListener("click", toggleModalWalk);
       modalFullscreenBtn.addEventListener("click", toggleModalFullscreen);
       modalSaveImgBtn.addEventListener("click", savePreviewAsPicture);
+      window.addEventListener("message", ev => {
+        if (!ev || !ev.data || ev.data.type !== "voxel-walk-state") return;
+        if (modalPreview && ev.source === modalPreview.contentWindow) {
+          modalWalkActive = Boolean(ev.data.active);
+          syncModalWalkButton();
+        }
+      });
 
       async function openXrSetupModal() {
         xrSetupBackdrop.classList.add("open");
@@ -7268,6 +7469,10 @@
       document.addEventListener("fullscreenchange", syncFullscreenButton);
       document.addEventListener("keydown", ev => {
         if (ev.key === "Escape" && modalBackdrop.classList.contains("open") && !document.fullscreenElement) {
+          if (modalWalkActive && modalPreview && modalPreview.contentWindow) {
+            try { modalPreview.contentWindow.postMessage({ type: "voxel-walk-exit" }, "*"); } catch (_) {}
+            return;
+          }
           if (modalBox.classList.contains("maximized")) {
             modalBox.classList.remove("maximized");
             modalBackdrop.classList.remove("maximized");

@@ -1636,6 +1636,9 @@ function buildPublicAPI() {
     bounds,
     hero: stage.hero,
     shots: stage.shots,
+    staticBytes,
+    staticCount,
+    waterLevel: stage.settings.water ? (stage.settings.water.level || 0) : null,
     setActive(on) {
       const next = !!on;
       if (rig.xrActive === next) return;

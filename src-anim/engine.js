@@ -740,6 +740,8 @@ function renderer(gl,s,hero) {
     attrib(6,4,STRIDE,12); attrib(7,1,STRIDE,16);
     gl.bindVertexArray(null);
     return {
+      data,
+      get count() { return count; },
       upload() {
         count=pack(nodes,data);
         if (!count) return;
@@ -862,15 +864,29 @@ function renderer(gl,s,hero) {
     actors.upload();
     if (moving.length) shadowDirty=true;
   }
-  function draw(cam) {
+  function draw(cam, fp) {
     resize();
     const {w,h}=main;
-    const dist=cam[3], fov=cam[6]*RAD;
-    const back=direction(cam[4],clamp(cam[5],-89.99,89.99));
-    const eye=back.map((v,i)=>cam[i]+v*dist);
-    const view=m4LookAt(eye,cam,[0,1,0]);
-    const near=s.camera.near || clamp(dist*.008,.02,2);
-    const far=Math.max(s.camera.far,dist*3);
+    let eye, back, view, fov, near, far;
+    if (fp && fp.eye) {
+      const cp=Math.cos(fp.pitch), sp=Math.sin(fp.pitch);
+      const cy=Math.cos(fp.yaw), sy=Math.sin(fp.yaw);
+      const fwd=[-sy*cp, sp, -cy*cp];
+      eye=fp.eye;
+      back=[-fwd[0], -fwd[1], -fwd[2]];
+      view=m4LookAt(eye, [eye[0]+fwd[0], eye[1]+fwd[1], eye[2]+fwd[2]], [0,1,0]);
+      fov=(fp.fov || 72)*RAD;
+      near=0.08;
+      far=Math.max(s.camera.far, 800);
+    } else {
+      const dist=cam[3];
+      fov=cam[6]*RAD;
+      back=direction(cam[4],clamp(cam[5],-89.99,89.99));
+      eye=back.map((v,i)=>cam[i]+v*dist);
+      view=m4LookAt(eye,cam,[0,1,0]);
+      near=s.camera.near || clamp(dist*.008,.02,2);
+      far=Math.max(s.camera.far,dist*3);
+    }
     const vp=m4Mul(m4Perspective(fov,w/h,near,far),view);
     let u;
     gl.enable(gl.DEPTH_TEST);
@@ -935,7 +951,7 @@ function renderer(gl,s,hero) {
     gl.uniform4f(u.grade,s.ao,s.bloom.strength,s.exposure,s.vignette);
     full();
   }
-  return {draw,upload};
+  return {draw,upload,fixedData:stadium.data,get fixedCount(){ return stadium.count; }};
 }
 
 V.setWorld = cfg => {
@@ -966,7 +982,7 @@ V.setWorld = cfg => {
     preserveDrawingBuffer:capture, powerPreference:'high-performance'});
   if (!gl) throw new Error('WebGL 2 is required. Enable hardware acceleration and reload.');
   let gpu=renderer(gl,settings,hero);
-  let live=!capture, autoOrbit=false, error=0, t=0, last=null;
+  let live=!capture, autoOrbit=false, error=0, t=0, last=null, fpPose=null;
   let goal=hero.slice(), cam=hero.slice(), selected=0, transition=false;
   let blendStart=null, blendTime=0, orbitStart=0, cameraSeed=poseSeed;
   const limits=settings.camera;
@@ -1010,7 +1026,7 @@ V.setWorld = cfg => {
         transition=blendStart ? k<1 : change>.0001;
       } else transition=false;
       if (!transition) { cam=target.slice(); blendStart=null; }
-      gpu.draw(cam);
+      gpu.draw(cam, fpPose);
     } catch (e) {
       error=1;
       live=false;
@@ -1100,7 +1116,22 @@ V.setWorld = cfg => {
       renderAt(time,c);
       return canvas.toDataURL(mime,quality);
     },
-    webglError:()=>gl.getError()
+    webglError:()=>gl.getError(),
+    _walk: {
+      engine: 'voxel-anim',
+      canvas,
+      hero,
+      shots,
+      meta,
+      stride: STRIDE,
+      get fixedData() { return gpu.fixedData; },
+      get fixedCount() { return gpu.fixedCount; },
+      setFirstPerson(pose) {
+        fpPose = pose ? { eye: pose.eye.slice(), yaw: pose.yaw, pitch: pose.pitch, fov: pose.fov || 72 } : null;
+        if (live) schedule();
+        else render(0, false, false);
+      },
+    }
   };
   window.world=window.__VOXEL_ANIM__=window.__VOXEL_BENCH__=api;
   setHudVisible(!capture);

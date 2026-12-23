@@ -52,6 +52,7 @@ STUDIO_ENGINE_ID = "__studio_engine__"
 STUDIO_ENGINE_FILES = ("src/engine.js", "src/controls.js", "src/frame.html", "docs/SCENE_GUIDE.md")
 ARENA_HTML = Path(__file__).resolve().parent / "arena.html"
 XR_JS = Path(__file__).resolve().parent / "xr.js"
+WALK_JS = Path(__file__).resolve().parent / "walk.js"
 SERVER_BOOT_ID = f"{int(time.time() * 1000)}-{os.getpid()}"
 ROLLING_WINDOW_S = 15.0
 PEAK_WARMUP_S = 5.0
@@ -1198,7 +1199,7 @@ def build_command(
         return cmd
     if bk == "codex":
         cmd = [
-            "codex", "exec", "--json", "--skip-git-repo-check", "--trust",
+            "codex", "exec", "--json", "--skip-git-repo-check",
             "--dangerously-bypass-approvals-and-sandbox", "-c", 'approval_policy="never"',
         ]
         if model:
@@ -1498,6 +1499,9 @@ def _usage_from_dict(u):
         or _safe_int(u.get("cached_input_tokens"))
         or _safe_int(u.get("cacheRead"))
     )
+    # OpenAI / Codex reports `input_tokens` inclusive of `cached_input_tokens`
+    if "cached_input_tokens" in u and cache and inp >= cache:
+        uncached_inp = max(0, inp - cache) + cache_write
     if out or uncached_inp or cache:
         return {"output": out, "input": uncached_inp, "cache": cache}
     return None
@@ -1521,6 +1525,8 @@ def parse_stream_event(raw_line, *, json_only=False):
         return {"kind": "ignore", "text": "", "delta_chars": 0, "usage": None, "scope": "turn", "msg_id": None}
 
     if not line.startswith("{"):
+        if line.startswith("Reading additional input from stdin.") or line.startswith("WARNING: proceeding, even though we could not create PATH aliases:"):
+            return {"kind": "ignore", "text": "", "delta_chars": 0, "usage": None, "scope": "turn", "msg_id": None}
         if json_only:
             return {"kind": "log", "text": line, "delta_chars": 0, "usage": None, "scope": "turn", "msg_id": None}
         return {
@@ -1748,7 +1754,121 @@ def parse_stream_event(raw_line, *, json_only=False):
             }
         return {"kind": "usage" if u else "ignore", "text": "", "delta_chars": 0, "usage": u, "scope": "cumulative", "msg_id": None}
 
-    # ---------------- Codex / OpenAI / Agy generic JSONL events ----------------
+    # ---------------- Codex / OpenAI / Agy JSONL events ----------------
+    if ev_type == "thread.started":
+        return {"kind": "log", "text": "[codex] session started", "delta_chars": 0, "usage": None, "scope": "turn", "msg_id": None}
+
+    if ev_type == "turn.started":
+        return {
+            "kind": "turn_start",
+            "turn_source": "turn",
+            "text": "",
+            "delta_chars": 0,
+            "usage": None,
+            "scope": "turn",
+            "msg_id": None,
+        }
+
+    if ev_type == "turn.failed":
+        err_obj = obj.get("error")
+        err_msg = (
+            str(err_obj.get("message") or err_obj.get("error") or "codex turn failed").strip()
+            if isinstance(err_obj, dict)
+            else str(err_obj or obj.get("message") or "codex turn failed").strip()
+        )
+        return {
+            "kind": "log",
+            "text": f"[error] {err_msg}",
+            "delta_chars": 0,
+            "usage": None,
+            "scope": "turn",
+            "msg_id": None,
+            "error": err_msg,
+            "stop_reason": "error",
+        }
+
+    if ev_type in ("item.started", "item.updated", "item.completed") and isinstance(obj.get("item"), dict):
+        item = obj["item"]
+        itype = str(item.get("type") or "").strip().lower()
+        if itype in ("agent_message", "message"):
+            txt = str(item.get("text") or "")
+            if txt and ev_type in ("item.completed", "item.updated"):
+                return {
+                    "kind": "delta",
+                    "text": txt + ("\n" if not txt.endswith("\n") else ""),
+                    "delta_chars": len(txt),
+                    "usage": None,
+                    "scope": "turn",
+                    "msg_id": str(item.get("id") or "") or None,
+                    "first_token": True,
+                }
+            return {"kind": "ignore", "text": "", "delta_chars": 0, "usage": None, "scope": "turn", "msg_id": None}
+        if itype == "reasoning":
+            txt = str(item.get("text") or "").strip()
+            if txt and ev_type == "item.completed":
+                snippet = txt.splitlines()[0][:140]
+                return {
+                    "kind": "log",
+                    "text": f"// {snippet}",
+                    "delta_chars": 0,
+                    "usage": None,
+                    "scope": "turn",
+                    "msg_id": None,
+                    "first_token": True,
+                }
+            return {"kind": "ignore", "text": "", "delta_chars": 0, "usage": None, "scope": "turn", "msg_id": None, "first_token": True}
+        if itype == "command_execution":
+            cmd_s = str(item.get("command") or "").strip()
+            if ev_type == "item.started":
+                return {
+                    "kind": "log",
+                    "text": f"[tool] bash {cmd_s[:110]}",
+                    "delta_chars": 0,
+                    "usage": None,
+                    "scope": "turn",
+                    "msg_id": None,
+                    "first_token": True,
+                }
+            if ev_type == "item.completed":
+                exit_c = item.get("exit_code")
+                st = "ok" if exit_c in (0, None) else f"exit {exit_c}"
+                return {
+                    "kind": "log",
+                    "text": f"[tool:{st}] {cmd_s[:90]}",
+                    "delta_chars": 0,
+                    "usage": None,
+                    "scope": "turn",
+                    "msg_id": None,
+                }
+            return {"kind": "ignore", "text": "", "delta_chars": 0, "usage": None, "scope": "turn", "msg_id": None}
+        if itype == "file_change":
+            changes = item.get("changes") if isinstance(item.get("changes"), list) else []
+            paths = [str(c.get("path") or "") for c in changes if isinstance(c, dict) and c.get("path")]
+            if ev_type == "item.completed" and paths:
+                return {
+                    "kind": "log",
+                    "text": f"[tool] edit {', '.join(paths[:3])}",
+                    "delta_chars": 0,
+                    "usage": None,
+                    "scope": "turn",
+                    "msg_id": None,
+                    "first_token": True,
+                }
+            return {"kind": "ignore", "text": "", "delta_chars": 0, "usage": None, "scope": "turn", "msg_id": None}
+        if itype in ("mcp_tool_call", "web_search", "todo_list"):
+            lbl = str(item.get("tool") or item.get("query") or itype)[:90]
+            if ev_type == "item.started":
+                return {
+                    "kind": "log",
+                    "text": f"[tool] {lbl}",
+                    "delta_chars": 0,
+                    "usage": None,
+                    "scope": "turn",
+                    "msg_id": None,
+                    "first_token": True,
+                }
+            return {"kind": "ignore", "text": "", "delta_chars": 0, "usage": None, "scope": "turn", "msg_id": None}
+
     if isinstance(obj.get("delta"), dict):
         d = obj["delta"]
         chunk = ""
@@ -5203,7 +5323,7 @@ def make_handler(manager, read_only_xr=False):
             self.end_headers()
             self.wfile.write(page)
 
-        def _serve_preview(self, sess, rel, xr=False):
+        def _serve_preview(self, sess, rel, xr=False, capture=False):
             base = sess.run_dir or hub.root
             target = (base / rel).resolve()
             try:
@@ -5219,6 +5339,8 @@ def make_handler(manager, read_only_xr=False):
                     if assembled is not None:
                         if xr:
                             assembled = inject_webxr_html(assembled)
+                        elif not capture:
+                            assembled = inject_walk_html(assembled)
                         self.send_response(HTTPStatus.OK)
                         self.send_header("Content-Type", "text/html; charset=utf-8")
                         self.send_header("Content-Length", str(len(assembled)))
@@ -5234,8 +5356,8 @@ def make_handler(manager, read_only_xr=False):
                 self.send_error(HTTPStatus.NOT_FOUND)
                 return
             ext = target.suffix.lower()
-            if xr and ext == ".html":
-                body = inject_webxr_html(target.read_bytes())
+            if ext == ".html" and (xr or not capture):
+                body = inject_webxr_html(target.read_bytes()) if xr else inject_walk_html(target.read_bytes())
                 self.send_response(HTTPStatus.OK)
                 self.send_header("Content-Type", "text/html; charset=utf-8")
                 self.send_header("Content-Length", str(len(body)))
@@ -5337,7 +5459,7 @@ def make_handler(manager, read_only_xr=False):
                 download_name=target.name if download else None,
             )
 
-        def _serve_gallery_asset(self, rel, head_only=False, xr=False):
+        def _serve_gallery_asset(self, rel, head_only=False, xr=False, capture=False):
             rel = (rel or "index.html").lstrip("/")
             if not rel:
                 rel = "index.html"
@@ -5356,8 +5478,8 @@ def make_handler(manager, read_only_xr=False):
                 self.send_error(HTTPStatus.NOT_FOUND)
                 return
             ext = target.suffix.lower()
-            if xr and ext == ".html" and rel != "index.html":
-                body = inject_webxr_html(target.read_bytes())
+            if ext == ".html" and rel != "index.html" and (xr or not capture):
+                body = inject_webxr_html(target.read_bytes()) if xr else inject_walk_html(target.read_bytes())
                 self.send_response(HTTPStatus.OK)
                 self.send_header("Content-Type", "text/html; charset=utf-8")
                 self.send_header("Content-Length", str(len(body)))
@@ -5407,6 +5529,7 @@ def make_handler(manager, read_only_xr=False):
                     path == "/gallery"
                     or path.startswith("/gallery/")
                     or path == "/xr/voxel-xr.js"
+                    or path == "/walk/voxel-walk.js"
                     or path == "/api/xr-info"
                     or path.startswith("/preview/")
                     or path.startswith("/comparisons/")
@@ -5495,6 +5618,13 @@ def make_handler(manager, read_only_xr=False):
                 self._send_file_bytes(XR_JS, "application/javascript; charset=utf-8")
                 return
 
+            if path == "/walk/voxel-walk.js":
+                if not WALK_JS.is_file():
+                    self.send_error(HTTPStatus.NOT_FOUND)
+                    return
+                self._send_file_bytes(WALK_JS, "application/javascript; charset=utf-8")
+                return
+
             if path == "/api/xr-info":
                 info = getattr(self.server, "xr_info", None)
                 if not info:
@@ -5523,7 +5653,8 @@ def make_handler(manager, read_only_xr=False):
                 rel = unquote(path[len("/gallery/") :])
                 qs = parse_qs(parsed.query)
                 xr_mode = (qs.get("xr") or ["0"])[0].lower() in ("1", "true", "yes")
-                self._serve_gallery_asset(rel, xr=xr_mode)
+                cap_mode = "capture" in qs
+                self._serve_gallery_asset(rel, xr=xr_mode, capture=cap_mode)
                 return
 
             if path == "/api/pi-models":
@@ -5595,7 +5726,8 @@ def make_handler(manager, read_only_xr=False):
                     return
                 qs = parse_qs(parsed.query)
                 xr_mode = (qs.get("xr") or ["0"])[0].lower() in ("1", "true", "yes")
-                self._serve_preview(sess, rel, xr=xr_mode)
+                cap_mode = "capture" in qs
+                self._serve_preview(sess, rel, xr=xr_mode, capture=cap_mode)
                 return
 
             if path.startswith("/preview/"):
@@ -5608,7 +5740,8 @@ def make_handler(manager, read_only_xr=False):
                     return
                 qs = parse_qs(parsed.query)
                 xr_mode = (qs.get("xr") or ["0"])[0].lower() in ("1", "true", "yes")
-                self._serve_preview(sess, rel, xr=xr_mode)
+                cap_mode = "capture" in qs
+                self._serve_preview(sess, rel, xr=xr_mode, capture=cap_mode)
                 return
 
             self.send_error(HTTPStatus.NOT_FOUND)
@@ -5921,6 +6054,9 @@ _VOXEL_FORGE_XR_HOOK = """
     bounds,
     hero: stage.hero,
     shots: stage.shots,
+    staticBytes,
+    staticCount,
+    waterLevel: stage.settings.water ? (stage.settings.water.level || 0) : null,
     setActive(on) {
       const next = !!on;
       if (_xrOn === next) return;
@@ -6107,6 +6243,64 @@ def inject_webxr_html(raw_bytes: bytes) -> bytes:
     return text.encode("utf-8")
 
 
+def inject_walk_html(raw_bytes: bytes) -> bytes:
+    """Return an in-memory First-Person Walk-augmented copy of a voxel world HTML without modifying disk."""
+    text = raw_bytes.decode("utf-8", errors="replace")
+    if "drawScenePass" in text and "function buildPublicAPI()" in text:
+        if "api._xr =" not in text:
+            idx = text.find("function buildPublicAPI()")
+            ret_idx = text.find("return api;", idx)
+            if ret_idx != -1:
+                text = text[:ret_idx] + _VOXEL_FORGE_XR_HOOK + "\n  " + text[ret_idx:]
+        elif "staticBytes," not in text and "shots: stage.shots," in text:
+            text = text.replace(
+                "shots: stage.shots,",
+                "shots: stage.shots,\n    staticBytes,\n    staticCount,\n    waterLevel: stage.settings.water ? (stage.settings.water.level || 0) : null,",
+                1,
+            )
+    elif "window.__VOXEL_ANIM__" in text and "_walk:" not in text:
+        # Patch archived Voxel Animation HTMLs in memory so Walk Mode works on older animation runs too
+        text = text.replace(
+            "return {\n      upload() {",
+            "return {\n      data,\n      get count() { return count; },\n      upload() {",
+            1,
+        )
+        text = text.replace(
+            "function draw(cam) {\n    resize();\n    const {w,h}=main;\n    const dist=cam[3], fov=cam[6]*RAD;\n    const back=direction(cam[4],clamp(cam[5],-89.99,89.99));\n    const eye=back.map((v,i)=>cam[i]+v*dist);\n    const view=m4LookAt(eye,cam,[0,1,0]);\n    const near=s.camera.near || clamp(dist*.008,.02,2);\n    const far=Math.max(s.camera.far,dist*3);",
+            "function draw(cam, fp) {\n    resize();\n    const {w,h}=main;\n    let eye, back, view, fov, near, far;\n    if (fp && fp.eye) {\n      const cp=Math.cos(fp.pitch), sp=Math.sin(fp.pitch), cy=Math.cos(fp.yaw), sy=Math.sin(fp.yaw);\n      const fwd=[-sy*cp, sp, -cy*cp];\n      eye=fp.eye; back=[-fwd[0], -fwd[1], -fwd[2]];\n      view=m4LookAt(eye, [eye[0]+fwd[0], eye[1]+fwd[1], eye[2]+fwd[2]], [0,1,0]);\n      fov=(fp.fov || 72)*RAD; near=0.08; far=Math.max(s.camera.far, 800);\n    } else {\n      const dist=cam[3]; fov=cam[6]*RAD;\n      back=direction(cam[4],clamp(cam[5],-89.99,89.99));\n      eye=back.map((v,i)=>cam[i]+v*dist);\n      view=m4LookAt(eye,cam,[0,1,0]);\n      near=s.camera.near || clamp(dist*.008,.02,2);\n      far=Math.max(s.camera.far,dist*3);\n    }",
+            1,
+        )
+        text = text.replace(
+            "return {draw,upload};",
+            "return {draw,upload,fixedData:stadium.data,get fixedCount(){ return stadium.count; }};",
+            1,
+        )
+        text = text.replace(
+            "let live=!capture, autoOrbit=false, error=0, t=0, last=null;",
+            "let live=!capture, autoOrbit=false, error=0, t=0, last=null, fpPose=null;",
+            1,
+        )
+        text = text.replace("gpu.draw(cam);", "gpu.draw(cam, fpPose);", 1)
+        text = text.replace(
+            "webglError:()=>gl.getError()",
+            "webglError:()=>gl.getError(),\n    _walk:{engine:'voxel-anim',canvas,hero,shots,meta,stride:STRIDE,get fixedData(){return gpu.fixedData;},get fixedCount(){return gpu.fixedCount;},setFirstPerson(pose){fpPose=pose?{eye:pose.eye.slice(),yaw:pose.yaw,pitch:pose.pitch,fov:pose.fov||72}:null;if(live)schedule();else render(0,false,false);}}",
+            1,
+        )
+    elif "WebGLRenderer" in text and "window.__XR_THREE__" not in text:
+        if "const start = () => {" in text:
+            text = text.replace("const start = () => {", _THREE_XR_HOOK + "\n  const start = () => {", 1)
+
+    if "/walk/voxel-walk.js" not in text:
+        tag = '\n<script src="/walk/voxel-walk.js"></script>\n'
+        lower = text.lower()
+        body_end = lower.rfind("</body>")
+        if body_end != -1:
+            text = text[:body_end] + tag + text[body_end:]
+        else:
+            text = text + tag
+    return text.encode("utf-8")
+
+
 def detect_lan_ip() -> str:
     """Return this machine's active LAN IPv4 address without sending network traffic."""
     try:
@@ -6168,9 +6362,9 @@ def ensure_dev_tls_cert(root: Path, lan_ip: str | None = None) -> tuple[Path, Pa
 
 
 def _ui_asset_mtime() -> int:
-    """Return max mtime_ns of live-served UI assets (arena.html, xr.js)."""
+    """Return max mtime_ns of live-served UI assets (arena.html, xr.js, walk.js)."""
     best = 0
-    for p in (ARENA_HTML, XR_JS):
+    for p in (ARENA_HTML, XR_JS, WALK_JS):
         try:
             st = p.stat()
             if st.st_mtime_ns > best:
