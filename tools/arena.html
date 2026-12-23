@@ -2674,10 +2674,11 @@
 
     <div class="controls">
       <div class="ctrl-row">
-        <div class="field" title="Choose benchmark track: 24 Voxel Art Worlds, Animation Scenarios (e.g. Soccer Super Goal), or your own Custom Prompt">
+        <div class="field" title="Choose benchmark track: 24 Voxel Art Worlds, Animation Scenarios, HD-2D Bitmap Worlds, or your own Custom Prompt">
           <label for="trackSelect">Track</label>
           <select id="trackSelect">
             <option value="art" selected>Worlds (24)</option>
+            <option value="bitmap">HD-2D Bitmap (24)</option>
             <option value="animation">Animation</option>
             <option value="custom">Custom Prompt</option>
           </select>
@@ -2866,10 +2867,11 @@
 
   <div id="customPromptBar" role="region" aria-label="Custom Prompt Composer">
     <div class="custom-prompt-top">
-      <div class="field" title="Voxel Art uses the diorama engine (src/); Voxel Animation uses the animation engine (src-anim/) and motion verification">
+      <div class="field" title="Voxel Art uses src/, HD-2D Bitmap uses src-bitmap/, Voxel Animation uses src-anim/">
         <label for="customKindSelect">Kind</label>
         <select id="customKindSelect">
           <option value="art" selected>Voxel Art</option>
+          <option value="bitmap">HD-2D Bitmap</option>
           <option value="animation">Voxel Animation</option>
         </select>
       </div>
@@ -3578,12 +3580,12 @@
         const loadBtn = document.createElement("button");
         loadBtn.type = "button";
         loadBtn.className = "saved-prompt-load";
-        loadBtn.textContent = `${item.kind === "animation" ? "▶" : "🎨"} ${item.title}`;
+        loadBtn.textContent = `${item.kind === "animation" ? "▶" : (item.kind === "bitmap" ? "🖼" : "🎨")} ${item.title}`;
         loadBtn.addEventListener("click", () => {
           if (trackSelect && trackSelect.value !== "custom") {
             trackSelect.value = "custom";
           }
-          if (customKindSelect) customKindSelect.value = item.kind === "animation" ? "animation" : "art";
+          if (customKindSelect) customKindSelect.value = item.kind === "animation" ? "animation" : (item.kind === "bitmap" ? "bitmap" : "art");
           if (customTitleInput) customTitleInput.value = item.title || "";
           if (customPromptInput) customPromptInput.value = item.prompt || "";
           syncTrackUI({ rebuild: true });
@@ -5055,6 +5057,10 @@
         launchBtn.textContent = par < n
           ? `Launch ${n} Animations (${par}x)`
           : `Launch ${n} Animation${n === 1 ? "" : "s"}`;
+      } else if (track === "bitmap") {
+        launchBtn.textContent = par < n
+          ? `Launch ${n} Bitmap Worlds (${par}x)`
+          : `Launch ${n} Bitmap World${n === 1 ? "" : "s"}`;
       } else if (track === "custom") {
         launchBtn.textContent = par < n
           ? `Launch ${n} Custom (${par}x)`
@@ -5365,7 +5371,7 @@
       if (trackSelect) trackSelect.value = st.track || "art";
       if (customPromptInput) customPromptInput.value = st.custom_prompt || "";
       if (customTitleInput) customTitleInput.value = st.custom_title || "";
-      if (customKindSelect) customKindSelect.value = st.custom_kind || (st.track === "animation" ? "animation" : "art");
+      if (customKindSelect) customKindSelect.value = st.custom_kind || (st.track === "animation" ? "animation" : (st.track === "bitmap" ? "bitmap" : "art"));
       if (st.prompt_style) promptStyleSelect.value = st.prompt_style;
       hardwareInput.value = st.hardware || "";
       runNameInput.value = "";
@@ -6591,15 +6597,22 @@
       const p = promptStyleSelect.value || "creative";
       const track = trackSelect ? trackSelect.value : "art";
       const isAnimTrack = track === "animation" || (track === "custom" && customKindSelect && customKindSelect.value === "animation");
+      const isBitmapTrack = track === "bitmap" || (track === "custom" && customKindSelect && customKindSelect.value === "bitmap");
       modeHintBadge.textContent = m;
       if (m === "fixed-engine" && isAnimTrack) {
         modeHintText.textContent = "Locked animation reference engine (src-anim/); agents author animated scene JS at t=0 with motion verification.";
+      } else if (m === "fixed-engine" && isBitmapTrack) {
+        modeHintText.textContent = "Locked HD-2D Pixel Forge bitmap engine (src-bitmap/); agents author procedural pixel-art bitmaps, sprites & 3D diorama JS at t=0.";
       } else {
         modeHintText.textContent = MODE_DESCRIPTIONS[m] || "";
       }
       if (track === "custom") {
-        promptHintBadge.textContent = customKindSelect && customKindSelect.value === "animation" ? "custom animation" : "custom prompt";
+        const ck = customKindSelect ? customKindSelect.value : "art";
+        promptHintBadge.textContent = ck === "animation" ? "custom animation" : (ck === "bitmap" ? "custom bitmap" : "custom prompt");
         promptHintText.textContent = "Your custom prompt runs across 1..N seeded copies using the full benchmark & verification pipeline.";
+      } else if (track === "bitmap") {
+        promptHintBadge.textContent = `HD-2D bitmap · ${p}`;
+        promptHintText.textContent = "Same 24 world themes reimagined as Octopath-style HD-2D pixel-art bitmap 3D worlds with nearest-neighbor textures & animated sprites.";
       } else if (track === "animation") {
         promptHintBadge.textContent = "animation prompt";
         promptHintText.textContent = "Open voxel animation prompt (soccer-super-goal) with continuous frame-motion verification & 4-beat storyboards.";
@@ -6729,7 +6742,7 @@
         track,
         custom_prompt: track === "custom" ? customPrompt : "",
         custom_title: track === "custom" ? customTitle : "",
-        custom_kind: track === "custom" ? customKind : (track === "animation" ? "animation" : "art"),
+        custom_kind: track === "custom" ? customKind : (track === "animation" ? "animation" : (track === "bitmap" ? "bitmap" : "art")),
         prompt_style: promptStyleSelect.value,
         model: isMulti ? "" : modelInput.value.trim(),
         export_model: exportModelInput.value.trim(),

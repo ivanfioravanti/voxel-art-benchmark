@@ -3714,6 +3714,83 @@ class MultiSessionArenaTests(unittest.TestCase):
         ):
             self.assertIn(token, html_txt)
 
+    def test_bitmap_track_engine_prepare_build_and_walk(self):
+        import build
+
+        # 1. src-bitmap engine & guide exist
+        for rel in ("src-bitmap/engine.js", "src-bitmap/controls.js", "src-bitmap/frame.html", "docs/BITMAP_SCENE_GUIDE.md"):
+            self.assertTrue((catalog.ROOT / rel).is_file(), f"missing {rel}")
+        self.assertIn("bitmap", catalog.VALID_TRACKS)
+        self.assertIn("bitmap", catalog.VALID_KINDS)
+
+        # 2. prepare_run with track="bitmap" + mode="fixed-engine" copies src-bitmap/ and writes HD-2D bitmap prompt.md
+        with tempfile.TemporaryDirectory() as tmp:
+            dest = prepare_run.prepare(
+                "bitmap-castle-2",
+                "Test Model",
+                worlds_count=2,
+                select=["medieval-castle", "cyberpunk-alley"],
+                parallel=2,
+                mode="fixed-engine",
+                track="bitmap",
+                dest_root=tmp,
+            )
+            cfg = catalog.load_run_config(dest)
+            self.assertEqual(cfg["track"], "bitmap")
+            self.assertEqual(cfg["kind"], "bitmap")
+            self.assertEqual(
+                (dest / "src" / "engine.js").read_bytes(),
+                (catalog.ROOT / "src-bitmap" / "engine.js").read_bytes(),
+            )
+            self.assertEqual(
+                (dest / "docs" / "SCENE_GUIDE.md").read_bytes(),
+                (catalog.ROOT / "docs" / "BITMAP_SCENE_GUIDE.md").read_bytes(),
+            )
+            prompt_txt = (dest / "medieval-castle" / "prompt.md").read_text(encoding="utf-8")
+            self.assertIn("HD-2D Bitmap", prompt_txt)
+            self.assertTrue(catalog.is_bitmap_world(run_cfg=cfg))
+
+            # 3. build.py assembles standalone HTML using src-bitmap/ engine
+            (dest / "src" / "medieval-castle.js").write_text(
+                'B.setWorld({ title: "Castle", build(B){ B.block(0,2,0,4,4,4,"#aa8866"); } });\n',
+                encoding="utf-8",
+            )
+            orig_root = build.root
+            try:
+                build.root = dest
+                built = build.build(only={"medieval-castle"}, quiet=True)
+            finally:
+                build.root = orig_root
+            self.assertEqual(built, ["medieval-castle"])
+            out_html = (dest / "medieval-castle" / "index.html").read_text(encoding="utf-8")
+            self.assertIn("pixel-forge-hd2d", out_html)
+            self.assertIn("B.setWorld", out_html)
+
+            # 4. Walk runtime supports pixel-forge-hd2d & Arena demo run supports track="bitmap"
+            patched = arena.inject_walk_html(out_html.encode("utf-8")).decode("utf-8")
+            self.assertIn("/walk/voxel-walk.js", patched)
+            self.assertIn("createBitmapAdapter", arena.WALK_JS.read_text(encoding="utf-8"))
+
+            mgr = arena.ArenaManager(root=catalog.ROOT)
+            try:
+                snap = mgr.start_run({
+                    "count": 2,
+                    "parallel": 2,
+                    "backend": "demo",
+                    "mode": "fixed-engine",
+                    "track": "bitmap",
+                    "model": "Demo Bitmap",
+                })
+                self.assertEqual(snap["track"], "bitmap")
+                self.assertTrue(all(a["kind"] == "bitmap" for a in snap["agents"]))
+            finally:
+                mgr.close()
+
+        # 5. Mission Control UI exposes HD-2D Bitmap track & custom kind
+        html_txt = arena.ARENA_HTML.read_text(encoding="utf-8")
+        self.assertIn('value="bitmap">HD-2D Bitmap (24)</option>', html_txt)
+        self.assertIn('value="bitmap">HD-2D Bitmap</option>', html_txt)
+
 
 if __name__ == "__main__":
     unittest.main()

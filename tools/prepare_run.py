@@ -64,6 +64,13 @@ FIXED_ANIM_ENGINE_MAP = [
     ("docs/ANIMATION_SCENE_GUIDE.md", "docs/SCENE_GUIDE.md"),
 ]
 
+FIXED_BITMAP_ENGINE_MAP = [
+    ("src-bitmap/frame.html", "src/frame.html"),
+    ("src-bitmap/engine.js", "src/engine.js"),
+    ("src-bitmap/controls.js", "src/controls.js"),
+    ("docs/BITMAP_SCENE_GUIDE.md", "docs/SCENE_GUIDE.md"),
+]
+
 
 def build_start_md(
     world_list,
@@ -257,11 +264,24 @@ def prepare(
         or (track == "custom" and custom_kind == "animation")
         or (n > 0 and all(catalog.is_animation_world(w) for w in selected))
     )
-    run_kind = "animation" if is_anim_run else "art"
+    is_bitmap_run = (
+        not is_anim_run
+        and (
+            track == "bitmap"
+            or (track == "custom" and custom_kind == "bitmap")
+            or (n > 0 and all(catalog.is_bitmap_world(w) for w in selected))
+        )
+    )
+    if is_bitmap_run:
+        for w in selected:
+            w["kind"] = "bitmap"
+    run_kind = "animation" if is_anim_run else ("bitmap" if is_bitmap_run else "art")
     if not clean_custom_prompt and any(w.get("custom") for w in selected):
         track = "custom"
     elif track == "art" and is_anim_run:
         track = "animation"
+    elif track == "art" and is_bitmap_run:
+        track = "bitmap"
 
     parallel_agents = min(n, catalog.DEFAULT_PARALLEL) if parallel is None else int(parallel)
     if parallel_agents < 1:
@@ -283,6 +303,8 @@ def prepare(
     if mode == "fixed-engine":
         if is_anim_run and (ROOT / "src-anim" / "frame.html").is_file():
             copy_list.extend(STUDIO_TOOL_FILES)
+        elif is_bitmap_run and (ROOT / "src-bitmap" / "frame.html").is_file():
+            copy_list.extend(STUDIO_TOOL_FILES)
         else:
             copy_list.extend(FIXED_ENGINE_FILES)
     elif mode == "studio":
@@ -300,6 +322,14 @@ def prepare(
 
     if mode == "fixed-engine" and is_anim_run and (ROOT / "src-anim" / "frame.html").is_file():
         for src_rel, dst_rel in FIXED_ANIM_ENGINE_MAP:
+            src = ROOT / src_rel
+            if not src.exists():
+                continue
+            dst = dest / dst_rel
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(src, dst)
+    elif mode == "fixed-engine" and is_bitmap_run and (ROOT / "src-bitmap" / "frame.html").is_file():
+        for src_rel, dst_rel in FIXED_BITMAP_ENGINE_MAP:
             src = ROOT / src_rel
             if not src.exists():
                 continue
@@ -379,7 +409,7 @@ def prepare(
                     "title": w["title"],
                     "variant": w.get("variant"),
                     "seed": w.get("seed"),
-                    "kind": w.get("kind") if w.get("kind") == "animation" else None,
+                    "kind": w.get("kind") if w.get("kind") in ("animation", "bitmap") else None,
                     "custom": True if w.get("custom") else None,
                     "prompt": w.get("prompt") if w.get("custom") else None,
                     "backend": w.get("backend"),

@@ -17,9 +17,9 @@ DEFAULT_MAX_PASSES = 3
 VALID_MODES = ("scratch", "studio", "fixed-engine")
 VALID_PROMPT_STYLES = ("creative", "standard")
 DEFAULT_PROMPT_STYLE = "creative"
-VALID_TRACKS = ("art", "animation", "custom")
+VALID_TRACKS = ("art", "animation", "bitmap", "custom")
 DEFAULT_TRACK = "art"
-VALID_KINDS = ("art", "animation")
+VALID_KINDS = ("art", "animation", "bitmap")
 
 # Author-recommended sampling & reasoning defaults for known model families.
 # Avoids temp=0 greedy collapse/loops on creative & reasoning voxel workloads.
@@ -139,20 +139,29 @@ def make_custom_world(prompt_text, *, title="", world_id="", kind="art", index="
         if clean_title:
             clean_title = clean_title[0].upper() + clean_title[1:]
         else:
-            clean_title = "Custom Animation" if norm_kind == "animation" else "Custom Prompt"
-    clean_id = slugify_prompt_id(world_id or clean_title or clean_prompt, fallback="custom-animation" if norm_kind == "animation" else "custom-prompt")
+            clean_title = (
+                "Custom Animation" if norm_kind == "animation"
+                else ("Custom Bitmap World" if norm_kind == "bitmap" else "Custom Prompt")
+            )
+    fallback_slug = (
+        "custom-animation" if norm_kind == "animation"
+        else ("custom-bitmap" if norm_kind == "bitmap" else "custom-prompt")
+    )
+    clean_id = slugify_prompt_id(world_id or clean_title or clean_prompt, fallback=fallback_slug)
     is_anim = norm_kind == "animation"
+    is_bmp = norm_kind == "bitmap"
+    kind_label = "Voxel Animation" if is_anim else ("HD-2D Bitmap" if is_bmp else "Custom Voxel")
     return {
         "index": str(index).zfill(2),
         "id": clean_id,
         "base_id": clean_id,
         "title": clean_title,
-        "prompt_heading": f"{clean_title} — {'Voxel Animation' if is_anim else 'Custom Voxel'} Prompt",
+        "prompt_heading": f"{clean_title} — {kind_label} Prompt",
         "kind": norm_kind,
         "custom": True,
         "tier": 1,
-        "tag": "Custom Animation" if is_anim else "Custom Prompt",
-        "video_tag": "CUSTOM ANIMATION" if is_anim else "CUSTOM PROMPT",
+        "tag": "Custom Animation" if is_anim else ("Custom Bitmap" if is_bmp else "Custom Prompt"),
+        "video_tag": "CUSTOM ANIMATION" if is_anim else ("CUSTOM BITMAP" if is_bmp else "CUSTOM PROMPT"),
         "desc": clean_prompt[:140],
         "prompt": clean_prompt,
         "prompt_creative": clean_prompt,
@@ -785,8 +794,20 @@ def is_animation_world(world=None, run_cfg=None):
     return False
 
 
+def is_bitmap_world(world=None, run_cfg=None):
+    """Return True when a world or its run is an HD-2D pixel-art bitmap world."""
+    if isinstance(world, dict) and str(world.get("kind") or "").strip().lower() == "bitmap":
+        return True
+    if isinstance(run_cfg, dict):
+        if str(run_cfg.get("kind") or "").strip().lower() == "bitmap":
+            return True
+        if str(run_cfg.get("track") or "").strip().lower() == "bitmap":
+            return True
+    return False
+
+
 def run_track(run_cfg=None, worlds=None):
-    """Resolve the track ('art' | 'animation' | 'custom') for a run."""
+    """Resolve the track ('art' | 'animation' | 'bitmap' | 'custom') for a run."""
     cfg = run_cfg if isinstance(run_cfg, dict) else {}
     t = str(cfg.get("track") or "").strip().lower()
     if t in VALID_TRACKS:
@@ -796,6 +817,8 @@ def run_track(run_cfg=None, worlds=None):
         return "custom"
     if str(cfg.get("kind") or "").strip().lower() == "animation" or (wlist and all(is_animation_world(w) for w in wlist)):
         return "animation"
+    if str(cfg.get("kind") or "").strip().lower() == "bitmap" or (wlist and all(is_bitmap_world(w) for w in wlist)):
+        return "bitmap"
     return DEFAULT_TRACK
 
 
@@ -821,18 +844,37 @@ def prompt_markdown(world, prompt_style=DEFAULT_PROMPT_STYLE):
     elif style == "directed":
         style = "standard"
     text = world_prompt(world, style)
-    default_suffix = "Voxel Animation Benchmark Prompt" if is_animation_world(world) else "Voxel Art Benchmark Prompt"
-    heading = world.get("prompt_heading") or f"{world['title']} — {default_suffix}"
-    if style == "creative" and not world.get("custom") and not is_animation_world(world):
+    is_anim = is_animation_world(world)
+    is_bmp = is_bitmap_world(world)
+    if is_bmp and not world.get("custom"):
+        text = re.sub(r"\bvoxel\s+art\b", "HD-2D pixel-art bitmap 3D", text, flags=re.I)
+        text = re.sub(r"\bvoxel\s+world\b", "HD-2D pixel-art bitmap world", text, flags=re.I)
+        text = re.sub(r"\bvoxel\b", "HD-2D pixel-art bitmap", text, flags=re.I)
+    if is_anim:
+        default_suffix = "Voxel Animation Benchmark Prompt"
+    elif is_bmp:
+        default_suffix = "HD-2D Bitmap World Benchmark Prompt"
+    else:
+        default_suffix = "Voxel Art Benchmark Prompt"
+    heading = (
+        f"{world['title']} — {default_suffix}"
+        if is_bmp and not world.get("custom")
+        else (world.get("prompt_heading") or f"{world['title']} — {default_suffix}")
+    )
+    if style == "creative" and not world.get("custom") and not is_anim:
         heading = f"{heading} (Creative)"
     return f"# {heading}\n\n> {text}\n"
 
 
 def benchmark_title(world_count, track=DEFAULT_TRACK, kind="art"):
     t = str(track or DEFAULT_TRACK).strip().lower()
-    if t == "animation" or (t == "custom" and str(kind or "").strip().lower() == "animation"):
+    k = str(kind or "art").strip().lower()
+    if t == "animation" or (t == "custom" and k == "animation"):
         noun = "Scenario" if world_count == 1 else "Scenarios"
         return f"Voxel Animation Benchmark ({world_count} {noun})"
+    if t == "bitmap" or (t == "custom" and k == "bitmap"):
+        noun = "World" if world_count == 1 else "Worlds"
+        return f"HD-2D Bitmap Benchmark ({world_count} {noun})"
     if t == "custom":
         noun = "Run" if world_count == 1 else "Runs"
         return f"Custom Voxel Benchmark ({world_count} {noun})"

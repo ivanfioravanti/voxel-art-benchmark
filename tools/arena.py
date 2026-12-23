@@ -1059,6 +1059,7 @@ def build_worker_prompt(
     seed = world.get("seed")
     variant = world.get("variant")
     is_anim = catalog.is_animation_world(world)
+    is_bmp = catalog.is_bitmap_world(world)
     is_custom = bool(world.get("custom"))
     target_file = f"{wid}/index.html" if mode == "scratch" else f"src/{wid}.js"
     if max_passes:
@@ -1076,6 +1077,10 @@ def build_worker_prompt(
     if is_anim:
         creative_note = (
             " Invent expressive articulated character/object motion, choreography, lighting atmosphere, and dynamic camera direction to bring the animation prompt to life."
+        )
+    elif is_bmp:
+        creative_note = (
+            " Craft rich procedural pixel-art bitmaps (tiled brick/wood/stone/roof textures, emissive windows, animated multi-frame pixel sprites, layered billboards & crossed foliage, sculpted terrain, dynamic point lights, and atmospheric HD-2D lighting)."
         )
     elif is_custom:
         creative_note = (
@@ -1104,6 +1109,13 @@ def build_worker_prompt(
                 f"(expose `window.__VOXEL_ANIM__` with `ready: true`, `count`, `duration`, `setTime(seconds)`, and `setHudVisible(visible)` so multi-timestamp verification, storyboard previews, and MP4 filming work cleanly; also support `?capture` and `H` to hide UI overlays). "
                 f"Visually inspect your animation beats via `python3 tools/preview.py {wid}` (read the compact `.captures/agents/{wid}/strip.jpg` 4-beat storyboard and `hero.jpg` — avoid reading large PNGs like `hero.png`, and do NOT waste turns writing custom screenshot scripts)."
             )
+        elif is_bmp:
+            extra = (
+                f"Build a completely self-contained single-file HTML HD-2D pixel-art bitmap 3D world at `{target_file}` "
+                f"using procedural nearest-neighbor pixel-art bitmaps and animated sprites on 3D geometry/billboards with lighting, shadows, and orbit controls "
+                f"(expose `window.__VOXEL_BENCH__` with `ready: true`, `count`, `shots`, `setShot(index)`, and `setHudVisible(visible)` so multi-angle previews and filming work cleanly). "
+                f"Visually inspect your scene via `python3 tools/preview.py {wid}` (read the compact `.captures/agents/{wid}/strip.jpg` and `hero.jpg` — avoid reading large PNGs like `hero.png`, and do NOT waste turns writing custom screenshot scripts)."
+            )
         else:
             extra = (
                 f"Build a completely self-contained single-file HTML voxel scene at `{target_file}` "
@@ -1111,8 +1123,9 @@ def build_worker_prompt(
                 f"Visually inspect your scene via `python3 tools/preview.py {wid}` (read the compact `.captures/agents/{wid}/strip.jpg` and `hero.jpg` — avoid reading large PNGs like `hero.png`, and do NOT waste turns writing custom screenshot scripts)."
             )
     else:
+        eng_kind_lbl = "animation " if is_anim else ("HD-2D bitmap " if is_bmp else "")
         extra = (
-            f"Read `docs/SCENE_GUIDE.md` and author `{target_file}` for the shared {'animation ' if is_anim else ''}engine. "
+            f"Read `docs/SCENE_GUIDE.md` and author `{target_file}` for the shared {eng_kind_lbl}engine. "
             f"Build and preview via `python3 tools/preview.py {wid}` (inspect compact `.captures/agents/{wid}/strip.jpg` and `hero.jpg` rather than lossless `hero.png` to keep vision requests fast)."
         )
     model_str = str(model or "").strip()
@@ -2663,7 +2676,7 @@ class ArenaManager:
             raise ValueError(f"Unsupported track: {track!r} (supported: {', '.join(catalog.VALID_TRACKS)})")
         custom_prompt = str(params.get("custom_prompt") or "").strip()
         custom_title = str(params.get("custom_title") or "").strip()
-        custom_kind = str(params.get("custom_kind") or ("animation" if track == "animation" else "art")).strip().lower()
+        custom_kind = str(params.get("custom_kind") or ("animation" if track == "animation" else ("bitmap" if track == "bitmap" else "art"))).strip().lower()
         if custom_kind not in catalog.VALID_KINDS:
             raise ValueError(f"Unsupported custom_kind: {custom_kind!r}")
         if track == "custom" and not custom_prompt and not params.get("worlds"):
@@ -2748,6 +2761,9 @@ class ArenaManager:
             selected = catalog.select_worlds(combined_w, count=count, select=select, allow_duplicates=True, seeds=seeds)
         else:
             selected = catalog.select_worlds(self.catalog_worlds(), count=count, select=None, allow_duplicates=True, seeds=seeds)
+        if track == "bitmap":
+            for w in selected:
+                w["kind"] = "bitmap"
         if len(selected) > MAX_AGENTS:
             selected = selected[:MAX_AGENTS]
 
@@ -3780,7 +3796,7 @@ class ArenaManager:
                     prompt_style=self.prompt_style,
                     model=display_model,
                     effort=effort,
-                    kind=self.custom_kind if self.track in ("animation", "custom") else "art",
+                    kind=self.custom_kind if self.track in ("animation", "bitmap", "custom") else "art",
                 )
             else:
                 display_model = self.export_model or eff_model or ENGINE_LABELS.get(eff_backend, eff_backend)
@@ -5574,6 +5590,7 @@ def make_handler(manager, read_only_xr=False):
                         "animations": hub.catalog_animations(),
                         "custom_prompts": hub.list_custom_prompts(),
                         "has_anim_engine": (ROOT / "src-anim" / "frame.html").is_file(),
+                        "has_bitmap_engine": (ROOT / "src-bitmap" / "frame.html").is_file(),
                         "active_session_id": sess.session_id,
                         "sessions": sessions_info,
                         "state": sess.aggregate_snapshot(include_logs=True),
