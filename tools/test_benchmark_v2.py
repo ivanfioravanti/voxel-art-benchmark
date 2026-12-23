@@ -3786,10 +3786,12 @@ class MultiSessionArenaTests(unittest.TestCase):
             finally:
                 mgr.close()
 
-        # 5. Mission Control UI exposes HD-2D Bitmap track & custom kind
+        # 5. Mission Control UI exposes HD-2D Bitmap track & custom kind, and never clones Export As across sessions
         html_txt = arena.ARENA_HTML.read_text(encoding="utf-8")
         self.assertIn('value="bitmap">HD-2D Bitmap (24)</option>', html_txt)
         self.assertIn('value="bitmap">HD-2D Bitmap</option>', html_txt)
+        self.assertIn('exportModel: "",', html_txt)
+        self.assertIn("function clearStaleExportAlias()", html_txt)
 
     def test_bitmap_film_motion_and_titles(self):
         import film

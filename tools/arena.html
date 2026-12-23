@@ -5675,10 +5675,12 @@
       sessionStates[newSid] = newSess;
       sessionLogStores[newSid] = {};
       // Clone current session's worlds/mode/count so comparing another model on the same setup is 1 click
+      // Never inherit Export As alias across sessions so one model's stealth label never leaks onto another
       if (prev) {
         sessionDrafts[newSid] = {
           ...prev,
           runName: "",
+          exportModel: "",
           sessionTestResult: null,
           draftSlots: (prev.draftSlots || []).map(s => ({
             worldId: s.worldId,
@@ -6862,6 +6864,13 @@
       exportModelField.classList.toggle("export-alias-active", hasAlias);
     }
 
+    function clearStaleExportAlias() {
+      if (exportModelInput && exportModelInput.value.trim() && (!lastState || !lastState.running)) {
+        exportModelInput.value = "";
+        syncExportModelFieldStyle();
+      }
+    }
+
     async function syncExportModelToServer() {
       syncExportModelFieldStyle();
       const targetSid = activeSessionId;
@@ -7329,10 +7338,12 @@
       });
       promptStyleSelect.addEventListener("change", syncModeAndPromptHints);
       backendSelect.addEventListener("change", () => {
+        clearStaleExportAlias();
         syncBackendUI({ applyToSlots: true });
         clearActiveSessionTestResults();
       });
       piProviderSelect.addEventListener("change", () => {
+        clearStaleExportAlias();
         piSamplingManual = false;
         const cliBk = cliBackendFromProviderVal(piProviderSelect.value);
         if (cliBk) {
@@ -7357,6 +7368,7 @@
         if (previewingDraft && (!lastState || !lastState.running)) buildPanes([]);
       });
       piModelSelect.addEventListener("change", () => {
+        clearStaleExportAlias();
         const cliBk = cliBackendFromProviderVal(piProviderSelect.value);
         if (cliBk) {
           modelInput.value = piModelSelect.value || "";
@@ -7370,6 +7382,7 @@
       });
       modelInput.addEventListener("input", () => clearActiveSessionTestResults());
       modelInput.addEventListener("change", () => {
+        clearStaleExportAlias();
         if (backendSelect.value === "pi") {
           applyPiModelDefaults({ force: false });
         } else if (cliBackendFromProviderVal(piProviderSelect.value)) {
