@@ -417,6 +417,8 @@ def _summarize_local_run(root, run_dir, source):
     prompt_style = str(run_cfg.get("prompt_style") or stats_obj.get("prompt_style") or catalog.DEFAULT_PROMPT_STYLE)
     sampling = run_cfg.get("sampling") or stats_obj.get("sampling") or {}
     effort = str(sampling.get("effort") or sampling.get("thinking") or "")
+    run_track = str(run_cfg.get("track") or stats_obj.get("track") or ("bitmap" if catalog.is_bitmap_world(run_cfg=run_cfg) or catalog.is_bitmap_world(run_cfg=stats_obj) else ("animation" if catalog.is_animation_world(run_cfg=run_cfg) or catalog.is_animation_world(run_cfg=stats_obj) else "art")))
+    run_kind = str(run_cfg.get("kind") or stats_obj.get("kind") or ("bitmap" if run_track == "bitmap" else ("animation" if run_track == "animation" else "art")))
 
     return {
         "run_id": str(run_cfg.get("run") or stats_obj.get("run") or run_dir.name),
@@ -429,6 +431,8 @@ def _summarize_local_run(root, run_dir, source):
         "hardware": hardware,
         "mode": mode,
         "prompt_style": prompt_style,
+        "track": run_track,
+        "kind": run_kind,
         "effort": effort,
         "world_count": world_count,
         "parallel_agents": parallel_agents,
@@ -4421,6 +4425,56 @@ class ArenaManager:
             plan.append(("index", [py, "tools/judge.py", "index"], self.root))
         return plan
 
+    def _upgrade_run_tools(self, target_dir):
+        """Refresh copied post-production scripts in an existing run dir when newer fixes exist."""
+        if not target_dir:
+            return
+        run_dir = Path(target_dir).resolve()
+        if run_dir == self.root.resolve() or not run_dir.is_dir():
+            return
+        tools_dir = run_dir / "tools"
+        if not tools_dir.is_dir():
+            return
+        checks = {
+            "catalog.py": "resolve_export_model",
+            "film_overlay.js": "worldPresentFn",
+            "film.py": "_is_bitmap_run",
+            "sheet.py": "is_bitmap",
+            "stats.py": "is_bitmap",
+        }
+        needs_upgrade = False
+        for rel_name, marker in checks.items():
+            dst_f = tools_dir / rel_name
+            if dst_f.is_file():
+                try:
+                    if marker not in dst_f.read_text(encoding="utf-8", errors="ignore"):
+                        needs_upgrade = True
+                        break
+                except Exception:
+                    pass
+        if needs_upgrade:
+            for rel_name in ("catalog.py", "build.py", "stats.py", "sheet.py", "film.py", "film_overlay.js"):
+                src_f = self.root / "tools" / rel_name
+                dst_f = tools_dir / rel_name
+                if src_f.is_file() and (dst_f.is_file() or rel_name == "film_overlay.js"):
+                    try:
+                        shutil.copyfile(src_f, dst_f)
+                    except Exception:
+                        pass
+        # Also upgrade untouched fixed-engine HD-2D bitmap engine copy if it lacks present()
+        cfg_path = tools_dir / "run.json"
+        eng_dst = run_dir / "src" / "engine.js"
+        eng_src = self.root / "src-bitmap" / "engine.js"
+        if cfg_path.is_file() and eng_dst.is_file() and eng_src.is_file():
+            try:
+                cfg = json.loads(cfg_path.read_text(encoding="utf-8"))
+                if cfg.get("mode") == "fixed-engine" and catalog.is_bitmap_world(run_cfg=cfg):
+                    txt = eng_dst.read_text(encoding="utf-8", errors="ignore")
+                    if "pixel-forge-hd2d" in txt and "present(" not in txt:
+                        shutil.copyfile(eng_src, eng_dst)
+            except Exception:
+                pass
+
     def _sync_export_model_to_run_dir(self, target_dir, export_model, upgrade_tools=False):
         """Persist `export_model` to <target_dir>/tools/run.json (and upgrade legacy run scripts if needed)."""
         if not target_dir:
@@ -4442,21 +4496,8 @@ class ArenaManager:
                     os.replace(tmp, cfg_path)
             except Exception:
                 pass
-        if upgrade_tools and export_model:
-            cat_copy = run_dir / "tools" / "catalog.py"
-            try:
-                needs_upgrade = cat_copy.is_file() and "resolve_export_model" not in cat_copy.read_text(encoding="utf-8", errors="ignore")
-            except Exception:
-                needs_upgrade = False
-            if needs_upgrade:
-                for rel_name in ("catalog.py", "build.py", "stats.py", "sheet.py", "film.py"):
-                    src_f = self.root / "tools" / rel_name
-                    dst_f = run_dir / "tools" / rel_name
-                    if src_f.is_file() and dst_f.is_file():
-                        try:
-                            shutil.copyfile(src_f, dst_f)
-                        except Exception:
-                            pass
+        if upgrade_tools:
+            self._upgrade_run_tools(run_dir)
 
     def set_export_model(self, export_model):
         clean = str(export_model or "").strip()
@@ -4480,6 +4521,8 @@ class ArenaManager:
             active_export_model = self.export_model
         if export_model is not None or active_export_model:
             self._sync_export_model_to_run_dir(target_dir, active_export_model, upgrade_tools=True)
+        else:
+            self._upgrade_run_tools(target_dir)
         with self.lock:
             if self.postproc.get("status") == "running":
                 return dict(self.postproc)

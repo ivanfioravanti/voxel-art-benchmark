@@ -3791,6 +3791,89 @@ class MultiSessionArenaTests(unittest.TestCase):
         self.assertIn('value="bitmap">HD-2D Bitmap (24)</option>', html_txt)
         self.assertIn('value="bitmap">HD-2D Bitmap</option>', html_txt)
 
+    def test_bitmap_film_motion_and_titles(self):
+        import film
+        import sheet
+        import stats as stats_mod
+
+        # 1. src-bitmap engine exposes present() and deterministic setParticlesAt()
+        eng_src = (catalog.ROOT / "src-bitmap" / "engine.js").read_text(encoding="utf-8")
+        self.assertIn("present(t = rig.time", eng_src)
+        self.assertIn("setParticlesAt(rig.time)", eng_src)
+
+        # 2. film.py + film_overlay.js support both present() and renderAt() and switch labels for bitmap
+        overlay_src = (catalog.ROOT / "tools" / "film_overlay.js").read_text(encoding="utf-8")
+        self.assertIn("worldPresentFn", overlay_src)
+        self.assertIn("window.world.renderAt", overlay_src)
+        self.assertIn("One Bitmap Benchmark.", overlay_src)
+        self.assertIn("BITMAP PIXELS", overlay_src)
+        self.assertIn("AUTONOMOUS HD-2D BITMAP STUDY", overlay_src)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            dest = prepare_run.prepare(
+                "bitmap-film-2",
+                "Bitmap Model",
+                worlds_count=2,
+                select=["medieval-castle", "cyberpunk-alley"],
+                parallel=2,
+                mode="fixed-engine",
+                track="bitmap",
+                dest_root=tmp,
+            )
+            start_md = (dest / "START.md").read_text(encoding="utf-8")
+            self.assertIn("HD-2D Bitmap Benchmark Run", start_md)
+
+            # Write minimal built HTML + verified JSON + hero PNGs to exercise stats.py, film.py, sheet.py
+            from PIL import Image
+
+            heroes_dir = dest / ".captures" / "heroes"
+            ver_dir = dest / ".captures" / "run" / "verified"
+            heroes_dir.mkdir(parents=True, exist_ok=True)
+            ver_dir.mkdir(parents=True, exist_ok=True)
+            for wid in ("medieval-castle", "cyberpunk-alley"):
+                (dest / "src" / f"{wid}.js").write_text(
+                    'B.setWorld({ title: "Demo", build(B){ B.block(0,2,0,4,4,4,"#aa8866"); } });\n',
+                    encoding="utf-8",
+                )
+                (dest / wid / "index.html").write_text("<html></html>", encoding="utf-8")
+                (ver_dir / f"{wid}.json").write_text(
+                    json.dumps({"count": 24576, "console_errors": 0, "page_errors": 0, "browser_errors": 0}),
+                    encoding="utf-8",
+                )
+                Image.new("RGB", (320, 180), (40, 70, 110)).save(heroes_dir / f"{wid}.png")
+
+            st = stats_mod.compile_stats(dest)
+            self.assertEqual(st.get("track"), "bitmap")
+            self.assertEqual(st.get("kind"), "bitmap")
+            self.assertIn("HD-2D Bitmap Benchmark", st.get("benchmark", ""))
+            self.assertIn("HD-2D pixel-art bitmaps", st.get("renderer", ""))
+            self.assertIn("pixel-art bitmap texels", st["methodology"]["voxels"])
+
+            opts = film.scene_opts(st["scenes"][0], st, mode="scene", root=dest)
+            self.assertTrue(opts["isBitmap"])
+            self.assertEqual(opts["kind"], "bitmap")
+            self.assertIn("Bitmap", opts["benchmarkTitle"])
+
+            out_sheet = sheet.render_sheet(
+                stats_path=dest / "benchmark-stats.json",
+                heroes_dir=heroes_dir,
+                out_path=dest / "contact-sheet.png",
+                width=1920,
+            )
+            self.assertTrue(out_sheet.is_file())
+            self.assertGreater(out_sheet.stat().st_size, 5000)
+
+            # 3. _upgrade_run_tools refreshes older copied film_overlay.js / engine.js in existing run dirs
+            (dest / "tools" / "film_overlay.js").write_text("// old overlay\n", encoding="utf-8")
+            (dest / "src" / "engine.js").write_text("engine: 'pixel-forge-hd2d', renderAt(){}", encoding="utf-8")
+            mgr = arena.ArenaManager(root=catalog.ROOT)
+            try:
+                mgr._upgrade_run_tools(dest)
+            finally:
+                mgr.close()
+            self.assertIn("worldPresentFn", (dest / "tools" / "film_overlay.js").read_text(encoding="utf-8"))
+            self.assertIn("present(", (dest / "src" / "engine.js").read_text(encoding="utf-8"))
+
 
 if __name__ == "__main__":
     unittest.main()

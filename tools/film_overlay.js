@@ -54,13 +54,25 @@ function canvas2d() {
   }
   return ctx;
 }
+function worldPresentFn() {
+  if (!window.world) return null;
+  if (typeof window.world.present === 'function') return window.world.present;
+  if (typeof window.world.renderAt === 'function') return window.world.renderAt;
+  return null;
+}
 function hasWorldEngine() {
   return Boolean(
-    window.world &&
-    typeof window.world.present === 'function' &&
+    worldPresentFn() &&
     Array.isArray(window.world.hero) &&
     window.world.canvas
   );
+}
+function isBitmapOpts(opts) {
+  if (!opts) return false;
+  if (opts.isBitmap === true) return true;
+  if (String(opts.kind || '').toLowerCase() === 'bitmap') return true;
+  if (String(opts.track || '').toLowerCase() === 'bitmap') return true;
+  return /bitmap/i.test(String(opts.benchmarkTitle || ''));
 }
 function findSceneCanvas() {
   if (window.world && window.world.canvas && window.world.canvas !== cv) {
@@ -177,7 +189,11 @@ function titleBlock(c, opts, alpha = 1, slide = 0) {
   c.fillStyle = 'rgba(255,255,255,0.74)';
   const totalWorlds = opts.totalWorlds || 8;
   const padW = String(totalWorlds).padStart(2, '0');
-  const benchUpper = (opts.benchmarkTitle || `${totalWorlds}-WORLD VOXEL ART BENCHMARK`).toUpperCase();
+  const isBmp = isBitmapOpts(opts);
+  const benchUpper = (
+    opts.benchmarkTitle ||
+    (isBmp ? `${totalWorlds}-WORLD HD-2D BITMAP BENCHMARK` : `${totalWorlds}-WORLD VOXEL ART BENCHMARK`)
+  ).toUpperCase();
   tracked(c, `${benchUpper}  /  ${opts.index || '01'} / ${padW}`, 84 + slide, 77, 2.5);
   c.font = '700 46px "Avenir Next","Helvetica Neue",Arial,sans-serif';
   c.shadowColor = 'rgba(0,0,0,0.55)'; c.shadowBlur = 24; c.shadowOffsetY = 2;
@@ -212,8 +228,9 @@ function bottomMeta(c, opts, alpha = 1) {
   c.globalAlpha = alpha;
   c.textBaseline = 'alphabetic';
   const y = H - 72;
+  const isBmp = isBitmapOpts(opts);
   const parts = [
-    [fmt(opts.voxels), ' voxels'],
+    [fmt(opts.voxels), isBmp ? ' bitmap px' : ' voxels'],
     ['  ·  ', ''],
     [fmt(opts.tokens), ' output tokens'],
     ['  ·  ', ''],
@@ -320,7 +337,7 @@ function drawScene(t, opts) {
   c.clearRect(0, 0, W, H);
   if (hasWorldEngine()) {
     const cam = sceneCam(world.hero, world.shots, seg, u);
-    world.present(2.0 + t, cam);
+    worldPresentFn().call(world, 2.0 + t, cam);
     c.drawImage(world.canvas, 0, 0, W, H);
   } else {
     const src = findSceneCanvas();
@@ -350,7 +367,7 @@ function overlayReelScene(t, opts) {
   c.clearRect(0, 0, W, H);
   if (hasWorldEngine()) {
     const cam = reelCam(world.hero, world.shots, u, seg);
-    world.present(2.5 + t * 0.9 + seg * 0.7, cam);
+    worldPresentFn().call(world, 2.5 + t * 0.9 + seg * 0.7, cam);
     c.drawImage(world.canvas, 0, 0, W, H);
   } else {
     const src = findSceneCanvas();
@@ -378,7 +395,8 @@ function overlayReelScene(t, opts) {
   c.fillRect(64, H - 248, 4, 108);
   c.font = '600 14px "Avenir Next",Arial,sans-serif';
   c.fillStyle = shade(accent, 0.28);
-  tracked(c, `WORLD ${opts.index} / ${padW}  ·  ${opts.tag || 'VOXEL STUDY'}`, 86, H - 226, 2.6);
+  const isBmp = isBitmapOpts(opts);
+  tracked(c, `WORLD ${opts.index} / ${padW}  ·  ${opts.tag || (isBmp ? 'HD-2D BITMAP' : 'VOXEL STUDY')}`, 86, H - 226, 2.6);
   const size = fitText(c, opts.features && opts.features[0] ? opts.features[0] : opts.subtitle, '700', 42, 1250);
   c.font = `700 ${size}px "Avenir Next","Helvetica Neue",Arial,sans-serif`;
   c.shadowColor = 'rgba(0,0,0,0.6)'; c.shadowBlur = 22; c.shadowOffsetY = 3;
@@ -436,16 +454,27 @@ function drawIntro(t, opts) {
   c.fillStyle = 'rgba(255,255,255,0.7)';
   const totalWorlds = opts.totalWorlds || (opts.sceneNames ? opts.sceneNames.length : 8);
   const reelSec = Math.round(opts.reelDuration || 32);
+  const isBmp = isBitmapOpts(opts);
   const modeSuffix = opts.runMode ? `  ·  ${String(opts.runMode).toUpperCase()} MODE` : '';
-  tracked(c, `AUTONOMOUS VOXEL SCENE STUDY  ·  ${totalWorlds} WORLDS${modeSuffix}`, 122, 194, 3.2);
+  tracked(
+    c,
+    `${isBmp ? 'AUTONOMOUS HD-2D BITMAP STUDY' : 'AUTONOMOUS VOXEL SCENE STUDY'}  ·  ${totalWorlds} WORLDS${modeSuffix}`,
+    122,
+    194,
+    3.2
+  );
   c.font = '700 96px "Avenir Next","Helvetica Neue",Arial,sans-serif';
   c.fillStyle = '#ffffff';
   c.fillText(`${totalWorlds} Worlds.`, 116, 330);
   c.fillStyle = shade(opts.accent || '#f5cd7e', 0.12);
-  c.fillText('One Voxel Benchmark.', 116, 438);
+  c.fillText(isBmp ? 'One Bitmap Benchmark.' : 'One Voxel Benchmark.', 116, 438);
   c.font = '500 24px "Avenir Next",Arial,sans-serif';
   c.fillStyle = 'rgba(255,255,255,0.78)';
-  c.fillText(`${reelSec} seconds through ${totalWorlds} handcrafted, single-file voxel worlds.`, 122, 506);
+  c.fillText(
+    `${reelSec} seconds through ${totalWorlds} handcrafted, single-file ${isBmp ? 'HD-2D bitmap' : 'voxel'} worlds.`,
+    122,
+    506
+  );
   c.font = '600 16px Menlo,monospace';
   c.fillStyle = rgba(opts.accent || '#f5cd7e', 0.95);
   const modelLine = `${(opts.model || '').toUpperCase()}${opts.effort ? `  ·  EFFORT: ${String(opts.effort).toUpperCase()}` : ''}`;
@@ -463,7 +492,7 @@ function drawIntro(t, opts) {
   c.font = '600 18px "Avenir Next",Arial,sans-serif';
   c.fillStyle = 'rgba(255,255,255,0.8)';
   c.fillText(
-    `${fmt(tot.rendered_voxels || 0)} voxels  ·  ${fmt(tot.output_tokens || 0)} output tokens  ·  ${Number(tot.model_tok_s_per_agent || 0).toFixed(1)} tok/s/agent  ·  ${Number(tot.parallel_tok_s || 0).toFixed(1)} tok/s parallel  ·  0 errors`,
+    `${fmt(tot.rendered_voxels || 0)} ${isBmp ? 'bitmap px' : 'voxels'}  ·  ${fmt(tot.output_tokens || 0)} output tokens  ·  ${Number(tot.model_tok_s_per_agent || 0).toFixed(1)} tok/s/agent  ·  ${Number(tot.parallel_tok_s || 0).toFixed(1)} tok/s parallel  ·  0 errors`,
     122, 610
   );
   // world list chips
@@ -517,9 +546,10 @@ function drawOutro(t, opts) {
   c.font = '500 24px "Avenir Next",Arial,sans-serif';
   c.fillStyle = 'rgba(255,255,255,0.78)';
   c.fillText(`A high-res contact sheet, ${totalWorlds} 14-second showcases and a reproducible benchmark corpus.`, 122, 368);
+  const isBmp = isBitmapOpts(opts);
   const tot = opts.totals || {};
   const stats = [
-    [fmt(tot.rendered_voxels || 0), 'RENDERED VOXELS'],
+    [fmt(tot.rendered_voxels || 0), isBmp ? 'BITMAP PIXELS' : 'RENDERED VOXELS'],
     [fmt(tot.output_tokens || 0), 'OUTPUT TOKENS'],
     [`${Number(tot.parallel_tok_s || 0).toFixed(1)} tok/s`, 'PARALLEL THROUGHPUT'],
     ['0', 'BROWSER ERRORS'],

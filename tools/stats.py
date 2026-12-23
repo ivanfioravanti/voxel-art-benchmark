@@ -437,7 +437,15 @@ def compile_stats(root=ROOT):
         else (round(total_ttft_seconds / total_calls, 2) if (total_calls and total_ttft_seconds) else 0.0)
     )
 
-    bench_name = run_cfg.get("benchmark") or catalog.benchmark_title(n)
+    track = catalog.run_track(run_cfg, world_list)
+    is_anim = catalog.is_animation_world(run_cfg=run_cfg) or track == "animation" or (n > 0 and all(catalog.is_animation_world(w) for w in world_list))
+    is_bitmap = (not is_anim) and (
+        catalog.is_bitmap_world(run_cfg=run_cfg)
+        or track == "bitmap"
+        or (n > 0 and all(catalog.is_bitmap_world(w) for w in world_list))
+    )
+    run_kind = "animation" if is_anim else ("bitmap" if is_bitmap else "art")
+    bench_name = run_cfg.get("benchmark") or catalog.benchmark_title(n, track=track, kind=run_kind)
     rate_lo = min(per_agent_rates) if per_agent_rates else 0.0
     rate_hi = max(per_agent_rates) if per_agent_rates else 0.0
 
@@ -525,6 +533,16 @@ def compile_stats(root=ROOT):
     }
 
     export_model = str(run_cfg.get("export_model") or "").strip()
+    renderer_desc = run_cfg.get("renderer") or (
+        "WebGL 2 · HD-2D pixel-art bitmaps · 2.5D billboards · shadows · bloom · tilt-shift"
+        if is_bitmap
+        else ""
+    )
+    voxels_method = (
+        "Total procedural pixel-art bitmap texels authored across textures and animation frames in each HD-2D world (world.count / __BITMAP_WORLD__.texelCount)."
+        if is_bitmap
+        else "Instanced voxel cuboids submitted to the renderer in each final world (world.count / __VOXEL_BENCH__.count), counted once across shadow/reflection passes."
+    )
     stats = {
         "benchmark": bench_name,
         "run": run_cfg.get("run", root.name),
@@ -534,6 +552,9 @@ def compile_stats(root=ROOT):
         "runtime_model_alias": run_cfg.get("runtime_model_alias", ""),
         "mode": mode,
         "prompt_style": prompt_style,
+        **({"track": track} if track != catalog.DEFAULT_TRACK else {}),
+        **({"kind": run_kind} if run_kind != "art" else {}),
+        **({"renderer": renderer_desc} if renderer_desc else {}),
         "sampling": run_cfg.get("sampling", {}),
         "world_count": n,
         "parallel_agents": parallel_agents,
@@ -549,7 +570,7 @@ def compile_stats(root=ROOT):
         "contact_sheet": "contact-sheet.png",
         "highlight_reel": "highlight-reel.mp4",
         "methodology": {
-            "voxels": "Instanced voxel cuboids submitted to the renderer in each final world (world.count / __VOXEL_BENCH__.count), counted once across shadow/reflection passes.",
+            "voxels": voxels_method,
             "output_tokens": (
                 f"Summed across all {n} scene-author agents ({total_calls} model calls, {total_output:,} total output tokens; "
                 f"authored source estimate {estimate_sum:,} tokens)."
@@ -606,9 +627,10 @@ def compile_stats(root=ROOT):
         },
     }
     (root / "benchmark-stats.json").write_text(json.dumps(stats, indent=2) + "\n", encoding="utf-8")
+    unit_label = "bitmap px" if is_bitmap else "voxels"
     print(
         f"Wrote benchmark-stats.json · {n} worlds ({parallel_agents} parallel, mode={mode}) · "
-        f"{stats['totals']['rendered_voxels']:,} voxels · {total_output:,} tok · "
+        f"{stats['totals']['rendered_voxels']:,} {unit_label} · {total_output:,} tok · "
         f"{stats['totals']['model_tok_s_per_agent']} tok/s/agent · "
         f"{stats['totals']['parallel_tok_s']} tok/s parallel (peak {stats['totals']['peak_parallel_tok_s']}) · "
         f"KV hit {overall_cache_hit*100:.1f}% · eff {conc['concurrency_efficiency']*100:.1f}%"

@@ -4907,7 +4907,12 @@
         const joined = [pfRate, ttftTxt].filter(Boolean).join(" / ");
         if (joined) prefillPart = ` · ${joined}`;
       }
-      const voxPart = a.rendered_voxels > 0 ? ` · ${Number(a.rendered_voxels).toLocaleString()} voxels` : "";
+      const isBmpSession = Boolean(
+        (lastState && (lastState.track === "bitmap" || lastState.kind === "bitmap")) ||
+        (trackSelect && trackSelect.value === "bitmap") ||
+        (trackSelect && trackSelect.value === "custom" && customKindSelect && customKindSelect.value === "bitmap")
+      );
+      const voxPart = a.rendered_voxels > 0 ? ` · ${Number(a.rendered_voxels).toLocaleString()} ${isBmpSession ? "bitmap px" : "voxels"}` : "";
       const ratePart = a.tok_s > 0 ? `${a.tok_s.toFixed(1)} tok/s` : (a.model_tok_s > 0 ? `${a.model_tok_s.toFixed(1)} tok/s` : "0.0 tok/s");
       const runId = (lastState && lastState.run_id) ? ` · run ${lastState.run_id}` : "";
       const wallPart = a.elapsed_s != null ? ` · ${fmtWall(a.elapsed_s)}` : "";
@@ -4926,7 +4931,8 @@
         if (isPrefill) {
           node.rate.textContent = `pf ${fmtSec(a.live_prefill_s)}`;
         } else if (a.status === "done" && !a.tok_s && a.rendered_voxels > 0) {
-          node.rate.textContent = `${fmtTok(a.rendered_voxels)} vox`;
+          const isBmp = Boolean((lastState && (lastState.track === "bitmap" || lastState.kind === "bitmap")) || (trackSelect && trackSelect.value === "bitmap"));
+          node.rate.textContent = `${fmtTok(a.rendered_voxels)} ${isBmp ? "px" : "vox"}`;
         } else {
           node.rate.textContent = `${(a.tok_s || 0).toFixed(1)} t/s`;
         }
@@ -6139,7 +6145,13 @@
         if (hwVal) metaBits.push(hwVal);
         if (passesN > 0) metaBits.push(`${passesN} pass${passesN === 1 ? "" : "es"}`);
         if (callsN > 0) metaBits.push(`${callsN} call${callsN === 1 ? "" : "s"}`);
-        metaBits.push("Voxel Art Benchmark");
+        const isBitmapShot = Boolean(
+          (ctxObj.win && ctxObj.win.__BITMAP_WORLD__) ||
+          (lastState && (lastState.track === "bitmap" || lastState.kind === "bitmap")) ||
+          (trackSelect && trackSelect.value === "bitmap") ||
+          (trackSelect && trackSelect.value === "custom" && customKindSelect && customKindSelect.value === "bitmap")
+        );
+        metaBits.push(isBitmapShot ? "HD-2D Bitmap Benchmark" : "Voxel Art Benchmark");
         if (metaBits.length) {
           c.font = `500 ${Math.round(13.5 * sc)}px ${monoFont}`;
           c.fillStyle = "#8a9bb8";
@@ -6150,7 +6162,7 @@
 
         // Right block: Per-world telemetry KPI columns (only populate available stats)
         const kpis = [];
-        if (liveVoxels > 0) kpis.push({ label: "VOXELS", val: liveVoxels.toLocaleString(), color: "#7dd3fc" });
+        if (liveVoxels > 0) kpis.push({ label: isBitmapShot ? "BITMAP PX" : "VOXELS", val: liveVoxels.toLocaleString(), color: "#7dd3fc" });
         if (outTokens > 0) kpis.push({ label: "OUTPUT TOKENS", val: outTokens.toLocaleString(), color: "#f1f5f9" });
         if (decodeRate > 0) kpis.push({ label: "DECODE", val: `${decodeRate.toFixed(1)} t/s`, color: "#f5cd7e" });
         if (prefillRate > 0) kpis.push({ label: "PREFILL", val: fmtPrefillRate(prefillRate), color: "#c4b5fd" });
@@ -6598,6 +6610,9 @@
       const track = trackSelect ? trackSelect.value : "art";
       const isAnimTrack = track === "animation" || (track === "custom" && customKindSelect && customKindSelect.value === "animation");
       const isBitmapTrack = track === "bitmap" || (track === "custom" && customKindSelect && customKindSelect.value === "bitmap");
+      document.title = isBitmapTrack
+        ? "Bitmap Arena — HD-2D Live Mission Control"
+        : "Voxel Arena — 24-Agent Live Mission Control";
       modeHintBadge.textContent = m;
       if (m === "fixed-engine" && isAnimTrack) {
         modeHintText.textContent = "Locked animation reference engine (src-anim/); agents author animated scene JS at t=0 with motion verification.";
@@ -7696,6 +7711,7 @@
             <div class="run-card-id-row">
               <span class="run-card-id" title="Click to copy Run ID (${escHtml(r.path)})">${escHtml(r.run_id)}</span>
               <span class="run-tag mode-${escHtml(r.mode)}">${escHtml(r.mode)}</span>
+              ${(r.kind === "bitmap" || r.track === "bitmap") ? `<span class="run-tag" style="color:#7dd3fc;border-color:rgba(125,211,252,0.4);background:rgba(56,189,248,0.12)">HD-2D bitmap</span>` : ""}
               <span class="run-tag">${escHtml(r.prompt_style || "creative")}</span>
               ${r.source === "examples" ? `<span class="run-tag src-example">example</span>` : ""}
               ${r.effort ? `<span class="run-tag">${escHtml(r.effort)}</span>` : ""}
@@ -7711,7 +7727,7 @@
           <div class="run-card-meta">
             <span><strong>${escHtml(r.model)}</strong>${r.export_model ? ` <span class="run-tag mode-studio" title="Exported images &amp; videos use this stealth alias">export: ${escHtml(r.export_model)}</span>` : ""}${r.hardware ? ` · ${escHtml(r.hardware)}` : ""}</span>
             <span class="${builtCls}"><strong>${r.built_count}/${r.world_count}</strong> worlds</span>
-            ${r.rendered_voxels > 0 ? `<span><strong>${Number(r.rendered_voxels).toLocaleString()}</strong> voxels</span>` : ""}
+            ${r.rendered_voxels > 0 ? `<span><strong>${Number(r.rendered_voxels).toLocaleString()}</strong> ${(r.kind === "bitmap" || r.track === "bitmap") ? "bitmap px" : "voxels"}</span>` : ""}
             ${r.output_tokens > 0 ? `<span><strong>${Number(r.output_tokens).toLocaleString()}</strong> tok</span>` : ""}
             ${r.parallel_tok_s > 0 ? `<span><strong>${Number(r.parallel_tok_s).toFixed(1)}</strong> tok/s</span>` : ""}
             ${r.prefill_tok_s > 0 ? `<span>pf <strong>${fmtCompactTokS(r.prefill_tok_s)}</strong> t/s</span>` : ""}
@@ -8049,7 +8065,7 @@
         item.innerHTML = `
           <div class="cmp-run-item-main">
             <div class="cmp-run-item-title">${escHtml(displayLabel)}${r.effort ? ` <span class="run-tag">${escHtml(r.effort)}</span>` : ""}</div>
-            <div class="cmp-run-item-sub">${escHtml(r.run_id)} · ${escHtml(r.mode)} · ${r.built_count}/${r.world_count}w${r.rendered_voxels ? ` · ${Number(r.rendered_voxels).toLocaleString()} vox` : ""}</div>
+            <div class="cmp-run-item-sub">${escHtml(r.run_id)} · ${escHtml(r.mode)} · ${r.built_count}/${r.world_count}w${r.rendered_voxels ? ` · ${Number(r.rendered_voxels).toLocaleString()} ${(r.kind === "bitmap" || r.track === "bitmap") ? "px" : "vox"}` : ""}</div>
           </div>
           <div class="run-card-actions">${badgeHtml}</div>
         `;

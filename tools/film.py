@@ -113,6 +113,36 @@ def _run_meta(stats):
     return run_mode, prompt_style, effort
 
 
+def _is_bitmap_run(stats, root=ROOT):
+    if catalog.is_bitmap_world(run_cfg=stats):
+        return True
+    if "bitmap" in str(stats.get("benchmark") or "").lower():
+        return True
+    try:
+        run_cfg = catalog.load_run_config(root)
+        if catalog.is_bitmap_world(run_cfg=run_cfg):
+            return True
+    except Exception:
+        pass
+    return False
+
+
+def _run_track_kind(stats, root=ROOT):
+    if _is_bitmap_run(stats, root=root):
+        track = str(stats.get("track") or "bitmap").strip().lower()
+        return track if track in catalog.VALID_TRACKS else "bitmap", "bitmap"
+    if catalog.is_animation_world(run_cfg=stats):
+        track = str(stats.get("track") or "animation").strip().lower()
+        return track if track in catalog.VALID_TRACKS else "animation", "animation"
+    try:
+        run_cfg = catalog.load_run_config(root)
+        if catalog.is_animation_world(run_cfg=run_cfg):
+            return str(run_cfg.get("track") or "animation"), "animation"
+    except Exception:
+        pass
+    return str(stats.get("track") or catalog.DEFAULT_TRACK), "art"
+
+
 def scene_opts(scene, stats, mode="scene", seg=0, timing=None, root=ROOT):
     tags = video_tags(root)
     cat_world = catalog_worlds_by_id(root).get(scene["id"], {})
@@ -121,12 +151,21 @@ def scene_opts(scene, stats, mode="scene", seg=0, timing=None, root=ROOT):
     subtitle = scene.get("subtitle") or cat_world.get("desc", "")
     features = _fallback_features(scene, cat_world)
     run_mode, prompt_style, effort = _run_meta(stats)
+    track, run_kind = _run_track_kind(stats, root=root)
+    is_bitmap = run_kind == "bitmap"
+    default_tag = "HD-2D BITMAP" if is_bitmap else "VOXEL STUDY"
+    raw_tag = tags.get(scene["id"], default_tag)
+    if is_bitmap and raw_tag.upper() == "VOXEL STUDY":
+        raw_tag = default_tag
     return {
         "mode": mode,
         "seg": seg,
         "index": scene["index"],
         "totalWorlds": total_worlds,
-        "benchmarkTitle": stats.get("benchmark") or catalog.benchmark_title(total_worlds),
+        "benchmarkTitle": stats.get("benchmark") or catalog.benchmark_title(total_worlds, track=track, kind=run_kind),
+        "isBitmap": is_bitmap,
+        "track": track,
+        "kind": run_kind,
         "title": scene["title"],
         "subtitle": subtitle,
         "features": features,
@@ -143,7 +182,7 @@ def scene_opts(scene, stats, mode="scene", seg=0, timing=None, root=ROOT):
         "run": stats["run"],
         "duration": SCENE_SECONDS,
         "fps": FPS,
-        "tag": tags.get(scene["id"], "VOXEL STUDY"),
+        "tag": raw_tag,
         "reelDuration": timing["reel_seconds"],
         "introSeconds": timing["intro_seconds"],
         "segSeconds": timing["seg_seconds"],
@@ -198,7 +237,7 @@ def prepare_page(page, url, scene_id):
           const hasEngine = Boolean(
             window.world &&
             window.world.ready === true &&
-            typeof window.world.present === 'function' &&
+            (typeof window.world.present === 'function' || typeof window.world.renderAt === 'function') &&
             Array.isArray(window.world.hero) &&
             window.world.canvas
           );
@@ -311,6 +350,8 @@ def render_reel(stats, root=ROOT):
     n = len(scenes)
     timing = reel_timing(n)
     run_mode, prompt_style, effort = _run_meta(stats)
+    track, run_kind = _run_track_kind(stats, root=root)
+    is_bitmap = run_kind == "bitmap"
     base_opts = {
         "model": catalog.resolve_export_model(stats, fallback=stats.get("model", "")),
         "runMode": run_mode,
@@ -319,7 +360,10 @@ def render_reel(stats, root=ROOT):
         "run": stats["run"],
         "totals": stats["totals"],
         "totalWorlds": n,
-        "benchmarkTitle": stats.get("benchmark") or catalog.benchmark_title(n),
+        "benchmarkTitle": stats.get("benchmark") or catalog.benchmark_title(n, track=track, kind=run_kind),
+        "isBitmap": is_bitmap,
+        "track": track,
+        "kind": run_kind,
         "sceneNames": [s["title"] for s in scenes],
         "accent": "#f5cd7e",
         "reelDuration": timing["reel_seconds"],

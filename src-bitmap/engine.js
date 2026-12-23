@@ -902,10 +902,14 @@ const B = {
     const colList = Array.isArray(spec.color) ? spec.color : String(spec.color || '#ffe8a8').trim().split(/\s+/);
     const items = [];
     for (let i = 0; i < n; i++) {
+      const x0 = rrange(bmin[0], bmax[0]);
+      const y0 = rrange(bmin[1], bmax[1]);
+      const z0 = rrange(bmin[2], bmax[2]);
       items.push({
-        x: rrange(bmin[0], bmax[0]),
-        y: rrange(bmin[1], bmax[1]),
-        z: rrange(bmin[2], bmax[2]),
+        x0, y0, z0,
+        x: x0,
+        y: y0,
+        z: z0,
         vx: vel[0] + rrange(-0.35, 0.35),
         vy: vel[1] + rrange(-0.25, 0.25),
         vz: vel[2] + rrange(-0.35, 0.35),
@@ -1760,15 +1764,20 @@ function renderNow() {
   gl.bindVertexArray(null);
 }
 
-function stepParticles(dt) {
+function wrapCoord(val, lo, hi) {
+  const span = hi - lo;
+  if (span <= 1e-5) return lo;
+  return lo + ((((val - lo) % span) + span) % span);
+}
+
+function setParticlesAt(t) {
   for (const sys of particleSystems) {
     const bmin = sys.bmin, bmax = sys.bmax;
     for (let i = 0; i < sys.items.length; i++) {
       const p = sys.items[i];
-      p.x += p.vx * dt; p.y += p.vy * dt; p.z += p.vz * dt;
-      if (p.x < bmin[0]) p.x = bmax[0]; else if (p.x > bmax[0]) p.x = bmin[0];
-      if (p.y < bmin[1]) p.y = bmax[1]; else if (p.y > bmax[1]) p.y = bmin[1];
-      if (p.z < bmin[2]) p.z = bmax[2]; else if (p.z > bmax[2]) p.z = bmin[2];
+      p.x = wrapCoord(p.x0 + p.vx * t, bmin[0], bmax[0]);
+      p.y = wrapCoord(p.y0 + p.vy * t, bmin[1], bmax[1]);
+      p.z = wrapCoord(p.z0 + p.vz * t, bmin[2], bmax[2]);
     }
   }
 }
@@ -1781,7 +1790,7 @@ function frameLoop(now) {
   if (rig.playing) {
     const d = dt * (stage.settings.timeSpeed || 1);
     rig.time += d;
-    stepParticles(d);
+    setParticlesAt(rig.time);
     if (stage.update) {
       try { stage.update(B, rig.time, d); } catch (_) {}
     }
@@ -1953,10 +1962,20 @@ function initRenderer() {
       rig.goal[2] += scale * (-dx * rz + dy * uz);
     },
     renderAt(t = rig.time, c = null) {
-      if (c) { rig.goal = c.slice(); rig.cam = c.slice(); }
+      if (c) {
+        const nc = [c[0] || 0, c[1] || 0, c[2] || 0, c[3] || 52, c[4] || 0, c[5] ?? 24, c[6] || stage.settings.fov];
+        rig.goal = nc.slice();
+        rig.cam = nc.slice();
+      }
+      const prevT = rig.time;
       rig.time = Number(t) || 0;
-      if (stage.update) { try { stage.update(B, rig.time, 0); } catch (_) {} }
+      const dt = rig.time >= prevT ? clamp(rig.time - prevT, 0, 0.1) : 0;
+      setParticlesAt(rig.time);
+      if (stage.update) { try { stage.update(B, rig.time, dt); } catch (_) {} }
       renderNow();
+    },
+    present(t = rig.time, c = null) {
+      api.renderAt(t, c);
     },
     capture(t = rig.time, c = null, mime = 'image/png', quality) {
       api.renderAt(t, c);

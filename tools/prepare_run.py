@@ -80,8 +80,17 @@ def build_start_md(
     prompt_style=catalog.DEFAULT_PROMPT_STYLE,
     model="",
     effort="",
+    track=catalog.DEFAULT_TRACK,
+    run_kind="art",
 ):
     n = len(world_list)
+    is_bitmap = run_kind == "bitmap" or track == "bitmap"
+    is_anim = run_kind == "animation" or track == "animation"
+    bench_heading = (
+        f"Fresh {n}-World HD-2D Bitmap Benchmark Run"
+        if is_bitmap
+        else (f"Fresh {n}-World Voxel Animation Benchmark Run" if is_anim else f"Fresh {n}-World Voxel Benchmark Run")
+    )
     ids_line = ", ".join(w["id"] for w in world_list)
     model_line = f"- **Model**: `{model}`\n" if model else ""
     effort_line = f"- **Effort level**: `{effort}`\n" if effort else ""
@@ -129,7 +138,7 @@ def build_start_md(
         else ""
     )
 
-    return f"""# Fresh {n}-World Voxel Benchmark Run
+    return f"""# {bench_heading}
 
 Read `AGENTS.md` and complete the full benchmark here. Use only this folder as your project. Do not modify `worlds.json`, `index.html`, or any `<world-id>/prompt.md`.
 
@@ -435,6 +444,8 @@ def prepare(
             prompt_style=prompt_style,
             model=display_model,
             effort=catalog.resolve_run_effort(run_cfg, fallback_model=model),
+            track=track,
+            run_kind=run_kind,
         ),
         encoding="utf-8",
     )
