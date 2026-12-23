@@ -70,6 +70,7 @@ def _detect_api(page):
     return page.evaluate(
         """() => {
           if (window.world && typeof window.world.capture === 'function') return 'world';
+          if (window.__VOXEL_ANIM__) return 'anim';
           if (window.__VOXEL_BENCH__) return 'bench';
           return 'generic';
         }"""
@@ -79,23 +80,16 @@ def _detect_api(page):
 def _hide_hud(page):
     page.evaluate(
         """() => {
-          try {
-            if (window.__VOXEL_BENCH__ && typeof window.__VOXEL_BENCH__.setHudVisible === 'function') {
-              window.__VOXEL_BENCH__.setHudVisible(false);
-            }
-          } catch (_) {}
-          try {
-            if (window.world && typeof window.world.setHudVisible === 'function') {
-              window.world.setHudVisible(false);
-            }
-          } catch (_) {}
+          for (const h of [window.__VOXEL_ANIM__, window.__VOXEL_BENCH__, window.world]) {
+            try { if (h && typeof h.setHudVisible === 'function') h.setHudVisible(false); } catch (_) {}
+          }
         }"""
     )
 
 
 def _catalog_world_info(root):
     by_id = {}
-    for w in catalog.load_catalog(root).get("worlds", []):
+    for w in catalog.all_catalog_worlds(catalog.load_catalog(root)):
         by_id[w["id"]] = w
     return by_id
 
@@ -106,6 +100,8 @@ def capture(ids, make_strips=False, t=2.0, width=1920, height=1080, root=ROOT):
     meta_path = root / ".captures" / "run" / "scene_meta.json"
     selected = resolve_selectors(ids, root=root)
     ids = _available_scene_ids(selected, root=root)
+    run_cfg = catalog.load_run_config(root)
+    active_by_id = {w["id"]: w for w in catalog.active_worlds(root)}
     titles = {name: title for _, name, title in catalog.world_tuples(root)}
     cat_by_id = _catalog_world_info(root)
     heroes_dir.mkdir(parents=True, exist_ok=True)
@@ -114,6 +110,7 @@ def capture(ids, make_strips=False, t=2.0, width=1920, height=1080, root=ROOT):
     ok = True
     with browserlib.browser(directory=root) as (b, url):
         for name in ids:
+            is_anim = catalog.is_animation_world(active_by_id.get(name), run_cfg)
             page = browserlib.new_page(b, width, height)
             try:
                 t0 = time.time()
@@ -121,6 +118,7 @@ def capture(ids, make_strips=False, t=2.0, width=1920, height=1080, root=ROOT):
                 page.wait_for_function(
                     """() => Boolean(
                       (window.world && window.world.ready === true) ||
+                      (window.__VOXEL_ANIM__ && window.__VOXEL_ANIM__.ready === true) ||
                       (window.__VOXEL_BENCH__ && window.__VOXEL_BENCH__.ready === true) ||
                       document.querySelector('canvas')
                     )""",
@@ -158,8 +156,12 @@ def capture(ids, make_strips=False, t=2.0, width=1920, height=1080, root=ROOT):
                     hero.resize((1600, 900), Image.Resampling.LANCZOS).save(heroes_dir / f"{name}.jpg", quality=94)
                     if make_strips:
                         frames = [hero]
-                        for cam in (info.get("shots") or [])[:3]:
-                            frames.append(decode(page.evaluate("([t,cam])=>world.capture(t,cam,'image/png')", [t, cam])))
+                        if is_anim:
+                            for bt in (t + 2.2, t + 4.8, t + 7.5):
+                                frames.append(decode(page.evaluate("([t,cam])=>world.capture(t,cam,'image/png')", [bt, info["hero"]])))
+                        else:
+                            for cam in (info.get("shots") or [])[:3]:
+                                frames.append(decode(page.evaluate("([t,cam])=>world.capture(t,cam,'image/png')", [t, cam])))
                         strip = Image.new("RGB", (1920, 1080), "#080b12")
                         for j, img in enumerate(frames[:4]):
                             strip.paste(img.resize((960, 540), Image.Resampling.LANCZOS), ((j % 2) * 960, (j // 2) * 540))
@@ -169,16 +171,21 @@ def capture(ids, make_strips=False, t=2.0, width=1920, height=1080, root=ROOT):
                     page.wait_for_timeout(200)
                     raw_info = page.evaluate(
                         """() => {
+                          const va = window.__VOXEL_ANIM__ || {};
                           const vb = window.__VOXEL_BENCH__ || {};
                           const w = window.world || {};
-                          const m = (vb.meta && typeof vb.meta === 'object') ? vb.meta
-                            : ((w.meta && typeof w.meta === 'object') ? w.meta : {});
-                          const shots = Array.isArray(vb.shots) ? vb.shots
-                            : (Array.isArray(w.shots) ? w.shots : []);
-                          const count = Number(vb.count || w.count || 0) || 0;
+                          const m = (va.meta && typeof va.meta === 'object') ? va.meta
+                            : ((vb.meta && typeof vb.meta === 'object') ? vb.meta
+                              : ((w.meta && typeof w.meta === 'object') ? w.meta : {}));
+                          const shots = Array.isArray(va.shots) ? va.shots
+                            : (Array.isArray(vb.shots) ? vb.shots
+                              : (Array.isArray(w.shots) ? w.shots : []));
+                          const count = Number(va.count || vb.count || w.count || 0) || 0;
                           return {
                             count,
                             shots,
+                            duration: Number(va.duration || 8) || 8,
+                            hasSetTime: typeof va.setTime === 'function',
                             hasSetShot: typeof vb.setShot === 'function' || typeof w.setShot === 'function',
                             meta: {
                               title: m.title || '',
@@ -216,7 +223,18 @@ def capture(ids, make_strips=False, t=2.0, width=1920, height=1080, root=ROOT):
                     if make_strips:
                         frames = [hero]
                         n_shots = len(info["shots"])
-                        if raw_info.get("hasSetShot") and n_shots > 1:
+                        if is_anim or raw_info.get("hasSetTime"):
+                            if raw_info.get("hasSetTime"):
+                                dur = float(raw_info.get("duration") or 8.0)
+                                for frac in (0.34, 0.62, 0.88):
+                                    page.evaluate("(ts) => window.__VOXEL_ANIM__.setTime(ts)", round(dur * frac, 2))
+                                    page.wait_for_timeout(140)
+                                    frames.append(Image.open(io.BytesIO(page.screenshot(type="png"))).convert("RGB"))
+                            else:
+                                for _ in range(3):
+                                    page.wait_for_timeout(650)
+                                    frames.append(Image.open(io.BytesIO(page.screenshot(type="png"))).convert("RGB"))
+                        elif raw_info.get("hasSetShot") and n_shots > 1:
                             for idx in range(1, min(4, n_shots)):
                                 page.evaluate(
                                     """(i) => {

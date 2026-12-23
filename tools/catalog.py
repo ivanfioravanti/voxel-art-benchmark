@@ -3,17 +3,23 @@
 import html as _html
 import json
 import math
+import os
 import random
 import re
+from datetime import datetime, timezone
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+CUSTOM_PROMPTS_FILENAME = "custom-prompts.json"
 DEFAULT_WORLDS = 24
 DEFAULT_PARALLEL = 4
 DEFAULT_MAX_PASSES = 3
 VALID_MODES = ("scratch", "studio", "fixed-engine")
 VALID_PROMPT_STYLES = ("creative", "standard")
 DEFAULT_PROMPT_STYLE = "creative"
+VALID_TRACKS = ("art", "animation", "custom")
+DEFAULT_TRACK = "art"
+VALID_KINDS = ("art", "animation")
 
 # Author-recommended sampling & reasoning defaults for known model families.
 # Avoids temp=0 greedy collapse/loops on creative & reasoning voxel workloads.
@@ -107,14 +113,300 @@ def resolve_model_defaults(model_name=""):
     return dict(FALLBACK_SAMPLING_DEFAULT)
 
 
+def slugify_prompt_id(text, fallback="custom-prompt"):
+    """Create a filesystem-safe kebab-case folder slug from a custom prompt or title."""
+    raw = str(text or "").strip().lower()
+    slug = re.sub(r"[^a-z0-9]+", "-", raw).strip("-")
+    if len(slug) > 42:
+        slug = slug[:42].rstrip("-")
+    if not slug or not slug[0].isalnum():
+        return fallback
+    return slug
+
+
+def make_custom_world(prompt_text, *, title="", world_id="", kind="art", index="01"):
+    """Build a synthetic catalog world/scenario entry for an ad-hoc custom prompt."""
+    clean_prompt = str(prompt_text or "").strip()
+    if not clean_prompt:
+        raise ValueError("Custom prompt cannot be empty")
+    norm_kind = str(kind or "art").strip().lower()
+    if norm_kind not in VALID_KINDS:
+        raise ValueError(f"Kind must be one of {VALID_KINDS}, got {kind!r}")
+    clean_title = str(title or "").strip()
+    if not clean_title:
+        words = re.findall(r"[A-Za-z0-9']+", clean_prompt)
+        clean_title = " ".join(words[:5]).strip()
+        if clean_title:
+            clean_title = clean_title[0].upper() + clean_title[1:]
+        else:
+            clean_title = "Custom Animation" if norm_kind == "animation" else "Custom Prompt"
+    clean_id = slugify_prompt_id(world_id or clean_title or clean_prompt, fallback="custom-animation" if norm_kind == "animation" else "custom-prompt")
+    is_anim = norm_kind == "animation"
+    return {
+        "index": str(index).zfill(2),
+        "id": clean_id,
+        "base_id": clean_id,
+        "title": clean_title,
+        "prompt_heading": f"{clean_title} — {'Voxel Animation' if is_anim else 'Custom Voxel'} Prompt",
+        "kind": norm_kind,
+        "custom": True,
+        "tier": 1,
+        "tag": "Custom Animation" if is_anim else "Custom Prompt",
+        "video_tag": "CUSTOM ANIMATION" if is_anim else "CUSTOM PROMPT",
+        "desc": clean_prompt[:140],
+        "prompt": clean_prompt,
+        "prompt_creative": clean_prompt,
+    }
+
+
+def _normalize_catalog_entry(entry, default_kind="art"):
+    item = dict(entry)
+    kind = str(item.get("kind") or default_kind).strip().lower()
+    if kind not in VALID_KINDS:
+        kind = default_kind
+    item["kind"] = kind
+    return item
+
+
+def custom_prompts_path(root=ROOT):
+    """Return path to the local saved custom prompts library JSON file."""
+    return Path(root) / CUSTOM_PROMPTS_FILENAME
+
+
+def _builtin_catalog_ids(root=ROOT):
+    root = Path(root)
+    ids = set()
+    path = root / "worlds.json"
+    if path.is_file():
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+            for key in ("worlds", "animations"):
+                for item in data.get(key) or []:
+                    if isinstance(item, dict) and item.get("id"):
+                        ids.add(str(item["id"]).strip())
+        except Exception:
+            pass
+    return ids
+
+
+def _normalize_saved_prompt_entry(raw, index_num=1):
+    if not isinstance(raw, dict):
+        return None
+    prompt_text = str(raw.get("prompt") or raw.get("prompt_creative") or "").strip()
+    if not prompt_text:
+        return None
+    kind = str(raw.get("kind") or "art").strip().lower()
+    if kind not in VALID_KINDS:
+        kind = "art"
+    entry = make_custom_world(
+        prompt_text,
+        title=str(raw.get("title") or "").strip(),
+        world_id=str(raw.get("id") or "").strip(),
+        kind=kind,
+        index=f"C{index_num:02d}",
+    )
+    entry["saved"] = True
+    entry["created_at"] = str(raw.get("created_at") or "").strip() or None
+    entry["updated_at"] = str(raw.get("updated_at") or entry["created_at"] or "").strip() or None
+    return entry
+
+
+def load_saved_custom_prompts(root=ROOT):
+    """Load locally saved custom prompts from custom-prompts.json (never fails if absent)."""
+    path = custom_prompts_path(root)
+    if not path.is_file():
+        return []
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except Exception:
+        return []
+    raw_list = data.get("prompts") if isinstance(data, dict) else data
+    if not isinstance(raw_list, list):
+        return []
+    out = []
+    seen = set()
+    for raw in raw_list:
+        entry = _normalize_saved_prompt_entry(raw, index_num=len(out) + 1)
+        if not entry or entry["id"] in seen:
+            continue
+        seen.add(entry["id"])
+        out.append(entry)
+    return out
+
+
+def _write_saved_custom_prompts(entries, root=ROOT):
+    path = custom_prompts_path(root)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    serial = []
+    for item in entries:
+        serial.append(
+            {
+                "id": item["id"],
+                "title": item["title"],
+                "kind": item["kind"],
+                "prompt": item["prompt"],
+                "created_at": item.get("created_at"),
+                "updated_at": item.get("updated_at"),
+            }
+        )
+    payload = {
+        "schema_version": 1,
+        "prompts": serial,
+    }
+    tmp = path.with_suffix(".json.tmp")
+    tmp.write_text(json.dumps(payload, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    os.replace(tmp, path)
+
+
+def save_custom_prompt(prompt_text, *, title="", prompt_id="", kind="art", root=ROOT):
+    """Save (or update) a local custom prompt in custom-prompts.json for future reuse."""
+    base = make_custom_world(prompt_text, title=title, world_id=prompt_id, kind=kind, index="C01")
+    now_iso = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    existing = load_saved_custom_prompts(root)
+    builtin_ids = _builtin_catalog_ids(root)
+    explicit_id = slugify_prompt_id(prompt_id, fallback="") if str(prompt_id or "").strip() else ""
+
+    match_idx = None
+    if explicit_id:
+        for idx, item in enumerate(existing):
+            if item["id"] == explicit_id:
+                match_idx = idx
+                break
+    if match_idx is None:
+        for idx, item in enumerate(existing):
+            if item["kind"] == base["kind"] and item["prompt"].strip() == base["prompt"].strip():
+                match_idx = idx
+                break
+    if match_idx is None:
+        for idx, item in enumerate(existing):
+            if item["id"] == base["id"]:
+                match_idx = idx
+                break
+
+    if match_idx is not None:
+        prev = existing[match_idx]
+        target_id = prev["id"]
+        created_at = prev.get("created_at") or now_iso
+        updated = _normalize_saved_prompt_entry(
+            {
+                "id": target_id,
+                "title": base["title"],
+                "kind": base["kind"],
+                "prompt": base["prompt"],
+                "created_at": created_at,
+                "updated_at": now_iso,
+            },
+            index_num=match_idx + 1,
+        )
+        existing[match_idx] = updated
+    else:
+        target_id = base["id"]
+        used_ids = {item["id"] for item in existing} | builtin_ids
+        if target_id in used_ids:
+            cand = f"{target_id}-custom"
+            suffix = 2
+            while cand in used_ids:
+                cand = f"{target_id}-custom-{suffix}"
+                suffix += 1
+            target_id = cand
+        updated = _normalize_saved_prompt_entry(
+            {
+                "id": target_id,
+                "title": base["title"],
+                "kind": base["kind"],
+                "prompt": base["prompt"],
+                "created_at": now_iso,
+                "updated_at": now_iso,
+            },
+            index_num=1,
+        )
+        existing.insert(0, updated)
+
+    # Re-index cleanly
+    reindexed = []
+    for idx, item in enumerate(existing, 1):
+        norm = _normalize_saved_prompt_entry(item, index_num=idx)
+        if norm:
+            reindexed.append(norm)
+    _write_saved_custom_prompts(reindexed, root=root)
+    for item in reindexed:
+        if item["id"] == updated["id"]:
+            return item
+    return updated
+
+
+def delete_saved_custom_prompt(prompt_id, root=ROOT):
+    """Delete a saved local custom prompt by ID. Returns True if removed."""
+    pid = str(prompt_id or "").strip()
+    if not pid:
+        return False
+    existing = load_saved_custom_prompts(root)
+    kept = [item for item in existing if item["id"] != pid]
+    if len(kept) == len(existing):
+        return False
+    reindexed = []
+    for idx, item in enumerate(kept, 1):
+        norm = _normalize_saved_prompt_entry(item, index_num=idx)
+        if norm:
+            reindexed.append(norm)
+    _write_saved_custom_prompts(reindexed, root=root)
+    return True
+
+
+def all_catalog_worlds(cat):
+    """Return combined catalog list: canonical art worlds, animation scenarios, and saved custom prompts."""
+    if not isinstance(cat, dict):
+        return []
+    out = []
+    seen = set()
+    for raw in cat.get("worlds") or []:
+        item = _normalize_catalog_entry(raw, default_kind="art")
+        if item["id"] not in seen:
+            seen.add(item["id"])
+            out.append(item)
+    for raw in cat.get("animations") or []:
+        item = _normalize_catalog_entry(raw, default_kind="animation")
+        if item["id"] not in seen:
+            seen.add(item["id"])
+            out.append(item)
+    for raw in cat.get("custom_prompts") or []:
+        item = _normalize_catalog_entry(raw, default_kind=raw.get("kind") or "art")
+        item["custom"] = True
+        item["saved"] = True
+        if item["id"] not in seen:
+            seen.add(item["id"])
+            out.append(item)
+    return out
+
+
 def load_catalog(root=ROOT):
     root = Path(root)
+    saved_custom = load_saved_custom_prompts(root)
     path = root / "worlds.json"
     if path.is_file():
         data = json.loads(path.read_text(encoding="utf-8"))
-        worlds = data.get("worlds", [])
-        if worlds:
+        worlds = [_normalize_catalog_entry(w, default_kind="art") for w in (data.get("worlds") or [])]
+        animations = [_normalize_catalog_entry(a, default_kind="animation") for a in (data.get("animations") or [])]
+        if worlds or animations:
+            data = dict(data)
+            data["worlds"] = worlds
+            data["animations"] = animations
+            data["custom_prompts"] = saved_custom
             return data
+    # Support runs imported from voxel-animation-benchmark (scenarios.json)
+    scen_path = root / "scenarios.json"
+    if scen_path.is_file():
+        sdata = json.loads(scen_path.read_text(encoding="utf-8"))
+        anims = [_normalize_catalog_entry(s, default_kind="animation") for s in (sdata.get("scenarios") or [])]
+        if anims:
+            return {
+                "schema_version": sdata.get("schema_version", 1),
+                "default_worlds": sdata.get("default_scenarios", len(anims)),
+                "default_parallel": sdata.get("default_parallel", DEFAULT_PARALLEL),
+                "worlds": anims,
+                "animations": anims,
+                "custom_prompts": saved_custom,
+            }
     # Legacy fallback for older runs without worlds.json
     index_html = root / "index.html"
     worlds = []
@@ -130,6 +422,7 @@ def load_catalog(root=ROOT):
                     "id": wid,
                     "title": title,
                     "prompt_heading": f"{title} — Voxel Art Benchmark Prompt",
+                    "kind": "art",
                     "tier": 1,
                     "tag": "Voxel World",
                     "video_tag": "VOXEL STUDY",
@@ -143,6 +436,8 @@ def load_catalog(root=ROOT):
         "default_worlds": len(worlds) or DEFAULT_WORLDS,
         "default_parallel": min(len(worlds), DEFAULT_PARALLEL) if worlds else DEFAULT_PARALLEL,
         "worlds": worlds,
+        "animations": [],
+        "custom_prompts": saved_custom,
     }
 
 
@@ -185,7 +480,12 @@ def select_worlds(catalog_worlds, count=None, select=None, allow_duplicates=True
     (`<Title> #1`, `<Title> #2`, ...), `base_id`, `variant`, and a distinct integer `seed`.
     """
     by_id = {w["id"]: w for w in catalog_worlds}
-    by_num = {int(w["index"]): w for w in catalog_worlds if str(w.get("index", "")).isdigit()}
+    by_num = {}
+    for w in catalog_worlds:
+        if str(w.get("index", "")).isdigit():
+            num = int(w["index"])
+            if num not in by_num:
+                by_num[num] = w
 
     raw_entries = []
     if select:
@@ -195,15 +495,30 @@ def select_worlds(catalog_worlds, count=None, select=None, allow_duplicates=True
             explicit_title = None
             explicit_variant = None
             explicit_seed = None
+            custom_inline = None
+            extra_fields = {}
             if isinstance(item, dict):
-                token = str(item.get("base_id") or item.get("world") or item.get("id") or "").strip()
-                if item.get("id") and item.get("base_id"):
-                    explicit_id = str(item["id"]).strip()
+                token = str(item.get("base_id") or item.get("world") or item.get("scenario") or item.get("id") or "").strip()
+                raw_item_id = str(item.get("id") or "").strip()
+                if raw_item_id and raw_item_id != token:
+                    explicit_id = raw_item_id
                 if item.get("title"):
                     explicit_title = str(item["title"]).strip()
                 if item.get("variant") is not None:
                     explicit_variant = int(item["variant"])
                 explicit_seed = _parse_seed(item.get("seed"))
+                for ek in ("backend", "model", "provider", "thinking"):
+                    if item.get(ek):
+                        extra_fields[ek] = str(item[ek]).strip()
+                if item.get("custom") or (item.get("prompt") and token not in by_id):
+                    custom_inline = make_custom_world(
+                        item.get("prompt") or item.get("prompt_creative") or "",
+                        title=explicit_title or "",
+                        world_id=token or "",
+                        kind=item.get("kind") or "art",
+                        index=f"{idx + 1:02d}",
+                    )
+                    token = custom_inline["id"]
             else:
                 token = str(item).strip()
             if not token:
@@ -211,12 +526,14 @@ def select_worlds(catalog_worlds, count=None, select=None, allow_duplicates=True
             if seeds and idx < len(seeds) and explicit_seed is None:
                 explicit_seed = _parse_seed(seeds[idx])
 
-            if token.isdigit() and int(token) in by_num:
+            if custom_inline is not None:
+                base_w = custom_inline
+            elif token.isdigit() and int(token) in by_num:
                 base_w = by_num[int(token)]
             elif token in by_id:
                 base_w = by_id[token]
             else:
-                # Support suffixed instance IDs like "medieval-castle-1" when base matches catalog
+                # Support suffixed instance IDs like "medieval-castle-1" or "soccer-super-goal-codex"
                 m = re.fullmatch(r"(.+)-(\d+)", token)
                 if m and m.group(1) in by_id:
                     base_w = by_id[m.group(1)]
@@ -224,7 +541,16 @@ def select_worlds(catalog_worlds, count=None, select=None, allow_duplicates=True
                     if explicit_variant is None:
                         explicit_variant = int(m.group(2))
                 else:
-                    raise ValueError(f"Unknown world selector: {token!r}")
+                    matched_prefix = None
+                    for cid in sorted(by_id.keys(), key=len, reverse=True):
+                        if token.startswith(cid + "-"):
+                            matched_prefix = by_id[cid]
+                            break
+                    if matched_prefix is not None:
+                        base_w = matched_prefix
+                        explicit_id = explicit_id or token
+                    else:
+                        raise ValueError(f"Unknown world selector: {token!r}")
 
             if not allow_duplicates:
                 if base_w["id"] in seen_unique:
@@ -238,6 +564,7 @@ def select_worlds(catalog_worlds, count=None, select=None, allow_duplicates=True
                     "explicit_title": explicit_title,
                     "explicit_variant": explicit_variant,
                     "explicit_seed": explicit_seed,
+                    "extra_fields": extra_fields,
                 }
             )
         if not raw_entries:
@@ -263,31 +590,71 @@ def select_worlds(catalog_worlds, count=None, select=None, allow_duplicates=True
             )
 
     base_counts = {}
+    base_backends = {}
+    bk_counts = {}
     for entry in raw_entries:
         bid = entry["base"]["id"]
         base_counts[bid] = base_counts.get(bid, 0) + 1
+        bk = (entry.get("extra_fields") or {}).get("backend", "").strip().lower()
+        base_backends.setdefault(bid, set()).add(bk)
+        if bk:
+            bk_counts[(bid, bk)] = bk_counts.get((bid, bk), 0) + 1
+
+    eng_display = {
+        "pi": "Pi",
+        "codex": "Codex",
+        "agy": "Agy",
+        "gemini": "Gemini",
+        "claude": "Claude",
+        "demo": "Demo",
+    }
 
     used_seeds = {entry["explicit_seed"] for entry in raw_entries if entry["explicit_seed"] is not None}
     assigned_seeds = set()
     used_ids = set()
     occ = {}
+    occ_bk = {}
     chosen = []
     for entry in raw_entries:
         base_w = entry["base"]
         bid = base_w["id"]
         total_for_base = base_counts[bid]
         occ[bid] = occ.get(bid, 0) + 1
+        bk = (entry.get("extra_fields") or {}).get("backend", "").strip().lower()
+        distinct_bk = {b for b in base_backends.get(bid, set()) if b}
         w = dict(base_w)
         w["base_id"] = bid
         w["duplicate_count"] = total_for_base
 
         if total_for_base > 1:
             variant = entry["explicit_variant"] if entry["explicit_variant"] is not None else occ[bid]
-            inst_id = entry["explicit_id"] or f"{bid}-{variant}"
-            while inst_id in used_ids:
-                variant += 1
-                inst_id = f"{bid}-{variant}"
-            inst_title = entry["explicit_title"] or f"{base_w['title']} #{variant}"
+            if len(distinct_bk) > 1 and bk:
+                bk_key = (bid, bk)
+                occ_bk[bk_key] = occ_bk.get(bk_key, 0) + 1
+                same_bk_total = bk_counts.get(bk_key, 1)
+                default_inst_id = f"{bid}-{bk}-{occ_bk[bk_key]}" if same_bk_total > 1 else f"{bid}-{bk}"
+                inst_id = entry["explicit_id"] or default_inst_id
+                while inst_id in used_ids:
+                    occ_bk[bk_key] += 1
+                    inst_id = f"{bid}-{bk}-{occ_bk[bk_key]}"
+                eng_lbl = eng_display.get(bk, bk)
+                raw_title = entry["explicit_title"] or base_w["title"]
+                if entry["explicit_title"] and "·" in entry["explicit_title"]:
+                    inst_title = entry["explicit_title"]
+                elif same_bk_total > 1:
+                    inst_title = f"{raw_title} · {eng_lbl} #{occ_bk[bk_key]}"
+                else:
+                    inst_title = f"{raw_title} · {eng_lbl}"
+            else:
+                inst_id = entry["explicit_id"] or f"{bid}-{variant}"
+                while inst_id in used_ids:
+                    variant += 1
+                    inst_id = f"{bid}-{variant}"
+                raw_title = entry["explicit_title"]
+                if raw_title and not re.search(r"#\d+$", raw_title):
+                    inst_title = f"{raw_title} #{variant}"
+                else:
+                    inst_title = raw_title or f"{base_w['title']} #{variant}"
             if entry["explicit_seed"] is not None and entry["explicit_seed"] not in assigned_seeds:
                 seed = entry["explicit_seed"]
             else:
@@ -314,6 +681,8 @@ def select_worlds(catalog_worlds, count=None, select=None, allow_duplicates=True
             w["seed"] = seed
 
         used_ids.add(w["id"])
+        for ek, ev in (entry.get("extra_fields") or {}).items():
+            w[ek] = ev
         chosen.append(w)
 
     # Re-index sequentially for clean 01..NN numbering in the run
@@ -324,21 +693,57 @@ def select_worlds(catalog_worlds, count=None, select=None, allow_duplicates=True
 
 
 def active_worlds(root=ROOT):
-    """Return the active list of world dicts for a benchmark directory."""
+    """Return the active list of world/scenario dicts for a benchmark directory."""
     root = Path(root)
     cat = load_catalog(root)
-    catalog_worlds = cat.get("worlds", [])
-    by_id = {w["id"]: w for w in catalog_worlds}
+    art_worlds = cat.get("worlds", [])
+    combined_worlds = all_catalog_worlds(cat)
+    by_id = {w["id"]: w for w in combined_worlds}
     run_cfg = load_run_config(root)
 
-    if isinstance(run_cfg.get("world_specs"), list) and run_cfg["world_specs"]:
-        return select_worlds(catalog_worlds, select=run_cfg["world_specs"], allow_duplicates=True)
+    specs = run_cfg.get("world_specs") or run_cfg.get("scenario_specs")
+    if isinstance(specs, list) and specs:
+        return select_worlds(combined_worlds, select=specs, allow_duplicates=True)
 
-    if isinstance(run_cfg.get("worlds"), list) and run_cfg["worlds"]:
-        return select_worlds(catalog_worlds, select=run_cfg["worlds"], allow_duplicates=True)
+    listed = run_cfg.get("worlds") or run_cfg.get("scenarios")
+    if isinstance(listed, list) and listed:
+        # Support custom prompt folders that exist on disk with prompt.md even if not in catalog
+        resolved_sel = []
+        custom_prompt_text = str(run_cfg.get("custom_prompt") or "").strip()
+        custom_title = str(run_cfg.get("custom_title") or "").strip()
+        run_kind = str(run_cfg.get("kind") or ("animation" if run_cfg.get("track") == "animation" else "art")).strip().lower()
+        for item in listed:
+            if isinstance(item, dict):
+                resolved_sel.append(item)
+                continue
+            sid = str(item).strip()
+            if sid in by_id or any(sid.startswith(cid + "-") for cid in by_id):
+                resolved_sel.append(sid)
+            else:
+                ptxt = custom_prompt_text
+                pfile = root / sid / "prompt.md"
+                if not ptxt and pfile.is_file():
+                    ptxt = pfile.read_text(encoding="utf-8").strip()
+                if ptxt:
+                    resolved_sel.append(
+                        {
+                            "id": sid,
+                            "base_id": re.sub(r"-\d+$", "", sid),
+                            "title": custom_title or sid.replace("-", " ").title(),
+                            "prompt": ptxt,
+                            "kind": run_kind,
+                            "custom": True,
+                        }
+                    )
+                else:
+                    resolved_sel.append(sid)
+        return select_worlds(combined_worlds, select=resolved_sel, allow_duplicates=True)
 
-    if isinstance(run_cfg.get("world_count"), int) and run_cfg["world_count"] > 0:
-        return select_worlds(catalog_worlds, count=run_cfg["world_count"])
+    count_cfg = run_cfg.get("world_count") or run_cfg.get("scenario_count")
+    if isinstance(count_cfg, int) and count_cfg > 0:
+        pool = cat.get("animations", []) if run_cfg.get("track") == "animation" else art_worlds
+        if pool:
+            return select_worlds(pool, count=min(count_cfg, len(pool)))
 
     # If this directory has existing benchmark-stats.json (e.g., archived 8-world run), match its scenes
     stats_path = root / "benchmark-stats.json"
@@ -347,20 +752,20 @@ def active_worlds(root=ROOT):
             stats = json.loads(stats_path.read_text(encoding="utf-8"))
             scene_ids = [s["id"] for s in stats.get("scenes", []) if s.get("id") in by_id]
             if scene_ids:
-                return select_worlds(catalog_worlds, select=scene_ids)
+                return select_worlds(combined_worlds, select=scene_ids)
         except Exception:
             pass
 
     # Otherwise check how many catalog worlds actually have prompt.md on disk
-    on_disk = [w["id"] for w in catalog_worlds if (root / w["id"] / "prompt.md").is_file()]
+    on_disk = [w["id"] for w in combined_worlds if (root / w["id"] / "prompt.md").is_file()]
     if on_disk:
-        return select_worlds(catalog_worlds, select=on_disk)
+        return select_worlds(combined_worlds, select=on_disk)
 
-    if not catalog_worlds:
+    if not art_worlds:
         return []
 
-    default_n = min(cat.get("default_worlds", DEFAULT_WORLDS), len(catalog_worlds))
-    return select_worlds(catalog_worlds, count=default_n)
+    default_n = min(cat.get("default_worlds", DEFAULT_WORLDS), len(art_worlds))
+    return select_worlds(art_worlds, count=default_n)
 
 
 def world_tuples(root=ROOT):
@@ -368,8 +773,38 @@ def world_tuples(root=ROOT):
     return [(w["index"], w["id"], w["title"]) for w in active_worlds(root)]
 
 
+def is_animation_world(world=None, run_cfg=None):
+    """Return True when a world/scenario or its run is an animation benchmark."""
+    if isinstance(world, dict) and str(world.get("kind") or "").strip().lower() == "animation":
+        return True
+    if isinstance(run_cfg, dict):
+        if str(run_cfg.get("kind") or "").strip().lower() == "animation":
+            return True
+        if str(run_cfg.get("track") or "").strip().lower() == "animation":
+            return True
+    return False
+
+
+def run_track(run_cfg=None, worlds=None):
+    """Resolve the track ('art' | 'animation' | 'custom') for a run."""
+    cfg = run_cfg if isinstance(run_cfg, dict) else {}
+    t = str(cfg.get("track") or "").strip().lower()
+    if t in VALID_TRACKS:
+        return t
+    wlist = list(worlds or [])
+    if cfg.get("custom_prompt") or any(isinstance(w, dict) and w.get("custom") for w in wlist):
+        return "custom"
+    if str(cfg.get("kind") or "").strip().lower() == "animation" or (wlist and all(is_animation_world(w) for w in wlist)):
+        return "animation"
+    return DEFAULT_TRACK
+
+
 def world_prompt(world, prompt_style=DEFAULT_PROMPT_STYLE):
     style = (prompt_style or DEFAULT_PROMPT_STYLE).strip().lower()
+    if style == "open":
+        style = "creative"
+    elif style == "directed":
+        style = "standard"
     if style not in VALID_PROMPT_STYLES:
         raise ValueError(f"Prompt style must be one of {VALID_PROMPT_STYLES}, got {prompt_style!r}")
     if style == "creative":
@@ -381,14 +816,26 @@ def world_prompt(world, prompt_style=DEFAULT_PROMPT_STYLE):
 
 def prompt_markdown(world, prompt_style=DEFAULT_PROMPT_STYLE):
     style = (prompt_style or DEFAULT_PROMPT_STYLE).strip().lower()
+    if style == "open":
+        style = "creative"
+    elif style == "directed":
+        style = "standard"
     text = world_prompt(world, style)
-    heading = world.get("prompt_heading") or f"{world['title']} — Voxel Art Benchmark Prompt"
-    if style == "creative":
+    default_suffix = "Voxel Animation Benchmark Prompt" if is_animation_world(world) else "Voxel Art Benchmark Prompt"
+    heading = world.get("prompt_heading") or f"{world['title']} — {default_suffix}"
+    if style == "creative" and not world.get("custom") and not is_animation_world(world):
         heading = f"{heading} (Creative)"
     return f"# {heading}\n\n> {text}\n"
 
 
-def benchmark_title(world_count):
+def benchmark_title(world_count, track=DEFAULT_TRACK, kind="art"):
+    t = str(track or DEFAULT_TRACK).strip().lower()
+    if t == "animation" or (t == "custom" and str(kind or "").strip().lower() == "animation"):
+        noun = "Scenario" if world_count == 1 else "Scenarios"
+        return f"Voxel Animation Benchmark ({world_count} {noun})"
+    if t == "custom":
+        noun = "Run" if world_count == 1 else "Runs"
+        return f"Custom Voxel Benchmark ({world_count} {noun})"
     return f"{world_count}-World Voxel Art Benchmark"
 
 

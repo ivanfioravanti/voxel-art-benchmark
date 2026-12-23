@@ -57,6 +57,13 @@ FIXED_ENGINE_FILES = [
     *STUDIO_TOOL_FILES,
 ]
 
+FIXED_ANIM_ENGINE_MAP = [
+    ("src-anim/frame.html", "src/frame.html"),
+    ("src-anim/engine.js", "src/engine.js"),
+    ("src-anim/controls.js", "src/controls.js"),
+    ("docs/ANIMATION_SCENE_GUIDE.md", "docs/SCENE_GUIDE.md"),
+]
+
 
 def build_start_md(
     world_list,
@@ -182,18 +189,80 @@ def prepare(
     max_tokens_per_world=None,
     dest_root=None,
     export_model="",
+    track=catalog.DEFAULT_TRACK,
+    custom_prompt="",
+    custom_title="",
+    custom_kind="art",
 ):
     if not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_-]{0,79}", name) or name in {"off", "local"}:
         raise ValueError("Choose a distinct run name using letters, digits, - or _")
     if mode not in catalog.VALID_MODES:
         raise ValueError(f"Mode must be one of {catalog.VALID_MODES}, got {mode!r}")
     prompt_style = (prompt_style or catalog.DEFAULT_PROMPT_STYLE).strip().lower()
+    if prompt_style == "open":
+        prompt_style = "creative"
+    elif prompt_style == "directed":
+        prompt_style = "standard"
     if prompt_style not in catalog.VALID_PROMPT_STYLES:
         raise ValueError(f"Prompt style must be one of {catalog.VALID_PROMPT_STYLES}, got {prompt_style!r}")
+    track = (track or catalog.DEFAULT_TRACK).strip().lower()
+    if track not in catalog.VALID_TRACKS:
+        raise ValueError(f"Track must be one of {catalog.VALID_TRACKS}, got {track!r}")
+    custom_kind = (custom_kind or "art").strip().lower()
+    if custom_kind not in catalog.VALID_KINDS:
+        raise ValueError(f"Custom kind must be one of {catalog.VALID_KINDS}, got {custom_kind!r}")
 
     cat = catalog.load_catalog(ROOT)
-    selected = catalog.select_worlds(cat["worlds"], count=worlds_count, select=select, allow_duplicates=True, seeds=seeds)
+    combined_catalog = catalog.all_catalog_worlds(cat)
+    clean_custom_prompt = str(custom_prompt or "").strip()
+    clean_custom_title = str(custom_title or "").strip()
+
+    effective_select = select
+    if clean_custom_prompt and not effective_select:
+        repeat_n = max(1, int(worlds_count or 1))
+        base_custom = catalog.make_custom_world(
+            clean_custom_prompt,
+            title=clean_custom_title,
+            kind=custom_kind,
+        )
+        effective_select = [dict(base_custom) for _ in range(repeat_n)]
+        track = "custom"
+    elif track == "animation" and not effective_select:
+        anims = cat.get("animations") or []
+        if not anims:
+            raise ValueError("No animation scenarios defined in worlds.json")
+        repeat_n = max(1, int(worlds_count or 1))
+        effective_select = [anims[i % len(anims)]["id"] for i in range(repeat_n)]
+
+    if effective_select:
+        selected = catalog.select_worlds(
+            combined_catalog,
+            count=worlds_count,
+            select=effective_select,
+            allow_duplicates=True,
+            seeds=seeds,
+        )
+    else:
+        selected = catalog.select_worlds(
+            cat["worlds"],
+            count=worlds_count,
+            select=None,
+            allow_duplicates=True,
+            seeds=seeds,
+        )
+
     n = len(selected)
+    is_anim_run = (
+        track == "animation"
+        or (track == "custom" and custom_kind == "animation")
+        or (n > 0 and all(catalog.is_animation_world(w) for w in selected))
+    )
+    run_kind = "animation" if is_anim_run else "art"
+    if not clean_custom_prompt and any(w.get("custom") for w in selected):
+        track = "custom"
+    elif track == "art" and is_anim_run:
+        track = "animation"
+
     parallel_agents = min(n, catalog.DEFAULT_PARALLEL) if parallel is None else int(parallel)
     if parallel_agents < 1:
         raise ValueError("Parallel agent count must be at least 1")
@@ -212,7 +281,10 @@ def prepare(
 
     copy_list = list(SHARED_FILES)
     if mode == "fixed-engine":
-        copy_list.extend(FIXED_ENGINE_FILES)
+        if is_anim_run and (ROOT / "src-anim" / "frame.html").is_file():
+            copy_list.extend(STUDIO_TOOL_FILES)
+        else:
+            copy_list.extend(FIXED_ENGINE_FILES)
     elif mode == "studio":
         copy_list.extend(STUDIO_TOOL_FILES)
         (dest / "src").mkdir(parents=True, exist_ok=True)
@@ -225,6 +297,15 @@ def prepare(
         dst = dest / rel
         dst.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(src, dst)
+
+    if mode == "fixed-engine" and is_anim_run and (ROOT / "src-anim" / "frame.html").is_file():
+        for src_rel, dst_rel in FIXED_ANIM_ENGINE_MAP:
+            src = ROOT / src_rel
+            if not src.exists():
+                continue
+            dst = dest / dst_rel
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(src, dst)
 
     for w in selected:
         world_dir = dest / w["id"]
@@ -260,7 +341,7 @@ def prepare(
         "run": name,
         "model": model,
         "hardware": hardware,
-        "benchmark": catalog.benchmark_title(n),
+        "benchmark": catalog.benchmark_title(n, track=track, kind=run_kind),
         "mode": mode,
         "prompt_style": prompt_style,
         "sampling": sampling_cfg,
@@ -269,10 +350,23 @@ def prepare(
         "worlds": [w["id"] for w in selected],
         "record_source": True,
     }
+    if track != catalog.DEFAULT_TRACK:
+        run_cfg["track"] = track
+    if run_kind != "art":
+        run_cfg["kind"] = run_kind
+    if clean_custom_prompt:
+        run_cfg["custom_prompt"] = clean_custom_prompt
+    if clean_custom_title:
+        run_cfg["custom_title"] = clean_custom_title
     if export_model_clean:
         run_cfg["export_model"] = export_model_clean
     has_custom_specs = any(
-        (w.get("base_id") and w["base_id"] != w["id"]) or w.get("seed") is not None
+        (w.get("base_id") and w["base_id"] != w["id"])
+        or w.get("seed") is not None
+        or w.get("custom")
+        or w.get("kind") == "animation"
+        or w.get("backend")
+        or w.get("model")
         for w in selected
     )
     if has_custom_specs:
@@ -285,6 +379,13 @@ def prepare(
                     "title": w["title"],
                     "variant": w.get("variant"),
                     "seed": w.get("seed"),
+                    "kind": w.get("kind") if w.get("kind") == "animation" else None,
+                    "custom": True if w.get("custom") else None,
+                    "prompt": w.get("prompt") if w.get("custom") else None,
+                    "backend": w.get("backend"),
+                    "model": w.get("model"),
+                    "provider": w.get("provider"),
+                    "thinking": w.get("thinking"),
                 }.items()
                 if v is not None
             }
@@ -363,6 +464,20 @@ def main():
         default=None,
         help="Optional output-token budget per world",
     )
+    parser.add_argument(
+        "--track",
+        choices=catalog.VALID_TRACKS,
+        default=catalog.DEFAULT_TRACK,
+        help="Benchmark track: art (24 voxel worlds), animation (soccer-super-goal etc.), or custom",
+    )
+    parser.add_argument("--custom-prompt", default="", help="Custom prompt text to test across 1..N seeded copies (implies --track custom)")
+    parser.add_argument("--custom-title", default="", help="Optional display title for a --custom-prompt run")
+    parser.add_argument(
+        "--custom-kind",
+        choices=catalog.VALID_KINDS,
+        default="art",
+        help="Scene kind for --custom-prompt: art (diorama) or animation (motion-verified, uses src-anim/)",
+    )
     parser.add_argument("--dest", default=None, help="Optional parent directory instead of runs/")
     args = parser.parse_args()
     sampling_overrides = {}
@@ -392,6 +507,10 @@ def main():
         max_tokens_per_world=args.max_tokens_per_world,
         dest_root=args.dest,
         export_model=args.export_model,
+        track=args.track,
+        custom_prompt=args.custom_prompt,
+        custom_title=args.custom_title,
+        custom_kind=args.custom_kind,
     )
     print(dest)
 

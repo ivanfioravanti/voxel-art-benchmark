@@ -15,6 +15,7 @@ highlight-reel.mp4
 teaser.mp4
 benchmark-stats.json
 tools/run.json
+custom-prompts.json
 
 # Local runs, captures, comparisons, and release staging
 runs/

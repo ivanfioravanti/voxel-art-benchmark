@@ -245,11 +245,11 @@ class ArenaMissionControlTests(unittest.TestCase):
         self.assertIsNone(usage2)
         self.assertGreater(est2, 0)
 
-        # Command builder supports pi (and rejects unsupported backends cleanly)
+        # Command builder supports pi/codex/claude/agy/gemini (and rejects unsupported backends cleanly)
         world = {"id": "medieval-castle", "title": "Medieval Castle"}
         cmd = arena.build_command("pi", "do work", world, "/tmp/run", model="m1")
         self.assertEqual(cmd, ["pi", "--mode", "json", "--model", "m1", "do work"])
-        for unsupported in ("agy", "codex", "claude", "custom"):
+        for unsupported in ("custom", "bogus-cli"):
             with self.assertRaises(ValueError):
                 arena.build_command(unsupported, "do work", world, "/tmp/run", model="m1")
 
@@ -260,9 +260,9 @@ class ArenaMissionControlTests(unittest.TestCase):
             ["pi", "--mode", "json", "--provider", "dgx-spark", "--model", "deepseek-v4.1-flash-1214", "--thinking", "high", "build castle"],
         )
 
-        # detect_backends exposes only pi + demo in v1
+        # detect_backends exposes all supported CLI backends + demo
         backends = arena.detect_backends()
-        self.assertEqual(set(backends.keys()), {"pi", "demo"})
+        self.assertEqual(set(backends.keys()), {"pi", "codex", "claude", "agy", "gemini", "demo"})
         self.assertTrue(backends["demo"])
 
     def test_load_pi_models_json_redacts_secrets(self):
@@ -2993,6 +2993,599 @@ class MultiSessionArenaTests(unittest.TestCase):
                 self.assertTrue(any("thinking max->high" in ln for ln in slot.logs))
             finally:
                 mgr.close()
+
+    def test_connection_endpoint_and_per_pane_session_test(self):
+        import io
+        import sys
+        from unittest import mock
+
+        # 1. Demo backend succeeds immediately
+        res_demo = arena.test_engine_connection(backend="demo")
+        self.assertTrue(res_demo["ok"])
+        self.assertIn("PONG", res_demo["reply"])
+        self.assertGreaterEqual(res_demo["latency_ms"], 1)
+
+        # 2. Unsupported backend raises ValueError
+        with self.assertRaises(ValueError):
+            arena.test_engine_connection(backend="bogus-cli")
+
+        # 3. Missing pi CLI returns graceful exit_code=127 error
+        with mock.patch.object(arena.shutil, "which", return_value=None):
+            res_missing = arena.test_engine_connection(backend="pi", model="test-model")
+        self.assertFalse(res_missing["ok"])
+        self.assertEqual(res_missing["exit_code"], 127)
+        self.assertIn("not found on PATH", res_missing["error"])
+
+        # 4. Invalid thinking level returns graceful error before spawning CLI
+        with mock.patch.object(arena.shutil, "which", return_value="/usr/local/bin/pi"):
+            res_think = arena.test_engine_connection(backend="pi", thinking="extreme")
+        self.assertFalse(res_think["ok"])
+        self.assertEqual(res_think["exit_code"], 2)
+        self.assertIn("Unsupported thinking level", res_think["error"])
+
+        # 5. Pi message_end API error (even with exit code 0) is reported as ok=False
+        err_script = (
+            "import json; "
+            "print(json.dumps({'type': 'message_end', 'message': {'role': 'assistant', 'stopReason': 'error', "
+            "'errorMessage': '500 \"engine submit failed (rc=-6)\"', 'usage': {'output': 0, 'input': 0}}}))"
+        )
+        with mock.patch.object(arena.shutil, "which", return_value="/usr/local/bin/pi"), \
+             mock.patch.object(arena, "build_command", return_value=[sys.executable, "-c", err_script]):
+            res_err = arena.test_engine_connection(
+                backend="pi",
+                model="deepseek-v4.1-flash",
+                provider="dgx1-tailscale",
+                thinking="high",
+            )
+        self.assertFalse(res_err["ok"])
+        self.assertIn("engine submit failed (rc=-6)", res_err["error"])
+
+        # 6. Pi clean PONG reply with usage returns ok=True
+        ok_script = (
+            "import json; "
+            "print(json.dumps({'type': 'message_update', 'assistantMessageEvent': {'type': 'text_delta', 'delta': 'PONG'}})); "
+            "print(json.dumps({'type': 'message_end', 'message': {'role': 'assistant', 'stopReason': 'stop', "
+            "'usage': {'output': 1, 'input': 18, 'cacheRead': 0}}}))"
+        )
+        with mock.patch.object(arena.shutil, "which", return_value="/usr/local/bin/pi"), \
+             mock.patch.object(arena, "build_command", return_value=[sys.executable, "-c", ok_script]):
+            res_ok = arena.test_engine_connection(
+                backend="pi",
+                model="deepseek-v4.1-flash",
+                provider="dgx1-tailscale",
+                thinking="high",
+                sampling={"temperature": 1.0, "top_p": 0.95},
+            )
+        self.assertTrue(res_ok["ok"])
+        self.assertEqual(res_ok["reply"], "PONG")
+        self.assertEqual(res_ok["usage"]["output"], 1)
+
+        # 7. HTTP POST /api/test-connection (200 ok for demo, 400 for invalid backend)
+        with tempfile.TemporaryDirectory() as tmp:
+            hub = arena.ArenaHub(root=Path(tmp))
+            try:
+                handler_cls = arena.make_handler(hub)
+
+                class FakeSocket:
+                    def __init__(self, raw_req: bytes):
+                        self._rfile = io.BytesIO(raw_req)
+                        self._wfile = io.BytesIO()
+                    def makefile(self, mode, *args, **kwargs):
+                        return self._rfile if "r" in mode else self._wfile
+                    def sendall(self, data):
+                        self._wfile.write(data)
+                    def close(self):
+                        pass
+
+                def post_json(path, payload):
+                    body_bytes = json.dumps(payload).encode("utf-8")
+                    req = (
+                        f"POST {path} HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Type: application/json\r\n"
+                        f"Content-Length: {len(body_bytes)}\r\n\r\n"
+                    ).encode("utf-8") + body_bytes
+                    sock = FakeSocket(req)
+                    handler_cls(sock, ("127.0.0.1", 0), mock.MagicMock())
+                    raw_resp = sock._wfile.getvalue()
+                    head, _, body = raw_resp.partition(b"\r\n\r\n")
+                    return int(head.splitlines()[0].split()[1]), json.loads(body.decode("utf-8"))
+
+                status, data = post_json("/api/test-connection", {"backend": "demo"})
+                self.assertEqual(status, 200)
+                self.assertTrue(data["ok"])
+                self.assertIn("PONG", data["reply"])
+
+                status_bad, data_bad = post_json("/api/test-connection", {"backend": "invalid-xyz"})
+                self.assertEqual(status_bad, 400)
+                self.assertFalse(data_bad["ok"])
+            finally:
+                hub.close_all()
+
+        # 8. Mission Control HTML contains per-pane/session test & inline 3D preview controls
+        html_txt = arena.ARENA_HTML.read_text(encoding="utf-8")
+        self.assertIn('id="testSessionBtn"', html_txt)
+        self.assertIn('class="pane-test-btn"', html_txt)
+        self.assertIn("/api/test-connection", html_txt)
+        self.assertIn('id="toggleAll3DBtn"', html_txt)
+        self.assertIn('id="syncReplay3DBtn"', html_txt)
+        self.assertIn('class="pane-view-toggle"', html_txt)
+        self.assertIn("Logs All", html_txt)
+        self.assertIn("3D Preview All", html_txt)
+        self.assertIn("ui_updated", html_txt)
+        self.assertIn("knownServerBootId", html_txt)
+
+        # 9. Auto-reload helpers & start.sh flags
+        watch_snap = arena._collect_reload_watch_snapshot(arena.ROOT)
+        self.assertIn("tools/arena.py", watch_snap)
+        self.assertIn("worlds.json", watch_snap)
+        self.assertEqual(arena._strip_open_flag(["--reload", "--open", "--port", "8765"]), ["--reload", "--port", "8765"])
+        self.assertIsNone(arena._validate_changed_python_files(arena.ROOT, ["tools/arena.py"]))
+        self.assertGreater(arena._ui_asset_mtime(), 0)
+        self.assertTrue(arena.SERVER_BOOT_ID)
+        with tempfile.TemporaryDirectory() as tmp_rel:
+            bad_py = Path(tmp_rel) / "broken.py"
+            bad_py.write_text("def oops(:\n  pass\n", encoding="utf-8")
+            self.assertIsNotNone(arena._validate_changed_python_files(Path(tmp_rel), ["broken.py"]))
+        start_sh = (arena.ROOT / "start.sh").read_text(encoding="utf-8")
+        self.assertIn("--reload", start_sh)
+        self.assertIn("--no-reload", start_sh)
+
+    def test_animation_track_custom_prompts_motion_and_multi_engine(self):
+        import verify as verify_mod
+        from PIL import Image, ImageDraw
+
+        # 1. Catalog keeps 24 canonical art worlds AND includes animation scenarios
+        cat = catalog.load_catalog(catalog.ROOT)
+        self.assertEqual(len(cat["worlds"]), 24)
+        self.assertTrue(any(a["id"] == "soccer-super-goal" and a["kind"] == "animation" for a in cat["animations"]))
+
+        # 2. prepare_run with track="animation" + mode="fixed-engine" copies src-anim/ engine
+        with tempfile.TemporaryDirectory() as tmp:
+            dest_anim = prepare_run.prepare(
+                "anim-soccer-2",
+                "Test Model",
+                worlds_count=2,
+                parallel=2,
+                mode="fixed-engine",
+                track="animation",
+                dest_root=tmp,
+            )
+            cfg_anim = catalog.load_run_config(dest_anim)
+            self.assertEqual(cfg_anim["track"], "animation")
+            self.assertEqual(cfg_anim["kind"], "animation")
+            self.assertEqual(cfg_anim["worlds"], ["soccer-super-goal-1", "soccer-super-goal-2"])
+            self.assertEqual(
+                (dest_anim / "src" / "engine.js").read_bytes(),
+                (catalog.ROOT / "src-anim" / "engine.js").read_bytes(),
+            )
+            self.assertTrue((dest_anim / "soccer-super-goal-1" / "prompt.md").is_file())
+            self.assertIn("soccer player dribbling", (dest_anim / "soccer-super-goal-1" / "prompt.md").read_text(encoding="utf-8"))
+            rt_anim = catalog.active_worlds(dest_anim)
+            self.assertEqual([w["id"] for w in rt_anim], ["soccer-super-goal-1", "soccer-super-goal-2"])
+            self.assertTrue(all(catalog.is_animation_world(w, cfg_anim) for w in rt_anim))
+
+            # 3. prepare_run with custom prompt (animation kind) writes prompt.md and round-trips active_worlds
+            custom_text = "Create a voxel animation of a samurai leaping across moonlit rooftops."
+            dest_custom = prepare_run.prepare(
+                "custom-samurai-2",
+                "Test Model",
+                worlds_count=2,
+                parallel=2,
+                mode="scratch",
+                track="custom",
+                custom_prompt=custom_text,
+                custom_title="Samurai Rooftop Duel",
+                custom_kind="animation",
+                dest_root=tmp,
+            )
+            cfg_custom = catalog.load_run_config(dest_custom)
+            self.assertEqual(cfg_custom["track"], "custom")
+            self.assertEqual(cfg_custom["kind"], "animation")
+            self.assertEqual(cfg_custom["custom_prompt"], custom_text)
+            self.assertEqual(cfg_custom["worlds"], ["samurai-rooftop-duel-1", "samurai-rooftop-duel-2"])
+            self.assertIn(custom_text, (dest_custom / "samurai-rooftop-duel-1" / "prompt.md").read_text(encoding="utf-8"))
+            rt_custom = catalog.active_worlds(dest_custom)
+            self.assertEqual([w["id"] for w in rt_custom], ["samurai-rooftop-duel-1", "samurai-rooftop-duel-2"])
+            self.assertTrue(all(w.get("custom") for w in rt_custom))
+            self.assertEqual(rt_custom[0]["prompt"], custom_text)
+
+        # 4. Motion frame verification distinguishes static vs animated frames
+        base_img = Image.new("RGB", (64, 64), (12, 24, 48))
+        static_res = verify_mod.measure_motion_frames([base_img, base_img.copy(), base_img.copy()])
+        self.assertFalse(static_res["animated"])
+        moving_frames = []
+        for i in range(4):
+            im = Image.new("RGB", (64, 64), (12, 24, 48))
+            draw = ImageDraw.Draw(im)
+            draw.rectangle([4 + i * 14, 16, 20 + i * 14, 48], fill=(245, 205, 126))
+            moving_frames.append(im)
+        moving_res = verify_mod.measure_motion_frames(moving_frames)
+        self.assertTrue(moving_res["animated"])
+
+        # 5. Multi-engine command builder supports pi, codex, claude, agy, gemini
+        world_stub = {"id": "soccer-super-goal", "title": "Soccer Super Goal", "kind": "animation"}
+        for bk, expected_bin in (("pi", "pi"), ("codex", "codex"), ("claude", "claude"), ("agy", "agy"), ("gemini", "gemini")):
+            cmd = arena.build_command(bk, "test prompt", world_stub, catalog.ROOT, model="test-m", thinking="high")
+            self.assertEqual(cmd[0], expected_bin)
+
+        # 6. ArenaManager demo runs work for both animation track and custom prompt track
+        mgr = arena.ArenaManager(root=catalog.ROOT)
+        try:
+            snap_anim = mgr.start_run({"count": 2, "parallel": 2, "backend": "demo", "mode": "fixed-engine", "track": "animation", "model": "Demo Anim"})
+            self.assertEqual(snap_anim["track"], "animation")
+            self.assertEqual([a["id"] for a in snap_anim["agents"]], ["soccer-super-goal-1", "soccer-super-goal-2"])
+            mgr.stop_all()
+
+            snap_custom = mgr.start_run({
+                "count": 2,
+                "parallel": 2,
+                "backend": "demo",
+                "mode": "scratch",
+                "track": "custom",
+                "custom_prompt": "Create a voxel neon dragon flying around a crystal tower.",
+                "custom_title": "Neon Dragon Tower",
+                "custom_kind": "animation",
+                "model": "Demo Custom",
+            })
+            self.assertEqual(snap_custom["track"], "custom")
+            self.assertEqual([a["id"] for a in snap_custom["agents"]], ["neon-dragon-tower-1", "neon-dragon-tower-2"])
+        finally:
+            mgr.close()
+
+    def test_delete_local_run_api_and_safety_guards(self):
+        import io
+        from unittest import mock
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            runs_dir = root / "runs"
+            ex_dir = root / "examples"
+            run_a = runs_dir / "arena-test-delete-1"
+            (run_a / "tools").mkdir(parents=True)
+            (run_a / "tools" / "run.json").write_text(
+                json.dumps({"run": "arena-test-delete-1", "model": "Test", "mode": "scratch", "worlds": ["medieval-castle"]}),
+                encoding="utf-8",
+            )
+            (run_a / "medieval-castle").mkdir(parents=True)
+            (run_a / "medieval-castle" / "index.html").write_text("<html></html>", encoding="utf-8")
+            (runs_dir / "index.json").write_text(
+                json.dumps({"runs": [{"id": "arena-test-delete-1", "path": "runs/arena-test-delete-1"}, {"id": "other", "path": "runs/other"}]}),
+                encoding="utf-8",
+            )
+            ex_run = ex_dir / "curated-demo"
+            (ex_run / "tools").mkdir(parents=True)
+            (ex_run / "tools" / "run.json").write_text(json.dumps({"run": "curated-demo"}), encoding="utf-8")
+
+            hub = arena.ArenaHub(root=root)
+            try:
+                handler_cls = arena.make_handler(hub)
+
+                class FakeSocket:
+                    def __init__(self, raw_req: bytes):
+                        self._rfile = io.BytesIO(raw_req)
+                        self._wfile = io.BytesIO()
+                    def makefile(self, mode, *args, **kwargs):
+                        return self._rfile if "r" in mode else self._wfile
+                    def sendall(self, data):
+                        self._wfile.write(data)
+                    def close(self):
+                        pass
+
+                def post_json(path, payload):
+                    body_bytes = json.dumps(payload).encode("utf-8")
+                    req = (
+                        f"POST {path} HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Type: application/json\r\n"
+                        f"Content-Length: {len(body_bytes)}\r\n\r\n"
+                    ).encode("utf-8") + body_bytes
+                    sock = FakeSocket(req)
+                    handler_cls(sock, ("127.0.0.1", 0), mock.MagicMock())
+                    raw_resp = sock._wfile.getvalue()
+                    head, _, body = raw_resp.partition(b"\r\n\r\n")
+                    return int(head.splitlines()[0].split()[1]), json.loads(body.decode("utf-8"))
+
+                # 1. Refuses deleting curated examples/
+                st_ex, data_ex = post_json("/api/runs/delete", {"path": "examples/curated-demo"})
+                self.assertEqual(st_ex, 400)
+                self.assertTrue(ex_run.exists())
+
+                # 2. Refuses path traversal
+                st_trav, _ = post_json("/api/runs/delete", {"path": "../runs/arena-test-delete-1"})
+                self.assertEqual(st_trav, 400)
+                self.assertTrue(run_a.exists())
+
+                # 3. Refuses deleting an actively running run (409 Conflict)
+                sess = hub.get_session()
+                sess.run_dir = run_a
+                sess.running = True
+                st_busy, data_busy = post_json("/api/runs/delete", {"path": "runs/arena-test-delete-1"})
+                self.assertEqual(st_busy, 409)
+                self.assertIn("actively running", data_busy["error"])
+                self.assertTrue(run_a.exists())
+
+                # 4. Deletes idle run cleanly, clears idle session reviewing it, and prunes runs/index.json
+                sess.running = False
+                st_ok, data_ok = post_json("/api/runs/delete", {"path": "runs/arena-test-delete-1"})
+                self.assertEqual(st_ok, 200)
+                self.assertTrue(data_ok["ok"])
+                self.assertEqual(data_ok["deleted"], "runs/arena-test-delete-1")
+                self.assertIn(sess.session_id, data_ok["cleared_sessions"])
+                self.assertFalse(run_a.exists())
+                idx_after = json.loads((runs_dir / "index.json").read_text(encoding="utf-8"))
+                self.assertEqual([r["id"] for r in idx_after["runs"]], ["other"])
+
+                # 5. Deleting already-removed run returns 404
+                st_404, _ = post_json("/api/runs/delete", {"path": "runs/arena-test-delete-1"})
+                self.assertEqual(st_404, 404)
+            finally:
+                hub.close_all()
+
+        # 6. UI includes Delete button and confirmation prompt
+        html_txt = arena.ARENA_HTML.read_text(encoding="utf-8")
+        self.assertIn("run-del-btn", html_txt)
+        self.assertIn("/api/runs/delete", html_txt)
+        self.assertIn("confirm(", html_txt)
+
+    def test_per_pane_engine_model_and_studio_lead(self):
+        # 1. catalog.select_worlds names same-world distinct-engine lanes cleanly
+        all_w = catalog.all_catalog_worlds(catalog.load_catalog(catalog.ROOT))
+        picked = catalog.select_worlds(
+            all_w,
+            select=[
+                {"world": "medieval-castle", "backend": "codex", "model": "gpt-5.4", "thinking": "high"},
+                {"world": "medieval-castle", "backend": "agy", "model": "gemini-3.1-pro", "thinking": "medium"},
+            ],
+            allow_duplicates=True,
+        )
+        self.assertEqual([w["id"] for w in picked], ["medieval-castle-codex", "medieval-castle-agy"])
+        self.assertEqual([w["title"] for w in picked], ["Medieval Castle · Codex", "Medieval Castle · Agy"])
+        self.assertEqual(picked[0]["backend"], "codex")
+        self.assertEqual(picked[0]["model"], "gpt-5.4")
+        self.assertEqual(picked[1]["backend"], "agy")
+        self.assertEqual(picked[1]["model"], "gemini-3.1-pro")
+
+        # 2. ArenaManager start_run preserves per-pane backend/model/provider/thinking and Studio Phase 0 lead override
+        mgr = arena.ArenaManager(root=catalog.ROOT)
+        try:
+            snap = mgr.start_run(
+                {
+                    "count": 2,
+                    "parallel": 2,
+                    "backend": "multi",
+                    "mode": "studio",
+                    "lead": {"backend": "demo", "model": "lead-model-x", "thinking": "high"},
+                    "worlds": [
+                        {"world": "medieval-castle", "backend": "demo", "model": "lane-model-1", "thinking": "low"},
+                        {"world": "pirate-cove", "backend": "demo", "model": "lane-model-2", "thinking": "xhigh"},
+                    ],
+                }
+            )
+            by_id = {a["id"]: a for a in snap["agents"]}
+            self.assertIn(arena.STUDIO_ENGINE_ID, by_id)
+            self.assertEqual(by_id[arena.STUDIO_ENGINE_ID]["backend"], "demo")
+            self.assertEqual(by_id[arena.STUDIO_ENGINE_ID]["engine_label"], "Demo")
+            self.assertEqual(by_id[arena.STUDIO_ENGINE_ID]["model"], "lead-model-x")
+            self.assertEqual(by_id[arena.STUDIO_ENGINE_ID]["thinking"], "high")
+            self.assertEqual(by_id["medieval-castle"]["model"], "lane-model-1")
+            self.assertEqual(by_id["medieval-castle"]["thinking"], "low")
+            self.assertEqual(by_id["pirate-cove"]["model"], "lane-model-2")
+            self.assertEqual(by_id["pirate-cove"]["thinking"], "xhigh")
+
+            # 3. _resolve_slot_cli_model never leaks synthetic multi-engine display labels into CLI flags
+            mgr.is_multi_engine = True
+            mgr.model = "Agy vs Codex"
+            mgr.explicit_model = ""
+            slot_no_mod = arena.AgentSlot({"id": "w1", "index": "01", "title": "W1", "backend": "codex"})
+            slot_with_mod = arena.AgentSlot({"id": "w2", "index": "02", "title": "W2", "backend": "agy", "model": "custom-agy"})
+            self.assertEqual(mgr._resolve_slot_cli_model(slot_no_mod), "")
+            self.assertEqual(mgr._resolve_slot_cli_model(slot_with_mod), "custom-agy")
+        finally:
+            mgr.close()
+
+        # 4. Arena UI exposes per-pane engine/model/effort selectors and multi backend option
+        html_txt = arena.ARENA_HTML.read_text(encoding="utf-8")
+        for token in (
+            'value="multi"',
+            "pane-config-bar",
+            "pane-engine-select",
+            "pane-model-select",
+            "pane-effort-select",
+            "pane-model-refresh",
+            "pane-engine-pill",
+            "pane-model-tag",
+        ):
+            self.assertIn(token, html_txt)
+
+    def test_saved_local_custom_prompts_storage_api_and_reuse(self):
+        import io
+        from unittest import mock
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            # Copy worlds.json so built-in ID collision protection is exercised
+            (root / "worlds.json").write_text(
+                (catalog.ROOT / "worlds.json").read_text(encoding="utf-8"),
+                encoding="utf-8",
+            )
+
+            # 1. Initially empty — saving is optional
+            self.assertEqual(catalog.load_saved_custom_prompts(root), [])
+
+            # 2. Save custom art & animation prompts locally
+            p1 = catalog.save_custom_prompt(
+                "Create a cozy voxel ramen shop under a rainy neon viaduct.",
+                title="Rainy Ramen Shop",
+                kind="art",
+                root=root,
+            )
+            self.assertEqual(p1["id"], "rainy-ramen-shop")
+            self.assertEqual(p1["kind"], "art")
+            self.assertTrue(p1["custom"])
+            self.assertTrue(p1["saved"])
+
+            # Updating exact same (kind, prompt) updates title in-place without duplicating
+            p1_upd = catalog.save_custom_prompt(
+                "Create a cozy voxel ramen shop under a rainy neon viaduct.",
+                title="Midnight Ramen Shop",
+                kind="art",
+                root=root,
+            )
+            self.assertEqual(p1_upd["id"], "rainy-ramen-shop")
+            self.assertEqual(p1_upd["title"], "Midnight Ramen Shop")
+            self.assertEqual(len(catalog.load_saved_custom_prompts(root)), 1)
+
+            # Colliding title with built-in catalog ID never shadows built-in worlds/animations
+            p2 = catalog.save_custom_prompt(
+                "Create a voxel animation of a goalkeeper scoring from their own box.",
+                title="Soccer Super Goal",
+                kind="animation",
+                root=root,
+            )
+            self.assertEqual(p2["id"], "soccer-super-goal-custom")
+            self.assertEqual(p2["kind"], "animation")
+
+            # Saved prompts appear in load_catalog & all_catalog_worlds and can be selected by ID
+            cat = catalog.load_catalog(root)
+            self.assertEqual(len(cat["worlds"]), 24)
+            self.assertEqual(len(cat["custom_prompts"]), 2)
+            combined = catalog.all_catalog_worlds(cat)
+            picked = catalog.select_worlds(combined, select=["medieval-castle", "rainy-ramen-shop"], allow_duplicates=True)
+            self.assertEqual([w["id"] for w in picked], ["medieval-castle", "rainy-ramen-shop"])
+            self.assertFalse(bool(picked[0].get("custom")))
+            self.assertTrue(bool(picked[1].get("custom")))
+            self.assertIn("ramen shop", picked[1]["prompt"])
+
+            # 3. ArenaHub HTTP APIs (/api/config, /api/custom-prompts, /save, /delete) & post-test saving
+            hub = arena.ArenaHub(root=root)
+            try:
+                handler_cls = arena.make_handler(hub)
+
+                def _req(method, path, payload=None):
+                    raw = json.dumps(payload).encode("utf-8") if payload is not None else b""
+                    h = handler_cls.__new__(handler_cls)
+                    h.path = path
+                    h.headers = {"Content-Length": str(len(raw))}
+                    h.rfile = io.BytesIO(raw)
+                    h.wfile = io.BytesIO()
+                    h.server = mock.Mock(read_only_xr=False, xr_info=None)
+                    status_box = {}
+                    h.send_response = lambda code, msg=None: status_box.setdefault("code", int(code))
+                    h.send_header = lambda k, v: None
+                    h.end_headers = lambda: None
+                    h.send_error = lambda code, msg=None: status_box.setdefault("code", int(code))
+                    if method == "GET":
+                        h.do_GET()
+                    else:
+                        h.do_POST()
+                    body_bytes = h.wfile.getvalue()
+                    return status_box.get("code"), (json.loads(body_bytes.decode("utf-8")) if body_bytes else {})
+
+                # /api/config includes custom_prompts
+                code, cfg_res = _req("GET", "/api/config")
+                self.assertEqual(code, 200)
+                self.assertEqual(len(cfg_res["custom_prompts"]), 2)
+
+                # Running a custom prompt test does NOT auto-save it (optional!)
+                test_prompt = "Create a voxel animation of a paper plane gliding across a sunlit classroom."
+                snap = hub.start_run(
+                    {
+                        "count": 1,
+                        "parallel": 1,
+                        "backend": "demo",
+                        "mode": "scratch",
+                        "track": "custom",
+                        "custom_prompt": test_prompt,
+                        "custom_title": "Paper Plane Classroom",
+                        "custom_kind": "animation",
+                        "model": "Demo",
+                    }
+                )
+                self.assertEqual(snap["custom_prompt"], test_prompt)
+                self.assertEqual(snap["agents"][0]["prompt"], test_prompt)
+                self.assertEqual(len(catalog.load_saved_custom_prompts(root)), 2)
+                hub.stop_all()
+
+                # Save after the test via POST /api/custom-prompts/save
+                code, save_res = _req(
+                    "POST",
+                    "/api/custom-prompts/save",
+                    {"prompt": test_prompt, "title": "Paper Plane Classroom", "kind": "animation"},
+                )
+                self.assertEqual(code, 200)
+                self.assertTrue(save_res["ok"])
+                self.assertEqual(save_res["prompt"]["id"], "paper-plane-classroom")
+                self.assertEqual(len(save_res["prompts"]), 3)
+
+                # GET /api/custom-prompts returns all 3
+                code, list_res = _req("GET", "/api/custom-prompts")
+                self.assertEqual(code, 200)
+                self.assertEqual(len(list_res["prompts"]), 3)
+
+                # Reuse saved custom prompt directly by ID in a new run
+                snap_reuse = hub.start_run(
+                    {
+                        "count": 1,
+                        "parallel": 1,
+                        "backend": "demo",
+                        "mode": "scratch",
+                        "worlds": ["paper-plane-classroom"],
+                        "model": "Demo",
+                    }
+                )
+                self.assertEqual(snap_reuse["agents"][0]["id"], "paper-plane-classroom")
+                self.assertEqual(snap_reuse["agents"][0]["prompt"], test_prompt)
+                hub.stop_all()
+
+                # Archived custom run restores custom_prompt/custom_kind for post-test saving
+                arch_dir = root / "runs" / "archived-custom-test"
+                (arch_dir / "tools").mkdir(parents=True)
+                (arch_dir / "tools" / "run.json").write_text(
+                    json.dumps(
+                        {
+                            "run": "archived-custom-test",
+                            "model": "Test",
+                            "mode": "scratch",
+                            "track": "custom",
+                            "kind": "animation",
+                            "custom_prompt": "Create a voxel comet orbiting a miniature lighthouse.",
+                            "custom_title": "Comet Lighthouse",
+                            "worlds": ["comet-lighthouse"],
+                        }
+                    ),
+                    encoding="utf-8",
+                )
+                (arch_dir / "comet-lighthouse").mkdir(parents=True)
+                (arch_dir / "comet-lighthouse" / "index.html").write_text("<html></html>", encoding="utf-8")
+                loaded = hub.load_local_run("runs/archived-custom-test")
+                self.assertEqual(loaded["custom_prompt"], "Create a voxel comet orbiting a miniature lighthouse.")
+                self.assertEqual(loaded["custom_title"], "Comet Lighthouse")
+                self.assertEqual(loaded["custom_kind"], "animation")
+                self.assertEqual(loaded["agents"][0]["prompt"], "Create a voxel comet orbiting a miniature lighthouse.")
+
+                # Delete via POST /api/custom-prompts/delete
+                code, del_res = _req("POST", "/api/custom-prompts/delete", {"id": "paper-plane-classroom"})
+                self.assertEqual(code, 200)
+                self.assertTrue(del_res["ok"])
+                self.assertEqual(len(del_res["prompts"]), 2)
+
+                # Deleting missing ID returns 404
+                code, _ = _req("POST", "/api/custom-prompts/delete", {"id": "paper-plane-classroom"})
+                self.assertEqual(code, 404)
+            finally:
+                hub.close_all()
+
+        # 4. UI & .gitignore wiring
+        html_txt = arena.ARENA_HTML.read_text(encoding="utf-8")
+        for token in (
+            "saveCustomPromptBtn",
+            "saveRunPromptBtn",
+            "modalSavePromptBtn",
+            "savedCustomPromptsRow",
+            "/api/custom-prompts/save",
+            "/api/custom-prompts/delete",
+            "★ Saved Custom Prompts",
+        ):
+            self.assertIn(token, html_txt)
+        gitignore_txt = (catalog.ROOT / ".gitignore").read_text(encoding="utf-8")
+        self.assertIn("custom-prompts.json", gitignore_txt)
 
 
 if __name__ == "__main__":

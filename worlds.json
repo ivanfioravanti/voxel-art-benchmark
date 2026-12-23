@@ -296,5 +296,20 @@
       "prompt": "Design and create a very creative, elaborate, and detailed voxel art scene of a cutaway bioluminescent crystal cavern with giant glowing cyan and violet mineral clusters, luminous mushroom groves, stalactites, an underground river with a lantern-lit wooden raft and timber pier, cascading subterranean waterfalls, and drifting glowing spores. Make the scene impressive and varied and use colorful voxels. Use whatever libraries to get this done but make sure I can paste it all into a single HTML file. Pay careful attention to avoiding unwanted visual flickering in the final creation (such as z-fighting from overlapping or coplanar voxel faces, shadow shimmering, depth-sorting glitches, or harsh strobing) so the scene renders cleanly and smoothly. Include a small, unobtrusive, yet clearly visible badge or label in the HTML showing the model name and effort level used to create the scene.",
       "prompt_creative": "Design and create a very creative, elaborate, and detailed voxel art scene of a bioluminescent crystal cavern. Choose your own underground landscape, glowing lifeforms, lighting, atmosphere, and lively details to make the scene impressive, memorable, and varied using colorful voxels. Use whatever libraries to get this done but make sure I can paste it all into a single HTML file. Pay careful attention to avoiding unwanted visual flickering in the final creation (such as z-fighting from overlapping or coplanar voxel faces, shadow shimmering, depth-sorting glitches, or harsh strobing) so the scene renders cleanly and smoothly. Include a small, unobtrusive, yet clearly visible badge or label in the HTML showing the model name and effort level used to create the scene."
     }
+  ],
+  "animations": [
+    {
+      "index": "01",
+      "id": "soccer-super-goal",
+      "title": "Soccer Super Goal",
+      "prompt_heading": "Soccer Super Goal — Voxel Animation Benchmark Prompt",
+      "kind": "animation",
+      "tier": 1,
+      "tag": "Sports & Action",
+      "video_tag": "SPORTS & ACTION",
+      "desc": "A voxel soccer player dribbling past defenders and scoring a spectacular super goal.",
+      "prompt": "Create a voxel animation of a soccer player dribbling other players and scoring a super goal.",
+      "prompt_creative": "Create a voxel animation of a soccer player dribbling other players and scoring a super goal."
+    }
   ]
 }

@@ -1375,6 +1375,25 @@
       color: var(--text);
       border-color: rgba(255, 255, 255, 0.22);
     }
+    .hint-toggle-btn.active {
+      color: #e0f2fe;
+      border-color: rgba(56, 189, 248, 0.55);
+      background: rgba(56, 189, 248, 0.2);
+    }
+    .hint-toggle-btn:disabled {
+      opacity: 0.68;
+      cursor: wait;
+    }
+    .hint-toggle-btn.test-ok {
+      color: #a7f3d0;
+      border-color: rgba(52, 211, 153, 0.48);
+      background: rgba(52, 211, 153, 0.14);
+    }
+    .hint-toggle-btn.test-error {
+      color: #fecdd3;
+      border-color: rgba(251, 113, 133, 0.52);
+      background: rgba(251, 113, 133, 0.16);
+    }
     .run-id-pill {
       appearance: none;
       display: inline-flex;
@@ -1599,6 +1618,193 @@
       border-bottom: 1px solid rgba(56, 189, 248, 0.22);
     }
     #advancedBar.open { display: flex; }
+
+    /* Custom Prompt Composer bar (shown when Track === custom) */
+    #customPromptBar {
+      display: none;
+      flex-direction: column;
+      gap: 7px;
+      padding: 8px 16px 10px;
+      border-bottom: 1px solid rgba(56, 189, 248, 0.25);
+      background: linear-gradient(180deg, rgba(14, 22, 38, 0.97), rgba(11, 17, 30, 0.96));
+    }
+    #customPromptBar.open { display: flex; }
+    .custom-prompt-top {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+    }
+    .custom-prompt-top .field {
+      flex-shrink: 0;
+    }
+    #customTitleInput {
+      width: 210px;
+    }
+    .custom-prompt-examples {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 5px;
+      margin-left: auto;
+    }
+    .custom-example-chip {
+      appearance: none;
+      background: rgba(255, 255, 255, 0.04);
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      border-radius: 999px;
+      color: var(--muted);
+      font-family: var(--mono);
+      font-size: 10px;
+      padding: 2px 8px;
+      cursor: pointer;
+      transition: background 0.12s, color 0.12s, border-color 0.12s;
+    }
+    .custom-example-chip:hover {
+      background: rgba(56, 189, 248, 0.14);
+      border-color: rgba(56, 189, 248, 0.45);
+      color: #e0f2fe;
+    }
+    #customPromptInput {
+      width: 100%;
+      min-height: 54px;
+      max-height: 180px;
+      resize: vertical;
+      background: rgba(6, 10, 18, 0.85);
+      border: 1px solid rgba(56, 189, 248, 0.32);
+      border-radius: 7px;
+      color: var(--text);
+      font-family: var(--mono);
+      font-size: 11.5px;
+      line-height: 1.45;
+      padding: 7px 10px;
+      outline: none;
+    }
+    #customPromptInput:focus {
+      border-color: rgba(56, 189, 248, 0.72);
+      box-shadow: 0 0 0 2px rgba(56, 189, 248, 0.14);
+    }
+    #customPromptInput::placeholder { color: rgba(148, 163, 184, 0.58); }
+    .custom-save-wrap {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      flex-shrink: 0;
+    }
+    #saveCustomPromptBtn {
+      height: 27px;
+      padding: 0 10px;
+      font-size: 11px;
+      border-color: rgba(56, 189, 248, 0.45);
+      background: rgba(56, 189, 248, 0.12);
+      color: #bae6fd;
+    }
+    #saveCustomPromptBtn:hover:not(:disabled) {
+      background: rgba(56, 189, 248, 0.22);
+      border-color: rgba(56, 189, 248, 0.72);
+      color: #f0f9ff;
+    }
+    #saveCustomPromptBtn.saved,
+    .hint-toggle-btn.saved,
+    #modalSavePromptBtn.saved {
+      border-color: rgba(52, 211, 153, 0.52);
+      background: rgba(52, 211, 153, 0.14);
+      color: #a7f3d0;
+    }
+    #saveCustomPromptBtn:disabled {
+      opacity: 0.45;
+      cursor: not-allowed;
+    }
+    #customPromptSaveHint {
+      font-family: var(--mono);
+      font-size: 10px;
+      color: var(--muted);
+      white-space: nowrap;
+    }
+    #customPromptSaveHint.ok { color: #6ee7b7; }
+    #customPromptSaveHint.err { color: #fda4af; }
+    #savedCustomPromptsRow {
+      display: none;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 5px;
+    }
+    #savedCustomPromptsRow.has-items { display: flex; }
+    .saved-prompts-label {
+      font-family: var(--mono);
+      font-size: 10px;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: #7dd3fc;
+      margin-right: 2px;
+      white-space: nowrap;
+    }
+    .saved-prompt-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      background: rgba(56, 189, 248, 0.09);
+      border: 1px solid rgba(56, 189, 248, 0.3);
+      border-radius: 999px;
+      padding: 1px 4px 1px 8px;
+      color: #e0f2fe;
+      font-family: var(--mono);
+      font-size: 10px;
+      max-width: 240px;
+      transition: background 0.12s, border-color 0.12s;
+    }
+    .saved-prompt-chip:hover {
+      background: rgba(56, 189, 248, 0.18);
+      border-color: rgba(56, 189, 248, 0.55);
+    }
+    .saved-prompt-chip.active {
+      background: rgba(52, 211, 153, 0.16);
+      border-color: rgba(52, 211, 153, 0.58);
+      color: #d1fae5;
+    }
+    .saved-prompt-load {
+      appearance: none;
+      border: none;
+      background: transparent;
+      color: inherit;
+      font: inherit;
+      cursor: pointer;
+      padding: 1px 2px 1px 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      max-width: 195px;
+    }
+    .saved-prompt-del {
+      appearance: none;
+      border: none;
+      background: transparent;
+      color: rgba(148, 163, 184, 0.75);
+      font-size: 12px;
+      line-height: 1;
+      width: 16px;
+      height: 16px;
+      border-radius: 999px;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+    .saved-prompt-del:hover {
+      background: rgba(251, 113, 133, 0.25);
+      color: #fecdd3;
+    }
+    .track-badge-anim {
+      color: #c4b5fd;
+      border-color: rgba(167, 139, 250, 0.45);
+      background: rgba(167, 139, 250, 0.12);
+    }
+    .track-badge-custom {
+      color: #7dd3fc;
+      border-color: rgba(56, 189, 248, 0.45);
+      background: rgba(56, 189, 248, 0.12);
+    }
     .adv-run-row {
       display: flex;
       align-items: center;
@@ -1636,6 +1842,17 @@
     #grid.compact .pane-world-select { font-size: 10px; padding: 1px 16px 1px 5px; }
     #grid.compact .pane-seed-input { width: 46px; font-size: 9.5px; }
     #grid.compact .pane-metrics { font-size: 9.5px; gap: 5px; }
+    #grid.compact .pane-test-btn { font-size: 9px; padding: 2px 5px; }
+    #grid.compact .pane-view-btn { font-size: 8.5px; padding: 1.5px 4px; }
+    #grid.compact .pane-config-bar { padding: 3px 6px; gap: 4px; }
+    #grid.compact .pane-engine-select,
+    #grid.compact .pane-effort-select,
+    #grid.compact .pane-model-select { font-size: 9.5px; padding: 2px 16px 2px 5px; }
+    #grid.compact .pane-model-select { flex: 1 1 82px; min-width: 72px; }
+    #grid.compact .pane-model-input { font-size: 9.5px; padding: 2px 5px; min-width: 68px; }
+    #grid.compact .pane-model-refresh { font-size: 9.5px; padding: 2px 4px; }
+    #grid.compact .pane-engine-pill { font-size: 8.5px; padding: 1px 4px; }
+    #grid.compact .pane-model-tag { max-width: 84px; font-size: 9px; }
     #grid.compact .pane-stream { padding: 5px 7px; font-size: 9.5px; }
     #grid.compact .pane-foot { padding: 3px 7px; font-size: 9.5px; }
 
@@ -1761,6 +1978,103 @@
       border-radius: 4px;
       flex-shrink: 0;
     }
+    .pane-engine-pill {
+      font-family: var(--mono);
+      font-size: 9.5px;
+      font-weight: 800;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+      padding: 1.5px 6px;
+      border-radius: 4px;
+      flex-shrink: 0;
+      border: 1px solid rgba(148, 163, 184, 0.35);
+      color: #cbd5e1;
+      background: rgba(148, 163, 184, 0.14);
+    }
+    .pane-engine-pill.eng-codex { color: #6ee7b7; background: rgba(16, 185, 129, 0.16); border-color: rgba(16, 185, 129, 0.45); }
+    .pane-engine-pill.eng-agy { color: #7dd3fc; background: rgba(56, 189, 248, 0.16); border-color: rgba(56, 189, 248, 0.45); }
+    .pane-engine-pill.eng-gemini { color: #c4b5fd; background: rgba(167, 139, 250, 0.18); border-color: rgba(167, 139, 250, 0.48); }
+    .pane-engine-pill.eng-claude { color: #fde68a; background: rgba(245, 158, 11, 0.18); border-color: rgba(245, 158, 11, 0.48); }
+    .pane-engine-pill.eng-pi { color: #f9a8d4; background: rgba(236, 72, 153, 0.16); border-color: rgba(236, 72, 153, 0.45); }
+    .pane-engine-pill.eng-demo { color: #94a3b8; background: rgba(148, 163, 184, 0.12); border-color: rgba(148, 163, 184, 0.3); }
+    .pane-config-bar {
+      flex-shrink: 0;
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      flex-wrap: wrap;
+      padding: 4px 8px;
+      background: rgba(11, 16, 27, 0.85);
+      border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+    }
+    .pane-engine-select, .pane-effort-select, .pane-model-select {
+      appearance: none;
+      -webkit-appearance: none;
+      background: rgba(255, 255, 255, 0.06) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='9' height='5' viewBox='0 0 10 6'%3E%3Cpath fill='%2394a3b8' d='M1 1l4 4 4-4'/%3E%3C/svg%3E") no-repeat right 6px center;
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      border-radius: 5px;
+      color: var(--text);
+      font-family: var(--mono);
+      font-size: 10px;
+      font-weight: 700;
+      padding: 2.5px 18px 2.5px 6px;
+      cursor: pointer;
+      outline: none;
+    }
+    .pane-model-select {
+      flex: 1 1 120px;
+      min-width: 96px;
+      max-width: 100%;
+      font-weight: 600;
+      text-overflow: ellipsis;
+    }
+    .pane-engine-select:hover, .pane-engine-select:focus,
+    .pane-effort-select:hover, .pane-effort-select:focus,
+    .pane-model-select:hover, .pane-model-select:focus,
+    .pane-model-input:hover, .pane-model-input:focus {
+      border-color: rgba(56, 189, 248, 0.55);
+      background-color: rgba(56, 189, 248, 0.08);
+    }
+    .pane-engine-select option, .pane-effort-select option, .pane-model-select option {
+      background: #0d1320;
+      color: var(--text);
+    }
+    .pane-model-refresh {
+      appearance: none;
+      background: rgba(255, 255, 255, 0.05);
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      border-radius: 5px;
+      color: var(--muted);
+      font-size: 10.5px;
+      line-height: 1;
+      padding: 3px 5px;
+      cursor: pointer;
+      flex-shrink: 0;
+    }
+    .pane-model-refresh:hover { color: var(--text); border-color: rgba(56, 189, 248, 0.55); }
+    .pane-model-input.hidden { display: none; }
+    .pane-model-input {
+      flex: 1 1 96px;
+      min-width: 82px;
+      background: rgba(255, 255, 255, 0.05);
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      border-radius: 5px;
+      color: var(--text);
+      font-family: var(--mono);
+      font-size: 10px;
+      padding: 2.5px 6px;
+      outline: none;
+    }
+    .pane-model-input::placeholder { color: rgba(148, 163, 184, 0.55); }
+    .pane-model-tag {
+      font-family: var(--mono);
+      font-size: 10px;
+      color: var(--muted);
+      max-width: 135px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
     .pane-seed-wrap {
       display: inline-flex;
       align-items: center;
@@ -1833,6 +2147,92 @@
     .pane-toks {
       color: var(--muted);
     }
+    .pane-test-btn {
+      appearance: none;
+      background: rgba(56, 189, 248, 0.12);
+      border: 1px solid rgba(56, 189, 248, 0.42);
+      border-radius: 5px;
+      color: #bae6fd;
+      font-family: var(--mono);
+      font-size: 9.5px;
+      font-weight: 700;
+      line-height: 1;
+      padding: 2.5px 6px;
+      cursor: pointer;
+      flex-shrink: 0;
+      white-space: nowrap;
+      transition: background 0.15s, border-color 0.15s, color 0.15s;
+    }
+    .pane-test-btn:hover:not(:disabled) {
+      background: rgba(56, 189, 248, 0.24);
+      border-color: rgba(125, 211, 252, 0.72);
+      color: #ffffff;
+    }
+    .pane-test-btn:disabled {
+      opacity: 0.68;
+      cursor: wait;
+    }
+    .pane-test-btn.test-ok {
+      background: rgba(52, 211, 153, 0.14);
+      border-color: rgba(52, 211, 153, 0.48);
+      color: #a7f3d0;
+    }
+    .pane-test-btn.test-error {
+      background: rgba(251, 113, 133, 0.16);
+      border-color: rgba(251, 113, 133, 0.52);
+      color: #fecdd3;
+    }
+    .pane-view-toggle {
+      display: inline-flex;
+      align-items: center;
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      border-radius: 6px;
+      overflow: hidden;
+      background: rgba(6, 10, 18, 0.75);
+      flex-shrink: 0;
+    }
+    .pane-view-btn {
+      appearance: none;
+      border: none;
+      background: transparent;
+      color: var(--muted);
+      font-family: var(--mono);
+      font-size: 9.5px;
+      font-weight: 700;
+      padding: 2px 6px;
+      cursor: pointer;
+      line-height: 1.3;
+      transition: background 0.12s, color 0.12s;
+    }
+    .pane-view-btn:hover { color: var(--text); background: rgba(255, 255, 255, 0.06); }
+    .pane-view-btn.active {
+      color: #e0f2fe;
+      background: rgba(56, 189, 248, 0.24);
+    }
+    .pane-view-btn.reload-btn {
+      border-left: 1px solid rgba(255, 255, 255, 0.12);
+      padding: 2px 5px;
+      display: none;
+    }
+    .pane.inline-preview .pane-view-btn.reload-btn { display: inline-block; }
+    .pane-preview-wrap {
+      display: none;
+      flex: 1 1 auto;
+      min-height: 0;
+      position: relative;
+      background: #06080d;
+    }
+    .pane-preview-iframe {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      border: none;
+      display: block;
+      background: #06080d;
+    }
+    .pane.inline-preview .pane-stream { display: none; }
+    .pane.inline-preview .pane-preview-wrap { display: block; }
     .badge {
       font-family: var(--mono);
       font-size: 9px;
@@ -2273,8 +2673,16 @@
 
     <div class="controls">
       <div class="ctrl-row">
+        <div class="field" title="Choose benchmark track: 24 Voxel Art Worlds, Animation Scenarios (e.g. Soccer Super Goal), or your own Custom Prompt">
+          <label for="trackSelect">Track</label>
+          <select id="trackSelect">
+            <option value="art" selected>Worlds (24)</option>
+            <option value="animation">Animation</option>
+            <option value="custom">Custom Prompt</option>
+          </select>
+        </div>
         <div class="field">
-          <label for="agentCount">Worlds</label>
+          <label id="agentCountLabel" for="agentCount">Worlds</label>
           <input id="agentCount" type="number" min="1" max="24" value="24" />
           <div class="presets">
             <button class="preset-btn" data-n="1" type="button">1</button>
@@ -2292,8 +2700,13 @@
         </div>
         <div class="field">
           <label for="backendSelect">Agent</label>
-          <select id="backendSelect" title="Agent engine (more engines coming soon)">
+          <select id="backendSelect" title="Coding agent CLI engine (or choose multi to mix engines/models per pane)">
             <option value="pi" selected>pi (Pi CLI)</option>
+            <option value="multi">multi (per-pane)</option>
+            <option value="codex">codex (Codex CLI)</option>
+            <option value="agy">agy (Agy CLI)</option>
+            <option value="gemini">gemini (Gemini CLI)</option>
+            <option value="claude">claude (Claude Code)</option>
             <option value="demo">demo (live simulator)</option>
           </select>
         </div>
@@ -2314,7 +2727,8 @@
         </div>
         <div class="field">
           <label for="modelInput">Model</label>
-          <input id="modelInput" type="text" placeholder="e.g. DeepSeek v4.1 Flash" value="16x Parallel Cluster" />
+          <input id="modelInput" list="engineModelSuggestions" type="text" placeholder="e.g. DeepSeek v4.1 Flash" value="16x Parallel Cluster" />
+          <datalist id="engineModelSuggestions"></datalist>
         </div>
         <div id="exportModelField" class="field" title="Optional display name used in exported PNGs, contact sheets, showcase/reel MP4s &amp; scene badges instead of the real Model ID (handy for stealth models). Editable anytime before Save PNG or Finalize.">
           <label for="exportModelInput">Export As</label>
@@ -2347,6 +2761,10 @@
           <span class="run-id-label">RUN</span>
           <span id="runIdVal" class="run-id-val"></span>
         </button>
+        <button id="saveRunPromptBtn" class="hint-toggle-btn accent hidden" type="button" title="Optional: save this test's custom prompt locally to custom-prompts.json for future reuse">💾 Save Custom Prompt</button>
+        <button id="toggleAll3DBtn" class="hint-toggle-btn accent hidden" type="button" title="Switch every pane in the grid between live coding logs and parallel 3D previews">▶ 3D Preview All</button>
+        <button id="syncReplay3DBtn" class="hint-toggle-btn hidden" type="button" title="Reload all visible 3D previews simultaneously">↻ Reload 3D</button>
+        <button id="testSessionBtn" class="hint-toggle-btn accent" type="button" title="Ping this session's CLI, provider &amp; model before launching">⚡ Test</button>
         <button id="editWorldsBtn" class="hint-toggle-btn accent hidden" type="button" title="Switch back to draft mode to pick worlds for the next run">✎ Pick Worlds</button>
         <button id="rerollSeedsBtn" class="hint-toggle-btn accent hidden" type="button" title="Generate fresh unique seeds for duplicated worlds">↻ Reroll Seeds</button>
         <button id="resetWorldsBtn" class="hint-toggle-btn hidden" type="button" title="Restore default worlds 01..N">↺ Reset Worlds</button>
@@ -2369,6 +2787,7 @@
       <ul class="guide-list">
         <li><strong>creative (default)</strong> — Same 24 themes with prop checklists &amp; fixed lighting removed, plus an open artistic invitation. Tests originality, composition, mood &amp; world-building.</li>
         <li><strong>standard</strong> — Canonical 3-sentence prompts naming specific architectural elements, props, and mood. Tests faithful checklist execution &amp; craft.</li>
+        <li><strong>Custom Prompt track</strong> — Write any ad-hoc Voxel Art or Animation prompt. Saving is optional: save immediately or after testing to reuse it in future runs (<code>custom-prompts.json</code>, gitignored).</li>
       </ul>
     </div>
   </div>
@@ -2444,6 +2863,33 @@
     </div>
   </div>
 
+  <div id="customPromptBar" role="region" aria-label="Custom Prompt Composer">
+    <div class="custom-prompt-top">
+      <div class="field" title="Voxel Art uses the diorama engine (src/); Voxel Animation uses the animation engine (src-anim/) and motion verification">
+        <label for="customKindSelect">Kind</label>
+        <select id="customKindSelect">
+          <option value="art" selected>Voxel Art</option>
+          <option value="animation">Voxel Animation</option>
+        </select>
+      </div>
+      <div class="field" title="Optional short title &amp; folder slug for this custom prompt">
+        <label for="customTitleInput">Title</label>
+        <input id="customTitleInput" type="text" placeholder="e.g. Samurai Rooftop Duel" autocomplete="off" />
+      </div>
+      <div class="custom-save-wrap">
+        <button id="saveCustomPromptBtn" class="btn" type="button" disabled title="Optional: save this custom prompt locally to custom-prompts.json for future reuse (or test first and save after)">💾 Save Prompt</button>
+        <span id="customPromptSaveHint">Optional — save now or after testing</span>
+      </div>
+      <div class="custom-prompt-examples">
+        <button class="custom-example-chip" type="button" data-kind="animation" data-title="Soccer Super Goal" data-prompt="Create a voxel animation of a soccer player dribbling other players and scoring a super goal.">⚽ Soccer Super Goal</button>
+        <button class="custom-example-chip" type="button" data-kind="animation" data-title="Samurai Rooftop Duel" data-prompt="Create a voxel animation of two samurai dueling across moonlit Edo rooftops with drifting cherry blossoms, flashing blade sparks, and a dramatic leaping finish.">⚔️ Samurai Duel</button>
+        <button class="custom-example-chip" type="button" data-kind="art" data-title="Rainy Ramen Shop" data-prompt="Create a cozy, highly detailed voxel art scene of a late-night Japanese ramen shop tucked under an elevated train viaduct in warm rain, with glowing paper lanterns, rising steam, puddles, and passing train lights.">🍜 Rainy Ramen Shop</button>
+      </div>
+    </div>
+    <div id="savedCustomPromptsRow" role="region" aria-label="Saved Local Custom Prompts"></div>
+    <textarea id="customPromptInput" rows="2" placeholder="Enter any custom voxel art or voxel animation prompt to run across 1..24 parallel seeds or models..."></textarea>
+  </div>
+
   <div id="postprocBar">
     <div class="pp-left">
       <div id="ppSteps" class="pp-steps"></div>
@@ -2468,6 +2914,7 @@
           <button id="modalTabStream" class="btn active" type="button">Live Stream</button>
           <button id="modalTabPreview" class="btn" type="button">3D Preview</button>
           <button id="modalFullscreenBtn" class="btn" type="button" title="Toggle fullscreen 3D preview">⛶ Fullscreen</button>
+          <button id="modalSavePromptBtn" class="btn hidden" type="button" title="Optional: save this custom prompt locally to custom-prompts.json for future reuse">💾 Save Prompt</button>
           <button id="modalSaveImgBtn" class="btn" type="button" title="Save annotated PNG screenshot with model, mode, voxels, tokens &amp; world stats">📷 Save PNG</button>
           <a id="modalShowcaseBtn" class="btn hidden" href="#" target="_blank" rel="noopener" title="Watch this world's 14s H.264 showcase video">▶ Showcase MP4</a>
           <a id="modalVrBtn" class="btn" href="#" target="_blank" rel="noopener" title="Launch this world in WebXR for Apple Vision Pro, Meta Quest, PCVR, or Desktop Fly / Stereo Preview">🥽 Enter VR</a>
@@ -2693,11 +3140,22 @@
     const cmpSavedList = document.getElementById("cmpSavedList");
     const modalShowcaseBtn = document.getElementById("modalShowcaseBtn");
 
+    const trackSelect = document.getElementById("trackSelect");
+    const agentCountLabel = document.getElementById("agentCountLabel");
     const agentCountInput = document.getElementById("agentCount");
     const parallelField = document.getElementById("parallelField");
     const parallelInput = document.getElementById("parallelInput");
     const backendSelect = document.getElementById("backendSelect");
     const modeSelect = document.getElementById("modeSelect");
+    const engineModelSuggestions = document.getElementById("engineModelSuggestions");
+    const customPromptBar = document.getElementById("customPromptBar");
+    const customKindSelect = document.getElementById("customKindSelect");
+    const customTitleInput = document.getElementById("customTitleInput");
+    const customPromptInput = document.getElementById("customPromptInput");
+    const saveCustomPromptBtn = document.getElementById("saveCustomPromptBtn");
+    const customPromptSaveHint = document.getElementById("customPromptSaveHint");
+    const savedCustomPromptsRow = document.getElementById("savedCustomPromptsRow");
+    const saveRunPromptBtn = document.getElementById("saveRunPromptBtn");
     const promptStyleSelect = document.getElementById("promptStyleSelect");
     const modeHintBadge = document.getElementById("modeHintBadge");
     const modeHintText = document.getElementById("modeHintText");
@@ -2711,6 +3169,9 @@
     const worldsInput = document.getElementById("worldsInput");
     const worldsHintBadge = document.getElementById("worldsHintBadge");
     const worldsHintText = document.getElementById("worldsHintText");
+    const toggleAll3DBtn = document.getElementById("toggleAll3DBtn");
+    const syncReplay3DBtn = document.getElementById("syncReplay3DBtn");
+    const testSessionBtn = document.getElementById("testSessionBtn");
     const editWorldsBtn = document.getElementById("editWorldsBtn");
     const rerollSeedsBtn = document.getElementById("rerollSeedsBtn");
     const resetWorldsBtn = document.getElementById("resetWorldsBtn");
@@ -2756,6 +3217,7 @@
     const modalTabStream = document.getElementById("modalTabStream");
     const modalTabPreview = document.getElementById("modalTabPreview");
     const modalFullscreenBtn = document.getElementById("modalFullscreenBtn");
+    const modalSavePromptBtn = document.getElementById("modalSavePromptBtn");
     const modalSaveImgBtn = document.getElementById("modalSaveImgBtn");
     const modalVrBtn = document.getElementById("modalVrBtn");
     const modalNewTabBtn = document.getElementById("modalNewTabBtn");
@@ -2774,7 +3236,15 @@
     const modalCloseBtn = document.getElementById("modalCloseBtn");
 
     let catalogWorlds = [];
-    let draftSlots = [];  // [{ worldId, seed }]
+    let catalogAnimations = [];
+    let savedCustomPrompts = [];
+    let customPromptHintTimer = null;
+    let engineModelsCatalog = {};
+    let detectedBackends = { pi: false, codex: false, claude: false, agy: false, gemini: false, demo: true };
+    const ENGINE_ORDER = ["pi", "codex", "agy", "gemini", "claude", "demo"];
+    const ENGINE_LABELS = { pi: "Pi", codex: "Codex", agy: "Agy", gemini: "Gemini", claude: "Claude", demo: "Demo" };
+    let draftSlots = [];  // [{ worldId, seed, backend, model, provider, thinking, customModel, testResult }]
+    let draftLead = { backend: "", model: "", provider: "", thinking: "", customModel: false, testResult: null };
     let maxAgents = 24;
     let defaultAgents = 24;
     let defaultParallel = 4;
@@ -2792,6 +3262,9 @@
     let sessionStates = {};
     let sessionLogStores = {};
     let sessionDrafts = {};
+    let sessionTestResults = {};
+    let sessionTestTokens = {};
+    let sessionInlinePreviews = {};
     let logStore = {};
     let lastState = null;
     let previewingDraft = false;
@@ -2862,7 +3335,7 @@
     }
 
     function classifyLine(line) {
-      if (line.startsWith("$ ")) return "cmd";
+      if (line.startsWith("$ ") || line.startsWith("[test]")) return "cmd";
       if (line.startsWith("[tool]") || line.startsWith("[paused]") || line.startsWith("[retry")) return "tool";
       if (line.startsWith("[verify]") || line.startsWith("[preview]") || line.startsWith("[done]") || line.startsWith("[resume]")) return "ok";
       if (line.startsWith("[error]")) return "err";
@@ -2909,82 +3382,564 @@
       return s;
     }
 
+    function allCatalogItems() {
+      return [...catalogWorlds, ...catalogAnimations, ...savedCustomPrompts];
+    }
+
+    function findSavedCustomPrompt(promptText, kind = "art") {
+      const clean = String(promptText || "").trim();
+      const normKind = String(kind || "art").trim().toLowerCase() || "art";
+      if (!clean) return null;
+      return savedCustomPrompts.find(
+        p => String(p.prompt || "").trim() === clean && (String(p.kind || "art").trim().toLowerCase() || "art") === normKind
+      ) || null;
+    }
+
+    function stripVariantSuffix(title) {
+      return String(title || "").replace(/\s+#\d+$/, "").replace(/\s+·\s+[^·]+$/, "").trim();
+    }
+
+    function getActiveRunCustomPromptMeta() {
+      if (!lastState || previewingDraft) return null;
+      const topPrompt = String(lastState.custom_prompt || "").trim();
+      const agents = Array.isArray(lastState.agents) ? lastState.agents : [];
+      const customAgent = agents.find(a => a && a.custom && String(a.prompt || "").trim());
+      const prompt = topPrompt || (customAgent ? String(customAgent.prompt || "").trim() : "");
+      if (!prompt) return null;
+      const kind = String(
+        lastState.custom_kind
+        || (customAgent && customAgent.kind)
+        || (lastState.track === "animation" ? "animation" : "art")
+      ).trim().toLowerCase() || "art";
+      const title = String(
+        lastState.custom_title
+        || (customAgent ? stripVariantSuffix(customAgent.title) : "")
+        || ""
+      ).trim();
+      return { prompt, title, kind };
+    }
+
+    function getModalCustomPromptMeta(agent) {
+      if (agent && agent.custom && String(agent.prompt || "").trim()) {
+        return {
+          prompt: String(agent.prompt || "").trim(),
+          title: stripVariantSuffix(agent.title || (lastState && lastState.custom_title) || ""),
+          kind: String(agent.kind || (lastState && lastState.custom_kind) || "art").trim().toLowerCase() || "art",
+        };
+      }
+      if (lastState && lastState.track === "custom" && String(lastState.custom_prompt || "").trim()) {
+        return getActiveRunCustomPromptMeta();
+      }
+      return null;
+    }
+
+    function flashCustomPromptHint(text, cls = "ok") {
+      if (!customPromptSaveHint) return;
+      if (customPromptHintTimer) {
+        clearTimeout(customPromptHintTimer);
+        customPromptHintTimer = null;
+      }
+      customPromptSaveHint.textContent = text;
+      customPromptSaveHint.className = cls || "";
+      if (cls) {
+        customPromptHintTimer = setTimeout(() => {
+          customPromptHintTimer = null;
+          syncCustomPromptSaveUI();
+        }, 3200);
+      }
+    }
+
+    function syncCustomPromptSaveUI() {
+      if (!saveCustomPromptBtn) return;
+      const prompt = customPromptInput ? customPromptInput.value.trim() : "";
+      const title = customTitleInput ? customTitleInput.value.trim() : "";
+      const kind = customKindSelect ? customKindSelect.value : "art";
+      const match = findSavedCustomPrompt(prompt, kind);
+      const effTitle = deriveCustomTitle(prompt, title, kind);
+      const exactTitle = Boolean(match && match.title === effTitle);
+
+      saveCustomPromptBtn.disabled = !prompt;
+      saveCustomPromptBtn.classList.toggle("saved", exactTitle);
+      if (!prompt) {
+        saveCustomPromptBtn.textContent = "💾 Save Prompt";
+        saveCustomPromptBtn.title = "Optional: save this custom prompt locally to custom-prompts.json for future reuse (or test first and save after)";
+      } else if (exactTitle) {
+        saveCustomPromptBtn.textContent = "✓ Saved";
+        saveCustomPromptBtn.title = `Saved locally as "${match.title}" (${match.id}) in custom-prompts.json`;
+      } else if (match) {
+        saveCustomPromptBtn.textContent = "💾 Update Saved";
+        saveCustomPromptBtn.title = `Update saved prompt "${match.title}" in custom-prompts.json`;
+      } else {
+        saveCustomPromptBtn.textContent = "💾 Save Prompt";
+        saveCustomPromptBtn.title = "Optional: save this custom prompt locally to custom-prompts.json for future reuse";
+      }
+
+      if (customPromptSaveHint && !customPromptHintTimer) {
+        customPromptSaveHint.className = exactTitle ? "ok" : "";
+        if (exactTitle) {
+          customPromptSaveHint.textContent = `Saved locally (${match.id})`;
+        } else if (savedCustomPrompts.length) {
+          customPromptSaveHint.textContent = "Optional — save now or after testing";
+        } else {
+          customPromptSaveHint.textContent = "Optional — test first & save anytime";
+        }
+      }
+    }
+
+    function syncRunSavePromptButton() {
+      if (!saveRunPromptBtn) return;
+      const meta = getActiveRunCustomPromptMeta();
+      if (!meta) {
+        saveRunPromptBtn.classList.add("hidden");
+        saveRunPromptBtn.classList.remove("saved");
+        return;
+      }
+      const match = findSavedCustomPrompt(meta.prompt, meta.kind);
+      saveRunPromptBtn.classList.remove("hidden");
+      saveRunPromptBtn.classList.toggle("saved", Boolean(match));
+      saveRunPromptBtn.classList.toggle("accent", !match);
+      if (match) {
+        saveRunPromptBtn.textContent = "✓ Prompt Saved";
+        saveRunPromptBtn.title = `Saved locally as "${match.title}" (${match.id}) in custom-prompts.json`;
+      } else {
+        saveRunPromptBtn.textContent = "💾 Save Custom Prompt";
+        saveRunPromptBtn.title = "Optional: save this test's custom prompt locally to custom-prompts.json for future reuse";
+      }
+    }
+
+    function syncModalSavePromptButton(agent = null) {
+      if (!modalSavePromptBtn) return;
+      const ag = agent || (activeModalId && lastState && lastState.agents ? lastState.agents.find(a => a.id === activeModalId) : null);
+      const isEngine = Boolean(ag && ag.role === "engine") || activeModalId === "__studio_engine__";
+      const meta = isEngine ? null : getModalCustomPromptMeta(ag);
+      if (!meta) {
+        modalSavePromptBtn.classList.add("hidden");
+        modalSavePromptBtn.classList.remove("saved");
+        return;
+      }
+      const match = findSavedCustomPrompt(meta.prompt, meta.kind);
+      modalSavePromptBtn.classList.remove("hidden");
+      modalSavePromptBtn.classList.toggle("saved", Boolean(match));
+      modalSavePromptBtn.textContent = match ? "✓ Prompt Saved" : "💾 Save Prompt";
+      modalSavePromptBtn.title = match
+        ? `Saved locally as "${match.title}" (${match.id}) in custom-prompts.json`
+        : "Optional: save this custom prompt locally to custom-prompts.json for future reuse";
+    }
+
+    function renderSavedCustomPrompts() {
+      if (!savedCustomPromptsRow) return;
+      savedCustomPromptsRow.innerHTML = "";
+      savedCustomPromptsRow.classList.toggle("has-items", savedCustomPrompts.length > 0);
+      if (!savedCustomPrompts.length) return;
+
+      const lbl = document.createElement("span");
+      lbl.className = "saved-prompts-label";
+      lbl.textContent = `Saved (${savedCustomPrompts.length}):`;
+      savedCustomPromptsRow.appendChild(lbl);
+
+      const curPrompt = customPromptInput ? customPromptInput.value.trim() : "";
+      const curKind = customKindSelect ? customKindSelect.value : "art";
+
+      savedCustomPrompts.forEach(item => {
+        const chip = document.createElement("span");
+        const isActive = curPrompt && String(item.prompt || "").trim() === curPrompt && (item.kind || "art") === curKind;
+        chip.className = `saved-prompt-chip${isActive ? " active" : ""}`;
+        chip.title = `${item.title} (${item.kind === "animation" ? "Animation" : "Voxel Art"})\n${item.prompt}`;
+
+        const loadBtn = document.createElement("button");
+        loadBtn.type = "button";
+        loadBtn.className = "saved-prompt-load";
+        loadBtn.textContent = `${item.kind === "animation" ? "▶" : "🎨"} ${item.title}`;
+        loadBtn.addEventListener("click", () => {
+          if (trackSelect && trackSelect.value !== "custom") {
+            trackSelect.value = "custom";
+          }
+          if (customKindSelect) customKindSelect.value = item.kind === "animation" ? "animation" : "art";
+          if (customTitleInput) customTitleInput.value = item.title || "";
+          if (customPromptInput) customPromptInput.value = item.prompt || "";
+          syncTrackUI({ rebuild: true });
+          renderSavedCustomPrompts();
+          syncCustomPromptSaveUI();
+        });
+
+        const delBtn = document.createElement("button");
+        delBtn.type = "button";
+        delBtn.className = "saved-prompt-del";
+        delBtn.textContent = "×";
+        delBtn.title = `Remove "${item.title}" from local saved prompts`;
+        delBtn.setAttribute("aria-label", `Remove saved prompt ${item.title}`);
+        delBtn.addEventListener("click", async ev => {
+          ev.stopPropagation();
+          if (!confirm(`Remove "${item.title}" from your local saved prompts?\n\nExisting runs in runs/ are not affected.`)) {
+            return;
+          }
+          await deleteCustomPromptFromServer(item.id);
+        });
+
+        chip.appendChild(loadBtn);
+        chip.appendChild(delBtn);
+        savedCustomPromptsRow.appendChild(chip);
+      });
+    }
+
+    function applyCustomPromptsList(list) {
+      savedCustomPrompts = Array.isArray(list) ? list : [];
+      renderSavedCustomPrompts();
+      syncCustomPromptSaveUI();
+      syncRunSavePromptButton();
+      syncModalSavePromptButton();
+      if (previewingDraft && (!lastState || !lastState.running)) {
+        buildPanes([]);
+      }
+    }
+
+    async function saveCustomPromptToServer({ prompt, title = "", kind = "art", id = "" } = {}) {
+      const cleanPrompt = String(prompt || "").trim();
+      if (!cleanPrompt) return null;
+      const res = await fetch("/api/custom-prompts/save", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          prompt: cleanPrompt,
+          title: String(title || "").trim(),
+          kind: String(kind || "art").trim().toLowerCase() || "art",
+          id: String(id || "").trim(),
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data.error || "Failed to save custom prompt");
+      }
+      if (Array.isArray(data.prompts)) {
+        applyCustomPromptsList(data.prompts);
+      }
+      return data.prompt || null;
+    }
+
+    async function deleteCustomPromptFromServer(id) {
+      try {
+        const res = await fetch("/api/custom-prompts/delete", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ id }),
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          alert(data.error || "Failed to delete saved prompt");
+          return false;
+        }
+        if (Array.isArray(data.prompts)) {
+          applyCustomPromptsList(data.prompts);
+        }
+        flashCustomPromptHint("Removed from local saved prompts", "");
+        return true;
+      } catch (err) {
+        alert(`Delete failed: ${err.message || err}`);
+        return false;
+      }
+    }
+
+    function slugifyCustomId(text, fallback = "custom-prompt") {
+      const s = String(text || "").trim().toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 42).replace(/-+$/, "");
+      return s && /^[a-z0-9]/.test(s) ? s : fallback;
+    }
+
+    function deriveCustomTitle(promptText, explicitTitle, kind) {
+      const t = String(explicitTitle || "").trim();
+      if (t) return t;
+      const words = (String(promptText || "").match(/[A-Za-z0-9']+/g) || []).slice(0, 5).join(" ");
+      if (words) return words.charAt(0).toUpperCase() + words.slice(1);
+      return kind === "animation" ? "Custom Animation" : "Custom Prompt";
+    }
+
+    function preferredEngineList() {
+      const cliOrder = ["codex", "agy", "gemini", "claude", "pi"];
+      const installed = cliOrder.filter(e => detectedBackends[e]);
+      const rest = cliOrder.filter(e => !detectedBackends[e]);
+      return [...installed, ...rest];
+    }
+
+    function defaultEngineForSlot(idx) {
+      const bk = backendSelect.value;
+      if (bk && bk !== "multi") return bk;
+      const list = preferredEngineList();
+      return list[idx % list.length];
+    }
+
+    async function refreshEngineModels({ force = false } = {}) {
+      try {
+        const url = force ? "/api/engine-models?refresh=1" : "/api/engine-models";
+        const data = await fetchJsonWithTimeout(url, 10000);
+        if (data && typeof data === "object") {
+          engineModelsCatalog = data;
+          syncEngineModelSuggestions();
+          if (previewingDraft && (!lastState || !lastState.running)) {
+            buildPanes([]);
+          }
+        }
+      } catch (_) {}
+    }
+
     function ensureDraftSlots(n) {
-      if (!catalogWorlds.length) return;
+      const track = trackSelect ? trackSelect.value : "art";
       const usedSeeds = new Set(draftSlots.map(s => s.seed).filter(v => Number.isInteger(v)));
       if (draftSlots.length > n) {
         draftSlots = draftSlots.slice(0, n);
         return;
       }
+      if (track === "custom") {
+        while (draftSlots.length < n) {
+          const idx = draftSlots.length;
+          draftSlots.push({
+            worldId: "__custom__",
+            seed: freshRandomSeed(usedSeeds),
+            backend: defaultEngineForSlot(idx),
+            model: "",
+            provider: "",
+            thinking: "",
+            customModel: false,
+            testResult: null,
+          });
+        }
+        return;
+      }
+      const pool = track === "animation" && catalogAnimations.length ? catalogAnimations : catalogWorlds;
+      if (!pool.length) return;
       const usedWorlds = new Set(draftSlots.map(s => s.worldId));
       while (draftSlots.length < n) {
-        const nextUnused = catalogWorlds.find(w => !usedWorlds.has(w.id));
-        const picked = nextUnused || catalogWorlds[draftSlots.length % catalogWorlds.length];
+        const idx = draftSlots.length;
+        const nextUnused = pool.find(w => !usedWorlds.has(w.id));
+        const picked = nextUnused || pool[idx % pool.length];
         usedWorlds.add(picked.id);
-        draftSlots.push({ worldId: picked.id, seed: freshRandomSeed(usedSeeds) });
+        draftSlots.push({
+          worldId: picked.id,
+          seed: freshRandomSeed(usedSeeds),
+          backend: defaultEngineForSlot(idx),
+          model: "",
+          provider: "",
+          thinking: "",
+          customModel: false,
+          testResult: null,
+        });
       }
     }
 
     function resetDraftToDefaults(n) {
+      const track = trackSelect ? trackSelect.value : "art";
       const usedSeeds = new Set();
       draftSlots = [];
-      for (let i = 0; i < n; i++) {
-        const w = catalogWorlds[i % Math.max(1, catalogWorlds.length)];
-        if (!w) break;
-        draftSlots.push({ worldId: w.id, seed: freshRandomSeed(usedSeeds) });
+      if (track === "custom") {
+        for (let i = 0; i < n; i++) {
+          draftSlots.push({
+            worldId: "__custom__",
+            seed: freshRandomSeed(usedSeeds),
+            backend: defaultEngineForSlot(i),
+            model: "",
+            provider: "",
+            thinking: "",
+            customModel: false,
+            testResult: null,
+          });
+        }
+        return;
       }
+      const pool = track === "animation" && catalogAnimations.length ? catalogAnimations : catalogWorlds;
+      for (let i = 0; i < n; i++) {
+        const w = pool[i % Math.max(1, pool.length)];
+        if (!w) break;
+        draftSlots.push({
+          worldId: w.id,
+          seed: freshRandomSeed(usedSeeds),
+          backend: defaultEngineForSlot(i),
+          model: "",
+          provider: "",
+          thinking: "",
+          customModel: false,
+          testResult: null,
+        });
+      }
+    }
+
+    function hasDistinctPaneConfigs() {
+      const sigs = new Set();
+      const addSig = (obj) => {
+        if (!obj) return;
+        const bk = obj.backend || defaultEngineForSlot(0);
+        sigs.add(`${bk}|${obj.provider || ""}|${obj.model || ""}|${obj.thinking || ""}`);
+      };
+      if (modeSelect.value === "studio") addSig(draftLead);
+      draftSlots.forEach(addSig);
+      return sigs.size > 1;
     }
 
     function isDefaultDraftSelection() {
-      if (!catalogWorlds.length) return true;
+      const track = trackSelect ? trackSelect.value : "art";
+      if (track === "custom") return false;
+      const pool = track === "animation" && catalogAnimations.length ? catalogAnimations : catalogWorlds;
+      if (!pool.length) return true;
       for (let i = 0; i < draftSlots.length; i++) {
-        const expected = catalogWorlds[i];
+        const expected = pool[i % pool.length];
         if (!expected || draftSlots[i].worldId !== expected.id) return false;
       }
-      return true;
+      return track === "art";
+    }
+
+    function effectiveDraftModelNote(slot, bk) {
+      if (slot.model) return ` · model: ${slot.provider ? `${slot.provider}/` : ""}${slot.model}`;
+      if (bk === "pi") {
+        const sessMod = (piModelSelect.value || modelInput.value || "").trim();
+        if (sessMod) return ` · model: ${sessMod} (session default)`;
+      } else if (backendSelect.value === bk && modelInput.value.trim()) {
+        return ` · model: ${modelInput.value.trim()} (session default)`;
+      }
+      const engCat = engineModelsCatalog[bk] || {};
+      const defMod = engCat.default_model ? `CLI default (${engCat.default_model})` : "CLI default";
+      return ` · model: ${defMod}`;
     }
 
     function resolveDraftPreview() {
+      const track = trackSelect ? trackSelect.value : "art";
       const n = Math.max(1, Math.min(maxAgents, Number(agentCountInput.value) || defaultAgents));
       ensureDraftSlots(n);
-      const byId = new Map(catalogWorlds.map(w => [w.id, w]));
-      const counts = {};
-      draftSlots.forEach(s => { counts[s.worldId] = (counts[s.worldId] || 0) + 1; });
 
-      // Ensure strictly unique seeds across all slots
+      // Ensure strictly unique seeds and initialized backend across all slots
       const seenSeeds = new Set();
-      draftSlots.forEach(s => {
+      draftSlots.forEach((s, idx) => {
+        if (!s.backend) s.backend = defaultEngineForSlot(idx);
         if (!Number.isInteger(s.seed) || s.seed <= 0 || seenSeeds.has(s.seed)) {
           s.seed = freshRandomSeed(seenSeeds);
         } else {
           seenSeeds.add(s.seed);
         }
       });
+      const distinctEngines = new Set(draftSlots.map(s => s.backend)).size;
+      const multiEngine = distinctEngines > 1 || backendSelect.value === "multi";
+
+      if (track === "custom") {
+        const cPrompt = (customPromptInput ? customPromptInput.value : "").trim();
+        const cKind = (customKindSelect ? customKindSelect.value : "art") || "art";
+        const cTitle = deriveCustomTitle(cPrompt, customTitleInput ? customTitleInput.value : "", cKind);
+        const cBaseId = slugifyCustomId(cTitle || cPrompt, cKind === "animation" ? "custom-animation" : "custom-prompt");
+        const dupCount = draftSlots.length;
+        const bkCounts = {};
+        draftSlots.forEach(s => { bkCounts[s.backend] = (bkCounts[s.backend] || 0) + 1; });
+        const occBk = {};
+        return draftSlots.map((slot, i) => {
+          const bk = slot.backend || defaultEngineForSlot(i);
+          const engLabel = ENGINE_LABELS[bk] || bk;
+          occBk[bk] = (occBk[bk] || 0) + 1;
+          const sameBkTotal = bkCounts[bk] || 1;
+          let variant = dupCount > 1 ? i + 1 : null;
+          let instId = variant ? `${cBaseId}-${variant}` : cBaseId;
+          let title = variant ? `${cTitle} #${variant}` : cTitle;
+          if (dupCount > 1 && multiEngine) {
+            instId = sameBkTotal > 1 ? `${cBaseId}-${bk}-${occBk[bk]}` : `${cBaseId}-${bk}`;
+            title = sameBkTotal > 1 ? `${cTitle} · ${engLabel} #${occBk[bk]}` : `${cTitle} · ${engLabel}`;
+          } else if (multiEngine) {
+            title = `${cTitle} · ${engLabel}`;
+          }
+          const availNote = detectedBackends[bk] === false ? " (CLI not on PATH)" : "";
+          const modNote = effectiveDraftModelNote(slot, bk);
+          const effPart = slot.thinking ? ` · effort: ${slot.thinking}` : "";
+          const promptPreview = cPrompt
+            ? `// Prompt (${cKind}): "${cPrompt.length > 140 ? cPrompt.slice(0, 137) + "…" : cPrompt}"`
+            : "// Enter your custom prompt above to preview and launch";
+          const logs = [
+            `// Lane ${String(i + 1).padStart(2, "0")} — ${engLabel} CLI${availNote}${modNote}${effPart}`,
+            promptPreview,
+            ...(dupCount > 1 && distinctEngines <= 1 ? [`// Seeded copy #${variant} · seed ${slot.seed}`] : []),
+            ...formatConnectionTestLogs(slot.testResult),
+          ];
+          return {
+            slotIndex: i,
+            id: instId,
+            base_id: cBaseId,
+            kind: cKind,
+            custom: true,
+            prompt: cPrompt,
+            index: String(i + 1).padStart(2, "0"),
+            title,
+            backend: bk,
+            engine_label: engLabel,
+            model: slot.model || "",
+            provider: slot.provider || "",
+            thinking: slot.thinking || "",
+            customModel: Boolean(slot.customModel),
+            variant,
+            duplicateCount: dupCount,
+            distinctEngines,
+            seed: slot.seed,
+            testResult: slot.testResult || null,
+            status: "queued",
+            tok_s: 0,
+            output_tokens: 0,
+            logs,
+          };
+        });
+      }
+
+      const combined = allCatalogItems();
+      const byId = new Map(combined.map(w => [w.id, w]));
+      const fallbackPool = track === "animation" && catalogAnimations.length ? catalogAnimations : catalogWorlds;
+      const counts = {};
+      const bkCounts = {};
+      draftSlots.forEach(s => {
+        counts[s.worldId] = (counts[s.worldId] || 0) + 1;
+        const bkKey = `${s.worldId}::${s.backend}`;
+        bkCounts[bkKey] = (bkCounts[bkKey] || 0) + 1;
+      });
 
       const occ = {};
+      const occBk = {};
       return draftSlots.map((slot, i) => {
-        const base = byId.get(slot.worldId) || catalogWorlds[i % catalogWorlds.length];
+        const base = byId.get(slot.worldId) || fallbackPool[i % Math.max(1, fallbackPool.length)] || { id: "world", title: "World", kind: "art" };
+        const bk = slot.backend || defaultEngineForSlot(i);
+        const engLabel = ENGINE_LABELS[bk] || bk;
         const dupCount = counts[base.id] || 1;
         occ[base.id] = (occ[base.id] || 0) + 1;
-        const variant = dupCount > 1 ? occ[base.id] : null;
-        const instId = variant ? `${base.id}-${variant}` : base.id;
-        const title = variant ? `${base.title} #${variant}` : base.title;
-        const logs = variant
-          ? [
-              `// Ready to launch ${title} (${instId})`,
-              `// Variant #${variant} of ${base.id} · seed ${slot.seed} (unique per agent)`,
-              `// Prompt, VOXEL_SEED & {seed} will receive seed ${slot.seed}`,
-            ]
-          : [`// Ready to launch ${base.title} (${base.id})`];
+        const bkKey = `${base.id}::${bk}`;
+        occBk[bkKey] = (occBk[bkKey] || 0) + 1;
+        const sameBkTotal = bkCounts[bkKey] || 1;
+        let variant = dupCount > 1 ? occ[base.id] : null;
+        let instId = variant ? `${base.id}-${variant}` : base.id;
+        let title = variant ? `${base.title} #${variant}` : base.title;
+        if (dupCount > 1 && multiEngine) {
+          instId = sameBkTotal > 1 ? `${base.id}-${bk}-${occBk[bkKey]}` : `${base.id}-${bk}`;
+          title = sameBkTotal > 1 ? `${base.title} · ${engLabel} #${occBk[bkKey]}` : `${base.title} · ${engLabel}`;
+        } else if (multiEngine) {
+          title = `${base.title} · ${engLabel}`;
+        }
+        const isAnim = base.kind === "animation";
+        const availNote = detectedBackends[bk] === false ? " (CLI not on PATH)" : "";
+        const modNote = effectiveDraftModelNote(slot, bk);
+        const effPart = slot.thinking ? ` · effort: ${slot.thinking}` : "";
+        const logs = [
+          `// Lane ${String(i + 1).padStart(2, "0")} — ${engLabel} CLI${availNote}${modNote}${effPart}`,
+          `// ${isAnim ? "Animation" : "World"}: ${base.title} (${instId}/index.html)`,
+          ...(dupCount > 1 && distinctEngines <= 1 ? [`// Variant #${variant} of ${base.id} · seed ${slot.seed}`] : []),
+          ...((isAnim || base.custom) && base.prompt ? [`// Prompt: "${base.prompt.length > 140 ? base.prompt.slice(0, 137) + "…" : base.prompt}"`] : []),
+          ...formatConnectionTestLogs(slot.testResult),
+        ];
         return {
           slotIndex: i,
           id: instId,
           base_id: base.id,
+          kind: base.kind || "art",
+          custom: Boolean(base.custom),
+          prompt: base.custom ? (base.prompt || "") : "",
           index: String(i + 1).padStart(2, "0"),
           title,
+          backend: bk,
+          engine_label: engLabel,
+          model: slot.model || "",
+          provider: slot.provider || "",
+          thinking: slot.thinking || "",
+          customModel: Boolean(slot.customModel),
           variant,
           duplicateCount: dupCount,
+          distinctEngines,
           seed: slot.seed,
+          testResult: slot.testResult || null,
           status: "queued",
           tok_s: 0,
           output_tokens: 0,
@@ -3001,6 +3956,93 @@
       }
     }
 
+    function getSessionInlinePreviews(sid = activeSessionId) {
+      if (!sessionInlinePreviews[sid]) sessionInlinePreviews[sid] = new Set();
+      return sessionInlinePreviews[sid];
+    }
+
+    function panePreviewUrl(id, sid = activeSessionId, bust = Date.now()) {
+      return `/preview/s/${encodeURIComponent(sid)}/${encodeURIComponent(id)}/index.html?t=${bust}`;
+    }
+
+    function setPaneInlineMode(id, show3D, { reload = false } = {}) {
+      const node = paneNodes[id];
+      if (!node || !node.previewIframe) return;
+      const set = getSessionInlinePreviews(activeSessionId);
+      if (show3D) {
+        set.add(id);
+        node.pane.classList.add("inline-preview");
+        if (node.btnStream) node.btnStream.classList.remove("active");
+        if (node.btn3D) node.btn3D.classList.add("active");
+        if (reload || !node.previewIframe.src || node.previewIframe.src === "about:blank") {
+          node.previewIframe.src = panePreviewUrl(id, activeSessionId);
+        }
+      } else {
+        set.delete(id);
+        node.pane.classList.remove("inline-preview");
+        if (node.btnStream) node.btnStream.classList.add("active");
+        if (node.btn3D) node.btn3D.classList.remove("active");
+        node.previewIframe.src = "about:blank";
+        if (node.stream) node.stream.scrollTop = node.stream.scrollHeight;
+      }
+      syncInlinePreviewToolbar();
+    }
+
+    function syncInlinePreviewToolbar() {
+      const sceneIds = Object.keys(paneNodes).filter(id => paneNodes[id] && paneNodes[id].previewIframe);
+      const hasPanes = sceneIds.length > 0;
+      const set = getSessionInlinePreviews(activeSessionId);
+      const active3DCount = sceneIds.filter(id => set.has(id)).length;
+      if (toggleAll3DBtn) {
+        toggleAll3DBtn.classList.toggle("hidden", !hasPanes);
+        const allIn3D = hasPanes && active3DCount === sceneIds.length;
+        toggleAll3DBtn.textContent = allIn3D ? "≡ Logs All" : "▶ 3D Preview All";
+        toggleAll3DBtn.classList.toggle("active", allIn3D);
+      }
+      if (syncReplay3DBtn) {
+        syncReplay3DBtn.classList.toggle("hidden", active3DCount === 0);
+      }
+    }
+
+    function toggleAllInlinePreviews() {
+      const sceneIds = Object.keys(paneNodes).filter(id => paneNodes[id] && paneNodes[id].previewIframe);
+      if (!sceneIds.length) return;
+      const set = getSessionInlinePreviews(activeSessionId);
+      const allIn3D = sceneIds.every(id => set.has(id));
+      const nextShow3D = !allIn3D;
+      const bust = Date.now();
+      sceneIds.forEach(id => {
+        const node = paneNodes[id];
+        if (!node || !node.previewIframe) return;
+        if (nextShow3D) {
+          set.add(id);
+          node.pane.classList.add("inline-preview");
+          if (node.btnStream) node.btnStream.classList.remove("active");
+          if (node.btn3D) node.btn3D.classList.add("active");
+          node.previewIframe.src = panePreviewUrl(id, activeSessionId, bust);
+        } else {
+          set.delete(id);
+          node.pane.classList.remove("inline-preview");
+          if (node.btnStream) node.btnStream.classList.add("active");
+          if (node.btn3D) node.btn3D.classList.remove("active");
+          node.previewIframe.src = "about:blank";
+          if (node.stream) node.stream.scrollTop = node.stream.scrollHeight;
+        }
+      });
+      syncInlinePreviewToolbar();
+    }
+
+    function syncReplayAllInlinePreviews() {
+      const set = getSessionInlinePreviews(activeSessionId);
+      const bust = Date.now();
+      Object.keys(paneNodes).forEach(id => {
+        const node = paneNodes[id];
+        if (node && node.previewIframe && set.has(id)) {
+          node.previewIframe.src = panePreviewUrl(id, activeSessionId, bust);
+        }
+      });
+    }
+
     function syncWorldsSelectionUI() {
       const running = Boolean(lastState && lastState.running);
       const showingPastRun = Boolean(!running && !previewingDraft && lastState && Array.isArray(lastState.agents) && lastState.agents.length);
@@ -3011,7 +4053,10 @@
       editWorldsBtn.classList.toggle("hidden", !showingPastRun);
       rerollSeedsBtn.classList.toggle("hidden", running || showingPastRun || dupSlots === 0);
       resetWorldsBtn.classList.toggle("hidden", running || showingPastRun || !isCustom);
+      syncRunSavePromptButton();
+      syncTestSessionButton();
 
+      const sessTr = sessionTestResults[activeSessionId] || null;
       if (running) {
         if (lastState.paused) {
           worldsHintBadge.textContent = "paused";
@@ -3027,8 +4072,20 @@
             : "Run in progress. You can adjust Concurrent or Pause live to ease inference load.";
         }
       } else if (showingPastRun) {
-        worldsHintBadge.textContent = "run complete";
-        worldsHintText.textContent = "Click any pane for logs/3D preview, or click Pick Worlds for the next run.";
+        if (sessTr && sessTr.status === "testing") {
+          worldsHintBadge.textContent = "testing…";
+          worldsHintText.textContent = sessTr.pingLine || "Testing session connection…";
+        } else if (sessTr && sessTr.status === "ok") {
+          const secs = sessTr.latency_ms != null ? `${(sessTr.latency_ms / 1000).toFixed(2)}s` : "ok";
+          worldsHintBadge.textContent = `✓ ${secs}`;
+          worldsHintText.textContent = `Connection OK in ${secs}${sessTr.reply ? ` · "${sessTr.reply}"` : ""}`;
+        } else if (sessTr && sessTr.status === "error") {
+          worldsHintBadge.textContent = "✗ test failed";
+          worldsHintText.textContent = `Connection test failed: ${sessTr.error || "Unknown error"}`;
+        } else {
+          worldsHintBadge.textContent = "run complete";
+          worldsHintText.textContent = "Click any pane for logs/3D preview, or click Pick Worlds for the next run.";
+        }
       } else if (dupSlots > 0) {
         worldsHintBadge.textContent = `${dupSlots} duplicates · seeded`;
         worldsHintText.textContent = "Distinct seeds auto-assigned per copy (editable on each pane).";
@@ -3039,6 +4096,277 @@
         worldsHintBadge.textContent = "worlds";
         worldsHintText.textContent = "Click any pane title to swap or duplicate worlds (auto-seeded).";
       }
+    }
+
+    function formatConnectionTestLogs(tr) {
+      if (!tr) return [];
+      const out = [];
+      if (tr.pingLine) out.push(tr.pingLine);
+      if (tr.status === "ok") {
+        const secs = tr.latency_ms != null ? `${(tr.latency_ms / 1000).toFixed(2)}s` : "ok";
+        const replyPart = tr.reply ? ` · "${tr.reply}"` : "";
+        const tokPart = tr.usage && tr.usage.output ? ` · ${tr.usage.output} tok` : "";
+        const binPart = tr.binary ? ` · ${tr.binary}` : "";
+        out.push(`[done] Connected in ${secs}${replyPart}${tokPart}${binPart}`);
+      } else if (tr.status === "error") {
+        const secs = tr.latency_ms != null ? ` (${(tr.latency_ms / 1000).toFixed(2)}s)` : "";
+        out.push(`[error] Connection test failed${secs}: ${tr.error || "Unknown error"}`);
+      }
+      return out;
+    }
+
+    function applyDraftTestBadge(pane, tr, isEngine = false) {
+      if (!pane) return;
+      const badgeEl = pane.querySelector(".pane-metrics .badge");
+      const testBtn = pane.querySelector(".pane-test-btn");
+      pane.classList.remove("coding", "done", "error", "queued");
+      if (!tr) {
+        pane.classList.add("queued");
+        if (badgeEl) {
+          badgeEl.className = "badge queued";
+          badgeEl.textContent = isEngine ? "phase 0" : "ready";
+          badgeEl.title = "";
+        }
+        if (testBtn) {
+          testBtn.disabled = false;
+          testBtn.className = "pane-test-btn";
+          testBtn.textContent = "⚡ Test";
+          testBtn.title = "Ping this lane's CLI & model before launching";
+        }
+        return;
+      }
+      if (tr.status === "testing") {
+        pane.classList.add("coding");
+        if (badgeEl) {
+          badgeEl.className = "badge coding";
+          badgeEl.textContent = "testing…";
+          badgeEl.title = tr.pingLine || "";
+        }
+        if (testBtn) {
+          testBtn.disabled = true;
+          testBtn.className = "pane-test-btn";
+          testBtn.textContent = "Testing…";
+          testBtn.title = tr.pingLine || "Testing connection…";
+        }
+      } else if (tr.status === "ok") {
+        pane.classList.add("done");
+        const secs = tr.latency_ms != null ? `${(tr.latency_ms / 1000).toFixed(1)}s` : "ok";
+        const detail = `Connected in ${secs}${tr.reply ? ` · "${tr.reply}"` : ""}`;
+        if (badgeEl) {
+          badgeEl.className = "badge done";
+          badgeEl.textContent = `✓ ${secs}`;
+          badgeEl.title = detail;
+        }
+        if (testBtn) {
+          testBtn.disabled = false;
+          testBtn.className = "pane-test-btn test-ok";
+          testBtn.textContent = "✓ Test";
+          testBtn.title = detail;
+        }
+      } else {
+        pane.classList.add("error");
+        const errTitle = tr.error || "Connection test failed";
+        if (badgeEl) {
+          badgeEl.className = "badge error";
+          badgeEl.textContent = "✗ failed";
+          badgeEl.title = errTitle;
+        }
+        if (testBtn) {
+          testBtn.disabled = false;
+          testBtn.className = "pane-test-btn test-error";
+          testBtn.textContent = "✗ Retry";
+          testBtn.title = errTitle;
+        }
+      }
+    }
+
+    function syncTestSessionButton() {
+      if (!testSessionBtn) return;
+      const running = Boolean(lastState && lastState.running);
+      testSessionBtn.classList.toggle("hidden", running);
+      const isDraftView = !running && (previewingDraft || !lastState || !(lastState.agents && lastState.agents.length));
+      const distinctMode = isDraftView && hasDistinctPaneConfigs();
+      const tr = sessionTestResults[activeSessionId] || null;
+      const anySlotTesting = !running && (
+        (modeSelect.value === "studio" && draftLead.testResult && draftLead.testResult.status === "testing")
+        || draftSlots.some(s => s && s.testResult && s.testResult.status === "testing")
+      );
+      if ((tr && tr.status === "testing") || anySlotTesting) {
+        testSessionBtn.disabled = true;
+        testSessionBtn.className = "hint-toggle-btn accent";
+        testSessionBtn.textContent = "⚡ Testing…";
+        testSessionBtn.title = (tr && tr.pingLine) || "Testing pane connections…";
+      } else if (distinctMode) {
+        testSessionBtn.disabled = false;
+        testSessionBtn.className = "hint-toggle-btn accent";
+        testSessionBtn.textContent = "⚡ Test All";
+        testSessionBtn.title = "Ping every distinct pane's CLI, provider & model in parallel";
+      } else if (tr && tr.status === "ok") {
+        const secs = tr.latency_ms != null ? `${(tr.latency_ms / 1000).toFixed(1)}s` : "ok";
+        testSessionBtn.disabled = false;
+        testSessionBtn.className = "hint-toggle-btn test-ok";
+        testSessionBtn.textContent = `✓ Test (${secs})`;
+        testSessionBtn.title = `Connected in ${secs}${tr.reply ? ` · "${tr.reply}"` : ""}`;
+      } else if (tr && tr.status === "error") {
+        testSessionBtn.disabled = false;
+        testSessionBtn.className = "hint-toggle-btn test-error";
+        testSessionBtn.textContent = "✗ Retry Test";
+        testSessionBtn.title = tr.error || "Connection test failed";
+      } else {
+        testSessionBtn.disabled = false;
+        testSessionBtn.className = "hint-toggle-btn accent";
+        testSessionBtn.textContent = "⚡ Test";
+        testSessionBtn.title = "Ping this session's CLI, provider & model before launching";
+      }
+    }
+
+    function clearActiveSessionTestResults() {
+      const sid = activeSessionId;
+      delete sessionTestResults[sid];
+      sessionTestTokens[sid] = (sessionTestTokens[sid] || 0) + 1;
+      draftLead.testResult = null;
+      draftLead._testToken = null;
+      draftSlots.forEach(s => {
+        if (s) {
+          s.testResult = null;
+          s._testToken = null;
+        }
+      });
+      if (!lastState || !lastState.running) {
+        Object.entries(paneNodes).forEach(([pid, node]) => {
+          if (node && node.pane && node.pane.querySelector(".pane-test-btn")) {
+            applyDraftTestBadge(node.pane, null, pid === "__studio_engine__");
+          }
+        });
+      }
+      syncTestSessionButton();
+      renderSessionTabs();
+    }
+
+    function buildPaneTestPayload(targetObj = null) {
+      const bk = (targetObj && targetObj.backend) || (backendSelect.value !== "multi" ? backendSelect.value : defaultEngineForSlot(0)) || "pi";
+      const isPi = bk === "pi";
+      const sessDefaultModel = isPi
+        ? (piModelSelect.value || modelInput.value.trim())
+        : (backendSelect.value === bk ? modelInput.value.trim() : "");
+      const model = ((targetObj && targetObj.model) || sessDefaultModel || "").trim();
+      const provider = ((targetObj && targetObj.provider) || (isPi ? piProviderSelect.value.trim() : "")).trim();
+      const thinking = ((targetObj && targetObj.thinking) || (isPi ? piThinkingSelect.value.trim() : "")).trim();
+      const temperature = isPi && piTempInput.value.trim() !== "" ? Number(piTempInput.value) : null;
+      const top_p = isPi && piTopPInput.value.trim() !== "" ? Number(piTopPInput.value) : null;
+      const top_k = isPi && piTopKInput.value.trim() !== "" ? Number(piTopKInput.value) : null;
+      const engLabel = ENGINE_LABELS[bk] || bk;
+      const descBits = [provider, model || "CLI default", thinking ? `effort=${thinking}` : ""].filter(Boolean).join(" · ");
+      return {
+        payload: { backend: bk, model, provider, thinking, temperature, top_p, top_k },
+        pingLine: `[test] Pinging ${engLabel} (${descBits})…`,
+      };
+    }
+
+    async function testDraftTarget(targetObj, paneId, { isEngine = false, updateSessionBadge = false } = {}) {
+      const targetSid = activeSessionId;
+      const { payload, pingLine } = buildPaneTestPayload(targetObj);
+      const reqToken = Date.now() + Math.random();
+      if (targetObj) targetObj._testToken = reqToken;
+      if (updateSessionBadge) sessionTestTokens[targetSid] = reqToken;
+
+      const applyResult = (tr) => {
+        if (updateSessionBadge) sessionTestResults[targetSid] = tr;
+        if (targetObj && targetObj._testToken === reqToken) {
+          targetObj.testResult = tr;
+        }
+        if (activeSessionId === targetSid) {
+          if (paneId && paneNodes[paneId]) {
+            const node = paneNodes[paneId];
+            if (node.pane && node.pane.querySelector(".pane-test-btn")) {
+              applyDraftTestBadge(node.pane, tr, isEngine);
+            }
+            if (node.stream && node.pane.querySelector(".pane-test-btn")) {
+              const baseLines = (logStore[paneId] || []).filter(
+                ln => !ln.startsWith("[test]") && !ln.startsWith("[done] Connected") && !ln.startsWith("[error] Connection test")
+              );
+              const nextLines = [...baseLines, ...formatConnectionTestLogs(tr)];
+              logStore[paneId] = nextLines;
+              node.stream.innerHTML = "";
+              nextLines.forEach(ln => node.stream.appendChild(makeLogEl(ln)));
+              node.stream.scrollTop = node.stream.scrollHeight;
+              if (activeModalId === paneId) {
+                modalStream.innerHTML = "";
+                nextLines.forEach(ln => modalStream.appendChild(makeLogEl(ln)));
+                modalStream.scrollTop = modalStream.scrollHeight;
+              }
+            }
+          }
+          syncWorldsSelectionUI();
+        }
+        renderSessionTabs();
+      };
+
+      applyResult({ status: "testing", pingLine });
+
+      try {
+        const res = await fetch("/api/test-connection", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
+        });
+        const data = await res.json();
+        if (targetObj && targetObj._testToken !== reqToken) return;
+        if (!targetObj && sessionTestTokens[targetSid] !== reqToken) return;
+        applyResult({
+          status: data.ok ? "ok" : "error",
+          pingLine,
+          latency_ms: data.latency_ms,
+          reply: data.reply || "",
+          error: data.error || (!res.ok ? `HTTP ${res.status}` : ""),
+          binary: data.binary || "",
+          usage: data.usage || null,
+        });
+      } catch (err) {
+        if (targetObj && targetObj._testToken !== reqToken) return;
+        if (!targetObj && sessionTestTokens[targetSid] !== reqToken) return;
+        applyResult({
+          status: "error",
+          pingLine,
+          error: err.message || String(err),
+        });
+      }
+    }
+
+    async function runConnectionTest({ slotIndex = null, paneId = null, isEngine = false } = {}) {
+      if (isEngine) {
+        return testDraftTarget(draftLead, "__studio_engine__", { isEngine: true, updateSessionBadge: false });
+      }
+      if (slotIndex != null && draftSlots[slotIndex]) {
+        return testDraftTarget(draftSlots[slotIndex], paneId, {
+          isEngine: false,
+          updateSessionBadge: !hasDistinctPaneConfigs(),
+        });
+      }
+      const isDraftView = Boolean(!lastState || !lastState.running) && (previewingDraft || !lastState || !(lastState.agents && lastState.agents.length));
+      if (isDraftView && hasDistinctPaneConfigs()) {
+        const jobs = [];
+        if (modeSelect.value === "studio") {
+          jobs.push(testDraftTarget(draftLead, "__studio_engine__", { isEngine: true, updateSessionBadge: false }));
+        }
+        const preview = resolveDraftPreview();
+        preview.forEach(item => {
+          const slotObj = draftSlots[item.slotIndex];
+          if (slotObj) {
+            jobs.push(testDraftTarget(slotObj, item.id, { isEngine: false, updateSessionBadge: false }));
+          }
+        });
+        await Promise.all(jobs);
+        return;
+      }
+      if (isDraftView && draftSlots.length > 0) {
+        const preview = resolveDraftPreview();
+        return testDraftTarget(draftSlots[0], preview[0] ? preview[0].id : null, {
+          isEngine: false,
+          updateSessionBadge: true,
+        });
+      }
+      return testDraftTarget(null, null, { isEngine: false, updateSessionBadge: true });
     }
 
     function applyWorldsInputToDraft() {
@@ -3066,7 +4394,16 @@
           w = byId.get(tok);
         }
         if (w && parsed.length < maxAgents) {
-          parsed.push({ worldId: w.id, seed: freshRandomSeed(usedSeeds) });
+          parsed.push({
+            worldId: w.id,
+            seed: freshRandomSeed(usedSeeds),
+            backend: defaultEngineForSlot(parsed.length),
+            model: "",
+            provider: "",
+            thinking: "",
+            customModel: false,
+            testResult: null,
+          });
         }
       }
       if (!parsed.length) return;
@@ -3087,16 +4424,50 @@
 
     function buildPanes(agents) {
       const isDraft = !agents.length;
-      const list = isDraft ? resolveDraftPreview() : agents;
-      const hasEngine = !isDraft && list.some(a => a.role === "engine");
-      const sceneCount = isDraft
-        ? (list.length || Number(agentCountInput.value) || defaultAgents)
-        : (list.filter(a => a.role !== "engine").length || 1);
+      const isDraftStudio = isDraft && modeSelect.value === "studio";
+      const sceneList = isDraft ? resolveDraftPreview() : agents;
+      let list = sceneList;
+      if (isDraftStudio) {
+        if (!draftLead.backend) draftLead.backend = defaultEngineForSlot(0);
+        const lbk = draftLead.backend;
+        const lLabel = ENGINE_LABELS[lbk] || lbk;
+        const lModNote = effectiveDraftModelNote(draftLead, lbk);
+        const lEffPart = draftLead.thinking ? ` · effort: ${draftLead.thinking}` : "";
+        list = [
+          {
+            id: "__studio_engine__",
+            base_id: "__studio_engine__",
+            index: "00",
+            title: `Lead Engine Architect · ${lLabel}`,
+            role: "engine",
+            backend: lbk,
+            engine_label: lLabel,
+            model: draftLead.model || "",
+            provider: draftLead.provider || "",
+            thinking: draftLead.thinking || "",
+            customModel: Boolean(draftLead.customModel),
+            testResult: draftLead.testResult || null,
+            status: "queued",
+            tok_s: 0,
+            output_tokens: 0,
+            logs: [
+              `// Phase 0 (Studio) — ${lLabel} CLI${lModNote}${lEffPart}`,
+              "// Builds shared src/engine.js, src/controls.js, src/frame.html & docs/SCENE_GUIDE.md",
+              "// Phase 1 scene-author lanes launch automatically once Phase 0 finishes",
+              ...formatConnectionTestLogs(draftLead.testResult),
+            ],
+          },
+          ...sceneList,
+        ];
+      }
+      const hasEngine = list.some(a => a.role === "engine");
+      const sceneCount = list.filter(a => a.role !== "engine").length || Number(agentCountInput.value) || defaultAgents;
       applyGridLayout(sceneCount, hasEngine);
       grid.innerHTML = "";
       paneNodes = {};
 
-      list.forEach((a, slotIdx) => {
+      list.forEach((a) => {
+        const slotIdx = a.slotIndex;
         if (Array.isArray(a.logs)) {
           logStore[a.id] = a.logs.slice();
         } else if (!Array.isArray(logStore[a.id])) {
@@ -3109,44 +4480,235 @@
         pane.dataset.role = a.role || "scene";
 
         if (isDraft) {
-          const dup = a.duplicateCount > 1;
-          const variantHtml = dup ? `<span class="pane-variant-pill">#${a.variant}</span>` : "";
-          const seedHtml = dup
+          const bk = a.backend || defaultEngineForSlot(slotIdx || 0);
+          const engLabel = a.engine_label || ENGINE_LABELS[bk] || bk;
+          const dupSameEngine = !isEngine && a.duplicateCount > 1 && (a.distinctEngines || 1) <= 1;
+          const variantHtml = dupSameEngine ? `<span class="pane-variant-pill">#${a.variant}</span>` : "";
+          const seedHtml = dupSameEngine
             ? `<span class="pane-seed-wrap" title="Unique seed passed to this agent (prompt, VOXEL_SEED, {seed})"><span>seed</span><input class="pane-seed-input" type="number" min="1" max="999999999" value="${a.seed}" /><button class="pane-seed-reroll" type="button" title="Roll new unique seed">↻</button></span>`
             : "";
+          const titleControlHtml = isEngine
+            ? `<span class="pane-title">${escHtml(a.title)}</span>`
+            : (a.custom
+              ? `<span class="pane-title">${escHtml(a.title)}</span>${a.kind === "animation" ? `<span class="pane-variant-pill track-badge-anim">anim</span>` : `<span class="pane-variant-pill track-badge-custom">custom</span>`}`
+              : `<select class="pane-world-select" aria-label="World or scenario for agent ${a.index}" title="Choose any Voxel Art world or Animation scenario (duplicates auto-seeded)"></select>${variantHtml}`);
           pane.innerHTML = `
             <div class="pane-head">
               <div class="pane-title-wrap">
                 <span class="pane-idx">${a.index}</span>
-                <select class="pane-world-select" aria-label="World for agent ${a.index}" title="Choose any of the 24 worlds (duplicates auto-seeded)"></select>
-                ${variantHtml}
+                <span class="pane-engine-pill eng-${escHtml(bk)}">${escHtml(engLabel)}</span>
+                ${titleControlHtml}
               </div>
               <div class="pane-metrics">
                 ${seedHtml}
-                <span class="badge queued">queued</span>
+                <span class="badge queued">${isEngine ? "phase 0" : "ready"}</span>
               </div>
+            </div>
+            <div class="pane-config-bar">
+              <select class="pane-engine-select" aria-label="Agent CLI engine for lane ${a.index}" title="Select coding agent CLI for this pane"></select>
+              <select class="pane-model-select" aria-label="Model for lane ${a.index}" title="Available models discovered from this CLI"></select>
+              <input class="pane-model-input${a.customModel ? "" : " hidden"}" type="text" placeholder="custom model id" value="${escHtml(a.model || "")}" aria-label="Custom model override for lane ${a.index}" />
+              <select class="pane-effort-select" aria-label="Effort for lane ${a.index}" title="Reasoning / thinking effort">
+                <option value="">effort: default</option>
+                <option value="off">off</option>
+                <option value="minimal">minimal</option>
+                <option value="low">low</option>
+                <option value="medium">medium</option>
+                <option value="high">high</option>
+                <option value="xhigh">xhigh</option>
+                <option value="max">max</option>
+              </select>
+              <button class="pane-model-refresh" type="button" title="Refresh available models from installed CLIs">↻</button>
+              <button class="pane-test-btn" type="button" title="Ping this lane's CLI &amp; model before launching">⚡ Test</button>
             </div>
             <div class="pane-stream"></div>
             <div class="pane-bar"><div class="pane-bar-fill"></div></div>
           `;
-          const sel = pane.querySelector(".pane-world-select");
-          catalogWorlds.forEach(w => {
-            sel.add(new Option(`${w.index} · ${w.title}`, w.id));
-          });
-          sel.value = a.base_id;
+          const targetObj = isEngine ? draftLead : draftSlots[slotIdx];
+          applyDraftTestBadge(pane, targetObj && targetObj.testResult ? targetObj.testResult : null, isEngine);
+
+          const cfgBar = pane.querySelector(".pane-config-bar");
           ["click", "mousedown"].forEach(evName => {
-            sel.addEventListener(evName, ev => ev.stopPropagation());
+            cfgBar.addEventListener(evName, ev => ev.stopPropagation());
           });
-          sel.addEventListener("change", ev => {
+
+          const engSel = pane.querySelector(".pane-engine-select");
+          ENGINE_ORDER.forEach(e => {
+            const avail = detectedBackends[e];
+            const lbl = `${ENGINE_LABELS[e] || e}${avail === false ? " (not on PATH)" : ""}`;
+            engSel.add(new Option(lbl, e));
+          });
+          engSel.value = bk;
+          engSel.addEventListener("change", ev => {
             ev.stopPropagation();
-            draftSlots[slotIdx].worldId = sel.value;
-            const otherSeeds = new Set(draftSlots.filter((_, idx) => idx !== slotIdx).map(s => s.seed));
-            if (otherSeeds.has(draftSlots[slotIdx].seed)) {
-              draftSlots[slotIdx].seed = freshRandomSeed(otherSeeds);
+            if (!targetObj) return;
+            targetObj.backend = engSel.value;
+            targetObj.model = "";
+            targetObj.provider = "";
+            targetObj.customModel = false;
+            targetObj.testResult = null;
+            if (!isEngine) {
+              const distinct = new Set(draftSlots.map(s => s.backend));
+              if (distinct.size > 1) backendSelect.value = "multi";
             }
-            syncWorldsInputFromDraft();
+            const anyPi = backendSelect.value === "pi" || draftSlots.some(s => s.backend === "pi") || (modeSelect.value === "studio" && draftLead.backend === "pi");
+            piBar.classList.toggle("open", anyPi);
+            updateLaunchButtonLabel();
             buildPanes([]);
           });
+
+          const modSel = pane.querySelector(".pane-model-select");
+          const modInput = pane.querySelector(".pane-model-input");
+          const engEntry = engineModelsCatalog[bk] || {};
+          const engModels = Array.isArray(engEntry.models) ? engEntry.models : [];
+          let defLabel = engEntry.loading
+            ? "Loading CLI models…"
+            : (engEntry.default_model ? `CLI default (${engEntry.default_model})` : "CLI default");
+          if (bk === "pi") {
+            const sessMod = (piModelSelect.value || modelInput.value || "").trim();
+            if (sessMod) defLabel = `Session (${sessMod})`;
+          } else if (backendSelect.value === bk && modelInput.value.trim()) {
+            defLabel = `Session (${modelInput.value.trim()})`;
+          }
+          modSel.add(new Option(defLabel, ""));
+          engModels.forEach(m => {
+            const val = m.provider ? `${m.provider}::${m.id}` : m.id;
+            const label = m.name && m.name !== m.id ? `${m.name} (${m.id})` : (m.name || m.id);
+            const suffix = m.is_default ? " ★" : "";
+            modSel.add(new Option(`${label}${suffix}`, val));
+          });
+          modSel.add(new Option("Custom model…", "__custom__"));
+
+          const currentVal = a.provider && a.model ? `${a.provider}::${a.model}` : (a.model || "");
+          if (a.customModel) {
+            modSel.value = "__custom__";
+            modInput.classList.remove("hidden");
+          } else if (currentVal && Array.from(modSel.options).some(o => o.value === currentVal)) {
+            modSel.value = currentVal;
+            modInput.classList.add("hidden");
+          } else if (a.model) {
+            modSel.value = "__custom__";
+            modInput.classList.remove("hidden");
+          } else {
+            modSel.value = "";
+            modInput.classList.add("hidden");
+          }
+
+          modSel.addEventListener("change", ev => {
+            ev.stopPropagation();
+            if (!targetObj) return;
+            const v = modSel.value;
+            targetObj.testResult = null;
+            if (v === "__custom__") {
+              targetObj.customModel = true;
+              targetObj.provider = "";
+              modInput.classList.remove("hidden");
+              modInput.focus();
+            } else {
+              targetObj.customModel = false;
+              modInput.classList.add("hidden");
+              if (v.includes("::")) {
+                const [prov, mid] = v.split("::", 2);
+                targetObj.provider = prov;
+                targetObj.model = mid;
+              } else {
+                targetObj.provider = "";
+                targetObj.model = v;
+              }
+              buildPanes([]);
+            }
+          });
+          modInput.addEventListener("input", ev => {
+            ev.stopPropagation();
+            if (!targetObj) return;
+            targetObj.model = modInput.value.trim();
+            targetObj.customModel = true;
+            targetObj.testResult = null;
+            applyDraftTestBadge(pane, null, isEngine);
+            syncTestSessionButton();
+          });
+
+          const refreshModBtn = pane.querySelector(".pane-model-refresh");
+          refreshModBtn.addEventListener("click", async ev => {
+            ev.stopPropagation();
+            refreshModBtn.textContent = "…";
+            await refreshEngineModels({ force: true });
+          });
+
+          const effSel = pane.querySelector(".pane-effort-select");
+          effSel.value = a.thinking || "";
+          effSel.addEventListener("change", ev => {
+            ev.stopPropagation();
+            if (!targetObj) return;
+            targetObj.thinking = effSel.value;
+            targetObj.testResult = null;
+            applyDraftTestBadge(pane, null, isEngine);
+            syncTestSessionButton();
+          });
+
+          const testBtn = pane.querySelector(".pane-test-btn");
+          if (testBtn) {
+            testBtn.addEventListener("click", ev => {
+              ev.stopPropagation();
+              runConnectionTest({ slotIndex: slotIdx, paneId: a.id, isEngine });
+            });
+          }
+
+          const sel = pane.querySelector(".pane-world-select");
+          if (sel) {
+            if (catalogAnimations.length || savedCustomPrompts.length) {
+              const groups = [];
+              if (savedCustomPrompts.length) {
+                const savedGroup = document.createElement("optgroup");
+                savedGroup.label = "★ Saved Custom Prompts";
+                savedCustomPrompts.forEach(w => {
+                  const icon = w.kind === "animation" ? "▶" : "🎨";
+                  savedGroup.appendChild(new Option(`★ ${icon} ${w.title}`, w.id));
+                });
+                groups.push({ key: "saved", el: savedGroup });
+              }
+              if (catalogAnimations.length) {
+                const animGroup = document.createElement("optgroup");
+                animGroup.label = "Animation Scenarios";
+                catalogAnimations.forEach(w => {
+                  animGroup.appendChild(new Option(`▶ ${w.index} · ${w.title}`, w.id));
+                });
+                groups.push({ key: "animation", el: animGroup });
+              }
+              const artGroup = document.createElement("optgroup");
+              artGroup.label = "Voxel Art Worlds (01–24)";
+              catalogWorlds.forEach(w => {
+                artGroup.appendChild(new Option(`${w.index} · ${w.title}`, w.id));
+              });
+              groups.push({ key: "art", el: artGroup });
+
+              const order = (trackSelect && trackSelect.value === "animation")
+                ? ["animation", "saved", "art"]
+                : ["art", "saved", "animation"];
+              order.forEach(k => {
+                const found = groups.find(g => g.key === k);
+                if (found) sel.appendChild(found.el);
+              });
+            } else {
+              catalogWorlds.forEach(w => {
+                sel.add(new Option(`${w.index} · ${w.title}`, w.id));
+              });
+            }
+            sel.value = a.base_id;
+            ["click", "mousedown"].forEach(evName => {
+              sel.addEventListener(evName, ev => ev.stopPropagation());
+            });
+            sel.addEventListener("change", ev => {
+              ev.stopPropagation();
+              draftSlots[slotIdx].worldId = sel.value;
+              const otherSeeds = new Set(draftSlots.filter((_, idx) => idx !== slotIdx).map(s => s.seed));
+              if (otherSeeds.has(draftSlots[slotIdx].seed)) {
+                draftSlots[slotIdx].seed = freshRandomSeed(otherSeeds);
+              }
+              syncWorldsInputFromDraft();
+              buildPanes([]);
+            });
+          }
 
           const seedWrap = pane.querySelector(".pane-seed-wrap");
           if (seedWrap) {
@@ -3174,16 +4736,37 @@
             });
           }
         } else {
+          const bk = a.backend || (lastState && lastState.backend && lastState.backend !== "multi" ? lastState.backend : "");
+          const engLabel = a.engine_label || ENGINE_LABELS[bk] || bk;
+          const engPill = bk
+            ? `<span class="pane-engine-pill eng-${escHtml(bk)}">${escHtml(engLabel)}</span>`
+            : "";
+          const modTag = a.model
+            ? `<span class="pane-model-tag" title="${escHtml(a.model)}">${escHtml(a.model)}</span>`
+            : "";
           const seedPill = a.seed != null
             ? `<span class="pane-seed-pill" title="Seed assigned to this agent">s:${a.seed}</span>`
+            : "";
+          const toggleHtml = !isEngine
+            ? `<div class="pane-view-toggle" title="Switch this pane between live coding logs and interactive 3D preview">
+                <button class="pane-view-btn stream-btn active" type="button">Stream</button>
+                <button class="pane-view-btn view3d-btn" type="button">3D</button>
+                <button class="pane-view-btn reload-btn" type="button" title="Reload 3D preview">↻</button>
+              </div>`
+            : "";
+          const previewWrapHtml = !isEngine
+            ? `<div class="pane-preview-wrap"><iframe class="pane-preview-iframe" title="3D Preview · ${escHtml(a.title)}" allow="xr-spatial-tracking; fullscreen" allowfullscreen></iframe></div>`
             : "";
           pane.innerHTML = `
             <div class="pane-head">
               <div class="pane-title-wrap">
                 <span class="pane-idx">${a.index}</span>
-                <span class="pane-title">${a.title}</span>
+                ${engPill}
+                <span class="pane-title">${escHtml(a.title)}</span>
+                ${modTag}
               </div>
               <div class="pane-metrics">
+                ${toggleHtml}
                 ${seedPill}
                 <span class="pane-rate">${(a.tok_s || 0).toFixed(1)} t/s</span>
                 <span class="pane-toks">${fmtTok(a.output_tokens || 0)}</span>
@@ -3191,13 +4774,42 @@
               </div>
             </div>
             <div class="pane-stream"></div>
+            ${previewWrapHtml}
             <div class="pane-bar"><div class="pane-bar-fill"></div></div>
           `;
         }
 
         const streamEl = pane.querySelector(".pane-stream");
+        const previewWrapEl = pane.querySelector(".pane-preview-wrap");
+        const previewIframeEl = pane.querySelector(".pane-preview-iframe");
+        const viewToggleEl = pane.querySelector(".pane-view-toggle");
+        const btnStreamEl = pane.querySelector(".stream-btn");
+        const btn3DEl = pane.querySelector(".view3d-btn");
+        const btnReloadEl = pane.querySelector(".reload-btn");
         logStore[a.id].forEach(ln => streamEl.appendChild(makeLogEl(ln)));
         streamEl.scrollTop = streamEl.scrollHeight;
+        if (previewWrapEl) {
+          ["click", "mousedown"].forEach(evName => {
+            previewWrapEl.addEventListener(evName, ev => ev.stopPropagation());
+          });
+        }
+        if (viewToggleEl) {
+          ["click", "mousedown"].forEach(evName => {
+            viewToggleEl.addEventListener(evName, ev => ev.stopPropagation());
+          });
+          btnStreamEl.addEventListener("click", ev => {
+            ev.stopPropagation();
+            setPaneInlineMode(a.id, false);
+          });
+          btn3DEl.addEventListener("click", ev => {
+            ev.stopPropagation();
+            setPaneInlineMode(a.id, true);
+          });
+          btnReloadEl.addEventListener("click", ev => {
+            ev.stopPropagation();
+            setPaneInlineMode(a.id, true, { reload: true });
+          });
+        }
         pane.addEventListener("click", () => openModal(a.id));
         grid.appendChild(pane);
         paneNodes[a.id] = {
@@ -3206,11 +4818,20 @@
           toks: pane.querySelector(".pane-toks"),
           badge: pane.querySelector(".badge"),
           stream: streamEl,
+          previewIframe: previewIframeEl,
+          btnStream: btnStreamEl,
+          btn3D: btn3DEl,
           fill: pane.querySelector(".pane-bar-fill"),
         };
-        if (!isDraft) updateAgentCard(a);
+        if (!isDraft) {
+          updateAgentCard(a);
+          if (previewIframeEl && getSessionInlinePreviews(activeSessionId).has(a.id)) {
+            setPaneInlineMode(a.id, true);
+          }
+        }
       });
       syncWorldsSelectionUI();
+      syncInlinePreviewToolbar();
     }
 
     function fmtSec(sec) {
@@ -3240,6 +4861,7 @@
     }
 
     function formatAgentModalMeta(a) {
+      const engPart = a.backend ? ` · ${a.engine_label || ENGINE_LABELS[a.backend] || a.backend}${a.model ? ` (${a.model})` : ""}` : "";
       const seedPart = a.seed != null ? ` · seed ${a.seed}` : "";
       const errPart = a.error ? ` · ${a.error.slice(0, 120)}` : "";
       let prefillPart = "";
@@ -3255,7 +4877,7 @@
       const ratePart = a.tok_s > 0 ? `${a.tok_s.toFixed(1)} tok/s` : (a.model_tok_s > 0 ? `${a.model_tok_s.toFixed(1)} tok/s` : "0.0 tok/s");
       const runId = (lastState && lastState.run_id) ? ` · run ${lastState.run_id}` : "";
       const wallPart = a.elapsed_s != null ? ` · ${fmtWall(a.elapsed_s)}` : "";
-      return `${(a.prefilling ? "PREFILL" : (a.status || "queued").toUpperCase())}${seedPart}${voxPart} · ${ratePart}${prefillPart} · ${(a.output_tokens || 0).toLocaleString()} tokens${wallPart}${runId}${errPart}`;
+      return `${(a.prefilling ? "PREFILL" : (a.status || "queued").toUpperCase())}${engPart}${seedPart}${voxPart} · ${ratePart}${prefillPart} · ${(a.output_tokens || 0).toLocaleString()} tokens${wallPart}${runId}${errPart}`;
     }
 
     function updateAgentCard(a) {
@@ -3263,7 +4885,8 @@
       if (!node) return;
       const isEngine = a.role === "engine" || node.pane.dataset.role === "engine";
       const isPrefill = Boolean(a.prefilling && a.status === "coding");
-      node.pane.className = `pane ${a.status || "queued"}${isPrefill ? " prefill" : ""}${isEngine ? " engine-pane" : ""}`;
+      const isInline3D = !isEngine && getSessionInlinePreviews(activeSessionId).has(a.id);
+      node.pane.className = `pane ${a.status || "queued"}${isPrefill ? " prefill" : ""}${isEngine ? " engine-pane" : ""}${isInline3D ? " inline-preview" : ""}`;
       if (node.rate) {
         node.rate.className = `pane-rate${isPrefill ? " prefill" : ""}`;
         if (isPrefill) {
@@ -3395,7 +5018,16 @@
     function updateLaunchButtonLabel() {
       const n = Math.max(1, Math.min(maxAgents, Number(agentCountInput.value) || defaultAgents));
       const par = getEffectiveParallel(n);
-      if (par < n) {
+      const track = trackSelect ? trackSelect.value : "art";
+      if (track === "animation") {
+        launchBtn.textContent = par < n
+          ? `Launch ${n} Animations (${par}x)`
+          : `Launch ${n} Animation${n === 1 ? "" : "s"}`;
+      } else if (track === "custom") {
+        launchBtn.textContent = par < n
+          ? `Launch ${n} Custom (${par}x)`
+          : (n === 1 ? "Launch Custom Prompt" : `Launch ${n} Custom Runs`);
+      } else if (par < n) {
         launchBtn.textContent = `Launch ${n} Worlds (${par}x)`;
       } else {
         launchBtn.textContent = `Launch ${n} Agent${n === 1 ? "" : "s"}`;
@@ -3568,6 +5200,10 @@
         desiredParallel,
         backend: backendSelect.value,
         mode: modeSelect.value,
+        track: trackSelect ? trackSelect.value : "art",
+        customPrompt: customPromptInput ? customPromptInput.value : "",
+        customTitle: customTitleInput ? customTitleInput.value : "",
+        customKind: customKindSelect ? customKindSelect.value : "art",
         promptStyle: promptStyleSelect.value,
         model: modelInput.value,
         exportModel: exportModelInput.value,
@@ -3582,7 +5218,25 @@
         runName: runNameInput.value,
         maxPasses: maxPassesInput.value,
         autoFinalize: autoFinalizeInput.checked,
-        draftSlots: draftSlots.map(s => ({ worldId: s.worldId, seed: s.seed })),
+        draftSlots: draftSlots.map(s => ({
+          worldId: s.worldId,
+          seed: s.seed,
+          backend: s.backend || "",
+          model: s.model || "",
+          provider: s.provider || "",
+          thinking: s.thinking || "",
+          customModel: Boolean(s.customModel),
+          testResult: s.testResult || null,
+        })),
+        draftLead: {
+          backend: draftLead.backend || "",
+          model: draftLead.model || "",
+          provider: draftLead.provider || "",
+          thinking: draftLead.thinking || "",
+          customModel: Boolean(draftLead.customModel),
+          testResult: draftLead.testResult || null,
+        },
+        sessionTestResult: sessionTestResults[sid] || null,
         previewingDraft,
       };
     }
@@ -3594,6 +5248,10 @@
           backendSelect.value = saved.backend;
         }
         if (saved.mode) modeSelect.value = saved.mode;
+        if (trackSelect) trackSelect.value = saved.track || "art";
+        if (customPromptInput) customPromptInput.value = saved.customPrompt || "";
+        if (customTitleInput) customTitleInput.value = saved.customTitle || "";
+        if (customKindSelect) customKindSelect.value = saved.customKind || "art";
         if (saved.promptStyle) promptStyleSelect.value = saved.promptStyle;
         hardwareInput.value = saved.hardware || "";
         runNameInput.value = saved.runName || "";
@@ -3619,8 +5277,32 @@
         piTopPInput.value = saved.topP || "";
         piTopKInput.value = saved.topK || "";
         draftSlots = Array.isArray(saved.draftSlots) && saved.draftSlots.length
-          ? saved.draftSlots.map(s => ({ worldId: s.worldId, seed: s.seed }))
+          ? saved.draftSlots.map(s => ({
+              worldId: s.worldId,
+              seed: s.seed,
+              backend: s.backend || "",
+              model: s.model || "",
+              provider: s.provider || "",
+              thinking: s.thinking || "",
+              customModel: Boolean(s.customModel),
+              testResult: s.testResult || null,
+            }))
           : [];
+        draftLead = saved.draftLead
+          ? {
+              backend: saved.draftLead.backend || "",
+              model: saved.draftLead.model || "",
+              provider: saved.draftLead.provider || "",
+              thinking: saved.draftLead.thinking || "",
+              customModel: Boolean(saved.draftLead.customModel),
+              testResult: saved.draftLead.testResult || null,
+            }
+          : { backend: "", model: "", provider: "", thinking: "", customModel: false, testResult: null };
+        if (saved.sessionTestResult) {
+          sessionTestResults[sid] = saved.sessionTestResult;
+        } else {
+          delete sessionTestResults[sid];
+        }
         const n = Math.max(1, Math.min(maxAgents, Number(saved.count) || defaultAgents));
         agentCountInput.value = String(n);
         desiredParallel = Math.max(1, Math.min(maxAgents, Number(saved.desiredParallel ?? saved.parallel) || defaultParallel));
@@ -3634,7 +5316,9 @@
         ensureDraftSlots(n);
         syncWorldsInputFromDraft();
         previewingDraft = Boolean(saved.previewingDraft);
+        syncTrackUI({ rebuild: false });
         syncModeAndPromptHints();
+        syncEngineModelSuggestions();
         piBar.classList.toggle("open", backendSelect.value === "pi");
         if (backendSelect.value === "pi") updatePiDefaultsNote();
         return;
@@ -3646,6 +5330,10 @@
         backendSelect.value = st.backend;
       }
       if (st.mode) modeSelect.value = st.mode;
+      if (trackSelect) trackSelect.value = st.track || "art";
+      if (customPromptInput) customPromptInput.value = st.custom_prompt || "";
+      if (customTitleInput) customTitleInput.value = st.custom_title || "";
+      if (customKindSelect) customKindSelect.value = st.custom_kind || (st.track === "animation" ? "animation" : "art");
       if (st.prompt_style) promptStyleSelect.value = st.prompt_style;
       hardwareInput.value = st.hardware || "";
       runNameInput.value = "";
@@ -3673,12 +5361,29 @@
       if (samp.top_k != null) piTopKInput.value = String(samp.top_k);
       if (!st.model) applyPiModelDefaults({ force: false });
 
+      const engineAgent = Array.isArray(st.agents) ? st.agents.find(a => a.role === "engine") : null;
+      draftLead = engineAgent
+        ? {
+            backend: engineAgent.backend || "",
+            model: engineAgent.model || "",
+            provider: engineAgent.provider || "",
+            thinking: engineAgent.thinking || "",
+            customModel: false,
+            testResult: null,
+          }
+        : { backend: "", model: "", provider: "", thinking: "", customModel: false, testResult: null };
       const sceneAgents = Array.isArray(st.agents) ? st.agents.filter(a => a.role !== "engine") : [];
       if (sceneAgents.length) {
         const usedSeeds = new Set();
-        draftSlots = sceneAgents.map(a => ({
+        draftSlots = sceneAgents.map((a, idx) => ({
           worldId: a.base_id || a.id,
           seed: Number.isInteger(a.seed) ? a.seed : freshRandomSeed(usedSeeds),
+          backend: a.backend || defaultEngineForSlot(idx),
+          model: a.model || "",
+          provider: a.provider || "",
+          thinking: a.thinking || "",
+          customModel: false,
+          testResult: null,
         }));
         const n = sceneAgents.length;
         agentCountInput.value = String(n);
@@ -3707,7 +5412,9 @@
         syncWorldsInputFromDraft();
         previewingDraft = true;
       }
+      syncTrackUI({ rebuild: false });
       syncModeAndPromptHints();
+      syncEngineModelSuggestions();
       piBar.classList.toggle("open", backendSelect.value === "pi");
       if (backendSelect.value === "pi") updatePiDefaultsNote();
     }
@@ -3753,6 +5460,22 @@
             statText = `✓ ${s.done_agents}/${s.world_count}`;
           } else {
             statText = `${s.done_agents}/${s.world_count} stopped`;
+          }
+        } else {
+          const sTr = sessionTestResults[s.session_id] || (sessionDrafts[s.session_id] && sessionDrafts[s.session_id].sessionTestResult);
+          if (sTr && sTr.status === "testing") {
+            dotCls += " running";
+            statCls += " running";
+            statText = "testing…";
+          } else if (sTr && sTr.status === "ok") {
+            dotCls += " done";
+            statCls += " done";
+            const secs = sTr.latency_ms != null ? `${(sTr.latency_ms / 1000).toFixed(1)}s` : "ok";
+            statText = `✓ ${secs}`;
+          } else if (sTr && sTr.status === "error") {
+            dotCls += " error";
+            statCls += " error";
+            statText = "✗ test err";
           }
         }
 
@@ -3910,7 +5633,20 @@
         sessionDrafts[newSid] = {
           ...prev,
           runName: "",
-          draftSlots: (prev.draftSlots || []).map(s => ({ worldId: s.worldId, seed: s.seed })),
+          sessionTestResult: null,
+          draftSlots: (prev.draftSlots || []).map(s => ({
+            worldId: s.worldId,
+            seed: s.seed,
+            backend: s.backend || "",
+            model: s.model || "",
+            provider: s.provider || "",
+            thinking: s.thinking || "",
+            customModel: Boolean(s.customModel),
+            testResult: null,
+          })),
+          draftLead: prev.draftLead
+            ? { ...prev.draftLead, testResult: null }
+            : { backend: "", model: "", provider: "", thinking: "", customModel: false, testResult: null },
           previewingDraft: true,
         };
       }
@@ -3943,6 +5679,9 @@
       delete sessionDrafts[sid];
       delete sessionStates[sid];
       delete sessionLogStores[sid];
+      delete sessionTestResults[sid];
+      delete sessionTestTokens[sid];
+      delete sessionInlinePreviews[sid];
       if (data.sessions) {
         sessionsList = data.sessions.sessions || [];
         globalTotals = data.sessions.totals || {};
@@ -4087,6 +5826,7 @@
       modalFullscreenBtn.textContent = "⛶ Fullscreen";
       modalSaveImgBtn.textContent = "📷 Save PNG";
       modalSaveImgBtn.disabled = false;
+      syncModalSavePromptButton(agent);
       const worldPreviewHref = isEngineModal
         ? "#"
         : `/preview/s/${encodeURIComponent(activeSessionId)}/${encodeURIComponent(id)}/index.html`;
@@ -4653,19 +6393,117 @@
       "creative": "Theme + open artistic invitation (no prop checklists or fixed lighting) to test originality & world-building.",
     };
 
+    function syncEngineModelSuggestions() {
+      if (!engineModelSuggestions) return;
+      engineModelSuggestions.innerHTML = "";
+      const bk = backendSelect.value || "pi";
+      const entry = engineModelsCatalog[bk] || {};
+      (entry.models || []).forEach(m => {
+        const opt = document.createElement("option");
+        opt.value = m.id;
+        if (m.name && m.name !== m.id) opt.label = m.name;
+        engineModelSuggestions.appendChild(opt);
+      });
+    }
+
+    function syncTrackUI({ rebuild = true, adjustCount = false } = {}) {
+      const track = trackSelect ? trackSelect.value : "art";
+      if (customPromptBar) {
+        customPromptBar.classList.toggle("open", track === "custom");
+      }
+      if (agentCountLabel) {
+        agentCountLabel.textContent = track === "animation" ? "Runs" : (track === "custom" ? "Copies" : "Worlds");
+      }
+      if (adjustCount) {
+        const curN = Number(agentCountInput.value) || defaultAgents;
+        if ((track === "animation" || track === "custom") && curN > 4) {
+          agentCountInput.value = "4";
+          desiredParallel = Math.min(4, desiredParallel || 4);
+          parallelInput.value = String(desiredParallel);
+          parallelInput.max = "4";
+          document.querySelectorAll(".preset-btn").forEach(b => b.classList.toggle("active", Number(b.dataset.n) === 4));
+        }
+        const nextN = Math.max(1, Math.min(maxAgents, Number(agentCountInput.value) || defaultAgents));
+        resetDraftToDefaults(nextN);
+        syncWorldsInputFromDraft();
+      }
+      updateLaunchButtonLabel();
+      syncModeAndPromptHints();
+      renderSavedCustomPrompts();
+      syncCustomPromptSaveUI();
+      syncRunSavePromptButton();
+      if (rebuild && (!lastState || !lastState.running)) {
+        previewingDraft = true;
+        buildPanes([]);
+        renderHeroMetrics(lastState);
+      } else {
+        applyGridLayout(currentGridCount, currentGridHasEngine);
+      }
+    }
+
     function syncModeAndPromptHints() {
       const m = modeSelect.value || "fixed-engine";
       const p = promptStyleSelect.value || "creative";
+      const track = trackSelect ? trackSelect.value : "art";
+      const isAnimTrack = track === "animation" || (track === "custom" && customKindSelect && customKindSelect.value === "animation");
       modeHintBadge.textContent = m;
-      modeHintText.textContent = MODE_DESCRIPTIONS[m] || "";
-      promptHintBadge.textContent = `${p} prompts`;
-      promptHintText.textContent = PROMPT_STYLE_DESCRIPTIONS[p] || "";
+      if (m === "fixed-engine" && isAnimTrack) {
+        modeHintText.textContent = "Locked animation reference engine (src-anim/); agents author animated scene JS at t=0 with motion verification.";
+      } else {
+        modeHintText.textContent = MODE_DESCRIPTIONS[m] || "";
+      }
+      if (track === "custom") {
+        promptHintBadge.textContent = customKindSelect && customKindSelect.value === "animation" ? "custom animation" : "custom prompt";
+        promptHintText.textContent = "Your custom prompt runs across 1..N seeded copies using the full benchmark & verification pipeline.";
+      } else if (track === "animation") {
+        promptHintBadge.textContent = "animation prompt";
+        promptHintText.textContent = "Open voxel animation prompt (soccer-super-goal) with continuous frame-motion verification & 4-beat storyboards.";
+      } else {
+        promptHintBadge.textContent = `${p} prompts`;
+        promptHintText.textContent = PROMPT_STYLE_DESCRIPTIONS[p] || "";
+      }
     }
 
-    function syncBackendUI() {
+    function syncBackendUI({ applyToSlots = false } = {}) {
       const b = backendSelect.value;
-      piBar.classList.toggle("open", b === "pi");
-      if (b === "pi") {
+      if (applyToSlots && (!lastState || !lastState.running)) {
+        if (b !== "multi") {
+          draftSlots.forEach(s => {
+            if (s.backend !== b) {
+              s.backend = b;
+              s.model = "";
+              s.provider = "";
+              s.customModel = false;
+              s.testResult = null;
+            }
+          });
+          if (draftLead.backend !== b) {
+            draftLead.backend = b;
+            draftLead.model = "";
+            draftLead.provider = "";
+            draftLead.customModel = false;
+            draftLead.testResult = null;
+          }
+        } else {
+          const list = preferredEngineList();
+          draftSlots.forEach((s, idx) => {
+            const nextBk = list[idx % list.length];
+            if (s.backend !== nextBk) {
+              s.backend = nextBk;
+              s.model = "";
+              s.provider = "";
+              s.customModel = false;
+              s.testResult = null;
+            }
+          });
+          if (!draftLead.backend) draftLead.backend = list[0];
+        }
+        if (previewingDraft) buildPanes([]);
+      }
+      const anyPi = b === "pi" || (b === "multi" && (draftSlots.some(s => s.backend === "pi") || (modeSelect.value === "studio" && draftLead.backend === "pi")));
+      piBar.classList.toggle("open", anyPi);
+      syncEngineModelSuggestions();
+      if (anyPi) {
         if (piModelsData.providers && piModelsData.providers.length && !piProviderSelect.value) {
           piProviderSelect.value = piModelsData.providers[0].id;
           renderPiModelsForProvider(piProviderSelect.value);
@@ -4679,34 +6517,81 @@
     }
 
     async function launchRun() {
+      const track = trackSelect ? trackSelect.value : "art";
+      const customPrompt = customPromptInput ? customPromptInput.value.trim() : "";
+      const customTitle = customTitleInput ? customTitleInput.value.trim() : "";
+      const customKind = customKindSelect ? customKindSelect.value : "art";
+      if (track === "custom" && !customPrompt) {
+        alert("Enter a custom prompt first before launching.");
+        if (customPromptInput) customPromptInput.focus();
+        return;
+      }
       const count = Math.max(1, Math.min(maxAgents, Number(agentCountInput.value) || defaultAgents));
       const resolvedDraft = resolveDraftPreview();
+      const distinctEngines = new Set(resolvedDraft.map(d => d.backend));
+      if (modeSelect.value === "studio" && draftLead.backend) distinctEngines.add(draftLead.backend);
+      const isMulti = backendSelect.value === "multi" || distinctEngines.size > 1;
+      const hasPerPaneOverride = isMulti || resolvedDraft.some(d => Boolean(d.model || d.provider || d.thinking || (d.backend && d.backend !== backendSelect.value)));
+
+      const buildLaneEntry = (d) => {
+        const entry = {
+          world: d.base_id,
+          backend: d.backend || (backendSelect.value !== "multi" ? backendSelect.value : defaultEngineForSlot(d.slotIndex || 0)),
+        };
+        if (d.model) entry.model = d.model;
+        if (d.provider) entry.provider = d.provider;
+        if (d.thinking) entry.thinking = d.thinking;
+        if (d.duplicateCount > 1 && d.distinctEngines <= 1) entry.seed = d.seed;
+        if (track === "custom") {
+          entry.title = customTitle || stripVariantSuffix(d.title);
+          entry.prompt = customPrompt;
+          entry.kind = customKind;
+          entry.custom = true;
+        } else if (d.custom && d.prompt) {
+          entry.title = stripVariantSuffix(d.title);
+          entry.prompt = d.prompt;
+          entry.kind = d.kind || "art";
+          entry.custom = true;
+        }
+        return entry;
+      };
+
       let worldsPayload = null;
-      if (!isDefaultDraftSelection() || resolvedDraft.some(d => d.duplicateCount > 1)) {
-        worldsPayload = resolvedDraft.map(d => (
-          d.duplicateCount > 1
-            ? { world: d.base_id, seed: d.seed }
-            : { world: d.base_id }
-        ));
+      if (track === "custom" || track === "animation" || hasPerPaneOverride || !isDefaultDraftSelection() || resolvedDraft.some(d => d.duplicateCount > 1)) {
+        worldsPayload = resolvedDraft.map(buildLaneEntry);
       } else if (worldsInput.value.trim()) {
         worldsPayload = worldsInput.value.trim();
       }
       const totalWorlds = worldsPayload && Array.isArray(worldsPayload) ? worldsPayload.length : count;
+      const effBackend = isMulti ? "multi" : (resolvedDraft[0] && resolvedDraft[0].backend) || backendSelect.value;
+      const anyPi = effBackend === "pi" || resolvedDraft.some(d => d.backend === "pi") || (modeSelect.value === "studio" && draftLead.backend === "pi");
       const payload = {
         session_id: activeSessionId,
         count: totalWorlds,
         parallel: getEffectiveParallel(totalWorlds),
-        backend: backendSelect.value,
+        backend: effBackend,
         mode: modeSelect.value,
+        track,
+        custom_prompt: track === "custom" ? customPrompt : "",
+        custom_title: track === "custom" ? customTitle : "",
+        custom_kind: track === "custom" ? customKind : (track === "animation" ? "animation" : "art"),
         prompt_style: promptStyleSelect.value,
-        model: modelInput.value.trim(),
+        model: isMulti ? "" : modelInput.value.trim(),
         export_model: exportModelInput.value.trim(),
-        provider: backendSelect.value === "pi" ? piProviderSelect.value : "",
-        thinking: backendSelect.value === "pi" ? piThinkingSelect.value : "",
-        temperature: backendSelect.value === "pi" && piTempInput.value.trim() !== "" ? Number(piTempInput.value) : null,
-        top_p: backendSelect.value === "pi" && piTopPInput.value.trim() !== "" ? Number(piTopPInput.value) : null,
-        top_k: backendSelect.value === "pi" && piTopKInput.value.trim() !== "" ? Number(piTopKInput.value) : null,
+        provider: anyPi ? piProviderSelect.value : "",
+        thinking: (anyPi || effBackend === "codex" || effBackend === "agy") ? piThinkingSelect.value : "",
+        temperature: anyPi && piTempInput.value.trim() !== "" ? Number(piTempInput.value) : null,
+        top_p: anyPi && piTopPInput.value.trim() !== "" ? Number(piTopPInput.value) : null,
+        top_k: anyPi && piTopKInput.value.trim() !== "" ? Number(piTopKInput.value) : null,
         worlds: worldsPayload,
+        ...(modeSelect.value === "studio" ? {
+          lead: {
+            backend: draftLead.backend || (resolvedDraft[0] && resolvedDraft[0].backend) || (backendSelect.value !== "multi" ? backendSelect.value : "pi"),
+            ...(draftLead.model ? { model: draftLead.model } : {}),
+            ...(draftLead.provider ? { provider: draftLead.provider } : {}),
+            ...(draftLead.thinking ? { thinking: draftLead.thinking } : {}),
+          },
+        } : {}),
         hardware: hardwareInput.value.trim(),
         run_name: runNameInput.value.trim(),
         max_passes: maxPassesInput.value ? Number(maxPassesInput.value) : null,
@@ -4725,6 +6610,8 @@
       }
       sessionStates[targetSid] = data;
       sessionLogStores[targetSid] = {};
+      delete sessionTestResults[targetSid];
+      sessionInlinePreviews[targetSid] = new Set();
       if (activeSessionId === targetSid) {
         logStore = sessionLogStores[targetSid];
         previewingDraft = false;
@@ -4847,14 +6734,73 @@
       });
     }
 
+    let knownServerBootId = null;
+    let knownUiMtime = null;
+    let pendingAutoReload = false;
+
+    function isAnySessionRunning() {
+      if (globalTotals && Number(globalTotals.running_sessions || 0) > 0) return true;
+      if (lastState && lastState.running) return true;
+      return Object.values(sessionStates).some(s => s && s.running);
+    }
+
+    function maybeAutoReload() {
+      if (isAnySessionRunning()) {
+        pendingAutoReload = true;
+        return;
+      }
+      window.location.reload();
+    }
+
     function connectSSE() {
       const es = new EventSource(`/api/stream?session_id=${encodeURIComponent(activeSessionId)}`);
+      es.addEventListener("hello", ev => {
+        try {
+          const info = JSON.parse(ev.data);
+          if (info.server_boot_id) {
+            if (knownServerBootId && info.server_boot_id !== knownServerBootId) {
+              maybeAutoReload();
+              return;
+            }
+            knownServerBootId = info.server_boot_id;
+          }
+          if (info.ui_mtime) {
+            if (knownUiMtime && info.ui_mtime !== knownUiMtime) {
+              maybeAutoReload();
+              return;
+            }
+            knownUiMtime = info.ui_mtime;
+          }
+        } catch (_) {}
+      });
+      es.addEventListener("ui_updated", ev => {
+        try {
+          const info = JSON.parse(ev.data);
+          if (info.ui_mtime && knownUiMtime && info.ui_mtime !== knownUiMtime) {
+            maybeAutoReload();
+          } else if (info.ui_mtime) {
+            knownUiMtime = info.ui_mtime;
+          }
+        } catch (_) {}
+      });
       es.addEventListener("sessions", ev => {
-        applySessionsPayload(JSON.parse(ev.data));
+        const payload = JSON.parse(ev.data);
+        applySessionsPayload(payload);
+        if (pendingAutoReload && Number((payload.totals && payload.totals.running_sessions) || 0) === 0) {
+          window.location.reload();
+        }
       });
       es.addEventListener("comparison", ev => {
         try {
           applyComparisonPayload(JSON.parse(ev.data));
+        } catch (_) {}
+      });
+      es.addEventListener("custom_prompts", ev => {
+        try {
+          const data = JSON.parse(ev.data);
+          if (data && Array.isArray(data.prompts)) {
+            applyCustomPromptsList(data.prompts);
+          }
         } catch (_) {}
       });
       es.addEventListener("state", ev => {
@@ -4982,6 +6928,9 @@
         };
       }
       catalogWorlds = cfg.worlds || [];
+      catalogAnimations = cfg.animations || [];
+      savedCustomPrompts = Array.isArray(cfg.custom_prompts) ? cfg.custom_prompts : [];
+      engineModelsCatalog = cfg.engine_models || {};
       maxAgents = Number(cfg.max_agents) || 24;
       defaultAgents = Number(cfg.default_agents) || 24;
       defaultParallel = Math.max(1, Math.min(maxAgents, Number(cfg.default_parallel) || 4));
@@ -5011,8 +6960,12 @@
 
       // Mark unavailable CLIs clearly in dropdown
       const avail = cfg.backends || {};
+      detectedBackends = Object.assign({ pi: false, codex: false, claude: false, agy: false, gemini: false, demo: true }, avail);
+      if (engineModelsCatalog.agy && engineModelsCatalog.agy.loading) {
+        refreshEngineModels({ force: false });
+      }
       Array.from(backendSelect.options).forEach(opt => {
-        if (avail[opt.value] === false) {
+        if (opt.value !== "multi" && avail[opt.value] === false) {
           opt.textContent += " (not on PATH)";
         }
       });
@@ -5029,6 +6982,15 @@
         if (parallelInput.value !== "") updateLaunchButtonLabel();
       });
       worldsInput.addEventListener("change", applyWorldsInputToDraft);
+      if (toggleAll3DBtn) {
+        toggleAll3DBtn.addEventListener("click", toggleAllInlinePreviews);
+      }
+      if (syncReplay3DBtn) {
+        syncReplay3DBtn.addEventListener("click", syncReplayAllInlinePreviews);
+      }
+      if (testSessionBtn) {
+        testSessionBtn.addEventListener("click", () => runConnectionTest());
+      }
       editWorldsBtn.addEventListener("click", () => {
         if (lastState && lastState.running) return;
         const sceneAgents = lastState && Array.isArray(lastState.agents)
@@ -5036,9 +6998,15 @@
           : [];
         if (sceneAgents.length) {
           const usedSeeds = new Set();
-          draftSlots = sceneAgents.map(a => ({
+          draftSlots = sceneAgents.map((a, idx) => ({
             worldId: a.base_id || a.id,
             seed: Number.isInteger(a.seed) ? a.seed : freshRandomSeed(usedSeeds),
+            backend: a.backend || defaultEngineForSlot(idx),
+            model: a.model || "",
+            provider: a.provider || "",
+            thinking: a.thinking || "",
+            customModel: false,
+            testResult: null,
           }));
         }
         previewingDraft = true;
@@ -5072,29 +7040,135 @@
         modeGuideBtn.textContent = open ? "✕ Hide Guide" : "? Guide";
         applyGridLayout(currentGridCount, currentGridHasEngine);
       });
-      modeSelect.addEventListener("change", syncModeAndPromptHints);
+      if (trackSelect) {
+        trackSelect.addEventListener("change", () => {
+          syncTrackUI({ rebuild: true, adjustCount: true });
+          clearActiveSessionTestResults();
+        });
+      }
+      if (customKindSelect) {
+        customKindSelect.addEventListener("change", () => {
+          syncTrackUI({ rebuild: true });
+        });
+      }
+      if (customTitleInput) {
+        customTitleInput.addEventListener("input", () => {
+          syncCustomPromptSaveUI();
+          if (!lastState || !lastState.running) buildPanes([]);
+        });
+      }
+      if (customPromptInput) {
+        customPromptInput.addEventListener("input", () => {
+          renderSavedCustomPrompts();
+          syncCustomPromptSaveUI();
+          if (!lastState || !lastState.running) buildPanes([]);
+        });
+      }
+      if (saveCustomPromptBtn) {
+        saveCustomPromptBtn.addEventListener("click", async () => {
+          const prompt = customPromptInput ? customPromptInput.value.trim() : "";
+          const title = customTitleInput ? customTitleInput.value.trim() : "";
+          const kind = customKindSelect ? customKindSelect.value : "art";
+          if (!prompt) return;
+          const prevDisabled = saveCustomPromptBtn.disabled;
+          saveCustomPromptBtn.disabled = true;
+          try {
+            const saved = await saveCustomPromptToServer({ prompt, title, kind });
+            if (saved && customTitleInput && !title) {
+              customTitleInput.value = saved.title || "";
+            }
+            flashCustomPromptHint(saved ? `Saved locally as "${saved.title}"` : "Saved locally", "ok");
+          } catch (err) {
+            flashCustomPromptHint(err.message || "Save failed", "err");
+          } finally {
+            saveCustomPromptBtn.disabled = prevDisabled;
+            syncCustomPromptSaveUI();
+          }
+        });
+      }
+      if (saveRunPromptBtn) {
+        saveRunPromptBtn.addEventListener("click", async () => {
+          const meta = getActiveRunCustomPromptMeta();
+          if (!meta) return;
+          const existing = findSavedCustomPrompt(meta.prompt, meta.kind);
+          if (existing) {
+            flashCustomPromptHint(`Already saved as "${existing.title}"`, "ok");
+            return;
+          }
+          saveRunPromptBtn.disabled = true;
+          try {
+            const saved = await saveCustomPromptToServer(meta);
+            if (saved) {
+              flashCustomPromptHint(`Saved locally as "${saved.title}"`, "ok");
+            }
+          } catch (err) {
+            alert(err.message || "Failed to save custom prompt");
+          } finally {
+            saveRunPromptBtn.disabled = false;
+            syncRunSavePromptButton();
+          }
+        });
+      }
+      if (modalSavePromptBtn) {
+        modalSavePromptBtn.addEventListener("click", async () => {
+          const ag = activeModalId && lastState && lastState.agents
+            ? lastState.agents.find(a => a.id === activeModalId)
+            : null;
+          const meta = getModalCustomPromptMeta(ag);
+          if (!meta) return;
+          const existing = findSavedCustomPrompt(meta.prompt, meta.kind);
+          if (existing) return;
+          modalSavePromptBtn.disabled = true;
+          try {
+            await saveCustomPromptToServer(meta);
+          } catch (err) {
+            alert(err.message || "Failed to save custom prompt");
+          } finally {
+            modalSavePromptBtn.disabled = false;
+            syncModalSavePromptButton(ag);
+          }
+        });
+      }
+      document.querySelectorAll(".custom-example-chip").forEach(btn => {
+        btn.addEventListener("click", () => {
+          if (customKindSelect && btn.dataset.kind) customKindSelect.value = btn.dataset.kind;
+          if (customTitleInput) customTitleInput.value = btn.dataset.title || "";
+          if (customPromptInput) customPromptInput.value = btn.dataset.prompt || "";
+          syncTrackUI({ rebuild: true });
+        });
+      });
+      modeSelect.addEventListener("change", () => {
+        syncModeAndPromptHints();
+        if (!lastState || !lastState.running) {
+          previewingDraft = true;
+          buildPanes([]);
+        }
+      });
       promptStyleSelect.addEventListener("change", syncModeAndPromptHints);
       backendSelect.addEventListener("change", () => {
-        syncBackendUI();
-        renderSessionTabs();
+        syncBackendUI({ applyToSlots: true });
+        clearActiveSessionTestResults();
       });
       piProviderSelect.addEventListener("change", () => {
         piSamplingManual = false;
         renderPiModelsForProvider(piProviderSelect.value);
-        renderSessionTabs();
+        clearActiveSessionTestResults();
+        if (previewingDraft && (!lastState || !lastState.running)) buildPanes([]);
       });
       piModelSelect.addEventListener("change", () => {
         if (piModelSelect.value) modelInput.value = piModelSelect.value;
         piSamplingManual = false;
         applyPiModelDefaults({ force: true });
-        renderSessionTabs();
+        clearActiveSessionTestResults();
+        if (previewingDraft && (!lastState || !lastState.running)) buildPanes([]);
       });
-      modelInput.addEventListener("input", () => renderSessionTabs());
+      modelInput.addEventListener("input", () => clearActiveSessionTestResults());
       modelInput.addEventListener("change", () => {
         if (backendSelect.value === "pi") {
           applyPiModelDefaults({ force: false });
         }
-        renderSessionTabs();
+        clearActiveSessionTestResults();
+        if (previewingDraft && (!lastState || !lastState.running)) buildPanes([]);
       });
       exportModelInput.addEventListener("input", syncExportModelFieldStyle);
       exportModelInput.addEventListener("change", syncExportModelToServer);
@@ -5108,10 +7182,12 @@
         el.addEventListener("input", () => {
           piSamplingManual = true;
           updatePiDefaultsNote();
+          clearActiveSessionTestResults();
         });
         el.addEventListener("change", () => {
           piSamplingManual = true;
           updatePiDefaultsNote();
+          clearActiveSessionTestResults();
         });
       });
       piResetDefaultsBtn.addEventListener("click", () => {
@@ -5205,21 +7281,56 @@
       if (cfg.state && cfg.state.mode) {
         modeSelect.value = cfg.state.mode;
       }
+      if (cfg.state && cfg.state.track && trackSelect) {
+        trackSelect.value = cfg.state.track;
+      }
+      if (cfg.state && cfg.state.custom_prompt && customPromptInput) {
+        customPromptInput.value = cfg.state.custom_prompt;
+      }
+      if (cfg.state && cfg.state.custom_title && customTitleInput) {
+        customTitleInput.value = cfg.state.custom_title;
+      }
+      if (cfg.state && cfg.state.custom_kind && customKindSelect) {
+        customKindSelect.value = cfg.state.custom_kind;
+      }
       if (cfg.state && cfg.state.prompt_style) {
         promptStyleSelect.value = cfg.state.prompt_style;
       }
       if (cfg.state && cfg.state.model) {
         modelInput.value = cfg.state.model;
       }
+      syncTrackUI({ rebuild: false });
       syncModeAndPromptHints();
+      renderSavedCustomPrompts();
+      syncCustomPromptSaveUI();
+      syncRunSavePromptButton();
+      const initEngineAgent = cfg.state && Array.isArray(cfg.state.agents)
+        ? cfg.state.agents.find(a => a.role === "engine")
+        : null;
+      if (initEngineAgent) {
+        draftLead = {
+          backend: initEngineAgent.backend || "",
+          model: initEngineAgent.model || "",
+          provider: initEngineAgent.provider || "",
+          thinking: initEngineAgent.thinking || "",
+          customModel: false,
+          testResult: null,
+        };
+      }
       const initSceneAgents = cfg.state && Array.isArray(cfg.state.agents)
         ? cfg.state.agents.filter(a => a.role !== "engine")
         : [];
       if (initSceneAgents.length) {
         const usedSeeds = new Set();
-        draftSlots = initSceneAgents.map(a => ({
+        draftSlots = initSceneAgents.map((a, idx) => ({
           worldId: a.base_id || a.id,
           seed: Number.isInteger(a.seed) ? a.seed : freshRandomSeed(usedSeeds),
+          backend: a.backend || defaultEngineForSlot(idx),
+          model: a.model || "",
+          provider: a.provider || "",
+          thinking: a.thinking || "",
+          customModel: false,
+          testResult: null,
         }));
         const n = initSceneAgents.length;
         agentCountInput.value = String(n);
@@ -5376,6 +7487,7 @@
               <button class="btn run-newtab-btn" type="button" title="Open in a new Mission Control session tab">New Tab</button>
               ${art.highlight_reel ? `<button class="btn run-cmp-btn" type="button" title="Add this run's highlight-reel.mp4 to the Comparison Video Studio">+ Compare</button>` : ""}
               ${needsFinalize ? `<button class="btn run-fin-btn" type="button" title="Run capture, stats, contact-sheet &amp; MP4 rendering on this run">Finalize</button>` : ""}
+              ${r.source === "runs" ? `<button class="btn danger run-del-btn" type="button" title="Permanently delete this run folder from runs/">Delete</button>` : ""}
             </div>
           </div>
           <div class="run-card-meta">
@@ -5407,8 +7519,59 @@
         if (finBtn) {
           finBtn.addEventListener("click", () => loadLocalRunIntoSession(r.path, { newSession: false, finalize: true }));
         }
+        const delBtn = card.querySelector(".run-del-btn");
+        if (delBtn) {
+          delBtn.addEventListener("click", () => deleteLocalRun(r, delBtn));
+        }
         runsListEl.appendChild(card);
       });
+    }
+
+    async function deleteLocalRun(runObj, btnEl = null) {
+      if (!runObj || !runObj.path) return;
+      const worldNote = `${runObj.built_count || 0}/${runObj.world_count || 0} worlds`;
+      const modelNote = runObj.model ? `\nModel: ${runObj.model}` : "";
+      const confirmed = confirm(
+        `Delete run "${runObj.run_id}"?${modelNote}\nPath: ${runObj.path} (${worldNote})\n\nThis permanently removes the run folder and all its generated scenes, captures, and videos from disk.`
+      );
+      if (!confirmed) return;
+      if (btnEl) {
+        btnEl.disabled = true;
+        btnEl.textContent = "Deleting…";
+      }
+      try {
+        const res = await fetch("/api/runs/delete", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ path: runObj.path }),
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          alert(data.error || "Failed to delete run");
+          if (btnEl) {
+            btnEl.disabled = false;
+            btnEl.textContent = "Delete";
+          }
+          return;
+        }
+        localRunsCache = Array.isArray(data.runs) ? data.runs : localRunsCache.filter(x => x.path !== runObj.path);
+        const nonEmptyCount = localRunsCache.filter(r => (r.built_count || 0) > 0).length;
+        pastRunsCount.textContent = String(nonEmptyCount || localRunsCache.length);
+        renderLocalRunsList();
+        if (data.sessions) applySessionsPayload(data.sessions);
+        if (Array.isArray(data.cleared_sessions) && data.cleared_sessions.includes(activeSessionId)) {
+          previewingDraft = true;
+          lastState = { ...(lastState || {}), run_id: "", agents: [], running: false };
+          buildPanes([]);
+          renderHeroMetrics(lastState);
+        }
+      } catch (err) {
+        alert(`Failed to delete run: ${err.message || err}`);
+        if (btnEl) {
+          btnEl.disabled = false;
+          btnEl.textContent = "Delete";
+        }
+      }
     }
 
     async function loadLocalRunIntoSession(runPath, { newSession = false, finalize = false } = {}) {

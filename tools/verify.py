@@ -33,6 +33,10 @@ except ImportError:
     build = None
 
 ROOT = Path(__file__).resolve().parents[1]
+DEFAULT_MIN_PAIR_DELTA = 0.35
+DEFAULT_MIN_SPAN_DELTA = 0.65
+DEFAULT_MIN_CHANGED_FRACTION = 0.0025
+DEFAULT_PIXEL_DIFF_THRESHOLD = 8.0
 
 
 def decode(data_url):
@@ -68,6 +72,91 @@ def assert_unobstructed(image, label=""):
     return m
 
 
+def _frame_diff_metrics(img_a, img_b, pixel_threshold=DEFAULT_PIXEL_DIFF_THRESHOLD):
+    a = np.asarray(img_a.convert("RGB"), dtype=np.float32)
+    b = np.asarray(img_b.convert("RGB"), dtype=np.float32)
+    if a.shape != b.shape:
+        b = np.asarray(img_b.convert("RGB").resize(img_a.size, Image.Resampling.BILINEAR), dtype=np.float32)
+    diff = np.abs(a - b)
+    mean_delta = float(diff.mean())
+    changed_mask = diff.max(axis=2) > pixel_threshold
+    changed_fraction = float(changed_mask.mean())
+    return mean_delta, changed_fraction
+
+
+def measure_motion_frames(
+    frames,
+    *,
+    min_pair_delta=DEFAULT_MIN_PAIR_DELTA,
+    min_span_delta=DEFAULT_MIN_SPAN_DELTA,
+    min_changed_fraction=DEFAULT_MIN_CHANGED_FRACTION,
+    pixel_threshold=DEFAULT_PIXEL_DIFF_THRESHOLD,
+):
+    """Evaluate animation progression across a sequence of timestamped frames."""
+    if len(frames) < 2:
+        raise ValueError("measure_motion_frames requires at least 2 frames")
+
+    pair_deltas = []
+    pair_changed = []
+    active_transitions = 0
+    for i in range(len(frames) - 1):
+        delta, frac = _frame_diff_metrics(frames[i], frames[i + 1], pixel_threshold=pixel_threshold)
+        pair_deltas.append(round(delta, 3))
+        pair_changed.append(round(frac, 5))
+        if delta >= min_pair_delta or frac >= min_changed_fraction:
+            active_transitions += 1
+
+    span_delta, span_frac = _frame_diff_metrics(frames[0], frames[-1], pixel_threshold=pixel_threshold)
+    mean_pair_delta = float(np.mean(pair_deltas))
+    max_pair_delta = float(np.max(pair_deltas))
+    max_changed_fraction = float(np.max(pair_changed))
+
+    has_interval_motion = active_transitions >= 1 and (
+        max_pair_delta >= min_pair_delta or max_changed_fraction >= min_changed_fraction
+    )
+    has_sustained_or_span_motion = (
+        active_transitions >= 2
+        or span_delta >= min_span_delta
+        or span_frac >= min_changed_fraction
+        or max_pair_delta >= min_pair_delta * 1.6
+    )
+    animated = bool(has_interval_motion and has_sustained_or_span_motion)
+
+    return {
+        "animated": animated,
+        "sample_count": len(frames),
+        "pair_deltas": pair_deltas,
+        "pair_changed_fractions": pair_changed,
+        "mean_pair_delta": round(mean_pair_delta, 3),
+        "max_pair_delta": round(max_pair_delta, 3),
+        "span_delta": round(span_delta, 3),
+        "max_changed_fraction": round(max_changed_fraction, 5),
+        "span_changed_fraction": round(span_frac, 5),
+        "active_transitions": active_transitions,
+        "active_ratio": round(active_transitions / max(1, len(pair_deltas)), 3),
+    }
+
+
+def assert_animated(frames, label="", **kwargs):
+    m = measure_motion_frames(frames, **kwargs)
+    assert m["animated"], (
+        f"animation appears frozen/static ({label}: "
+        f"pair_deltas={m['pair_deltas']}, span_delta={m['span_delta']}, "
+        f"max_changed={m['max_changed_fraction']*100:.2f}%, "
+        f"active_transitions={m['active_transitions']}/{max(1, m['sample_count']-1)})"
+    )
+    return m
+
+
+def _sample_live_frames(page, sample_count=4, interval_ms=550):
+    frames = []
+    for i in range(sample_count):
+        if i > 0:
+            page.wait_for_timeout(interval_ms)
+        frames.append(Image.open(io.BytesIO(page.screenshot(type="png"))).convert("RGB"))
+    return frames
+
+
 def measure_fps(page, sample_frames=24):
     deltas = page.evaluate(
         """(n) => new Promise((resolve) => {
@@ -101,25 +190,38 @@ def detect_api(page):
     return page.evaluate(
         """() => {
           if (window.world && typeof window.world.capture === 'function') return 'world';
+          if (window.__VOXEL_ANIM__) return 'anim';
           if (window.__VOXEL_BENCH__) return 'bench';
           return 'generic';
         }"""
     )
 
 
-def verify_scene(b, url, name, title, min_fps=0.0, allow_external=False):
+def verify_scene(
+    b,
+    url,
+    name,
+    title,
+    min_fps=0.0,
+    allow_external=False,
+    require_motion=False,
+    motion_samples=4,
+    motion_interval_ms=550,
+):
     page = browserlib.new_page(b, 1280, 720)
     checks = []
     requests = []
     shot_metrics = {}
+    motion_metrics = {}
     page.on("request", lambda r: requests.append(r.url))
     try:
         t0 = time.time()
         page.goto(f"{url}/{name}/index.html", wait_until="load")
-        # Wait for studio world.ready, __VOXEL_BENCH__.ready, or visible canvas
+        # Wait for studio world.ready, __VOXEL_ANIM__.ready, __VOXEL_BENCH__.ready, or visible canvas
         page.wait_for_function(
             """() => Boolean(
               (window.world && window.world.ready === true) ||
+              (window.__VOXEL_ANIM__ && window.__VOXEL_ANIM__.ready === true) ||
               (window.__VOXEL_BENCH__ && window.__VOXEL_BENCH__.ready === true) ||
               document.querySelector('canvas')
             )""",
@@ -146,10 +248,20 @@ def verify_scene(b, url, name, title, min_fps=0.0, allow_external=False):
             if shots:
                 checks.append(f"shots:{len(shots)}")
 
-            img2 = decode(page.evaluate("world.capture(6.5, world.hero, 'image/png')"))
-            move = float(np.abs(np.asarray(img, dtype=np.float32) - np.asarray(img2, dtype=np.float32)).mean())
-            assert move > 0.18, f"scene appears frozen (mean frame delta {move:.3f})"
-            checks.append("animated")
+            if require_motion:
+                timestamps = [0.5, 2.2, 4.4, 6.8]
+                motion_frames = [
+                    decode(page.evaluate("([t,c])=>world.capture(t,c,'image/png')", [ts, page.evaluate("world.hero")]))
+                    for ts in timestamps
+                ]
+                motion_metrics = assert_animated(motion_frames, label=name)
+                checks.append("animated")
+                checks.append("motion")
+            else:
+                img2 = decode(page.evaluate("world.capture(6.5, world.hero, 'image/png')"))
+                move = float(np.abs(np.asarray(img, dtype=np.float32) - np.asarray(img2, dtype=np.float32)).mean())
+                assert move > 0.18, f"scene appears frozen (mean frame delta {move:.3f})"
+                checks.append("animated")
             assert not page._voxel_errors, page._voxel_errors
 
             st = page.evaluate("world.state()")
@@ -247,9 +359,12 @@ def verify_scene(b, url, name, title, min_fps=0.0, allow_external=False):
             checks.append("capture")
             checks.append("zero-errors")
         else:
-            # Engine-agnostic verification (__VOXEL_BENCH__ or generic scratch HTML)
+            # Engine-agnostic verification (__VOXEL_ANIM__, __VOXEL_BENCH__, or generic scratch HTML)
             count = int(
-                page.evaluate("window.__VOXEL_BENCH__ && Number(window.__VOXEL_BENCH__.count) || 0")
+                page.evaluate(
+                    "Number((window.__VOXEL_ANIM__ && window.__VOXEL_ANIM__.count) || "
+                    "(window.__VOXEL_BENCH__ && window.__VOXEL_BENCH__.count) || 0)"
+                )
             )
             img1 = Image.open(io.BytesIO(page.screenshot())).convert("RGB")
             shot_metrics["hero"] = assert_unobstructed(img1, "hero")
@@ -268,11 +383,38 @@ def verify_scene(b, url, name, title, min_fps=0.0, allow_external=False):
                     page.wait_for_timeout(150)
                     checks.append(f"shots:{shot_count}")
 
-            page.wait_for_timeout(650)
-            img2 = Image.open(io.BytesIO(page.screenshot())).convert("RGB")
-            move = float(np.abs(np.asarray(img1, dtype=np.float32) - np.asarray(img2, dtype=np.float32)).mean())
-            if move > 0.12:
-                checks.append("animated")
+            if require_motion or api == "anim":
+                has_set_time = bool(
+                    page.evaluate(
+                        "Boolean(window.__VOXEL_ANIM__ && typeof window.__VOXEL_ANIM__.setTime === 'function')"
+                    )
+                )
+                if has_set_time:
+                    dur = float(page.evaluate("Number(window.__VOXEL_ANIM__.duration || 8) || 8"))
+                    sample_ts = [round(dur * f, 2) for f in (0.08, 0.34, 0.62, 0.88)]
+                    motion_frames = []
+                    for ts in sample_ts:
+                        page.evaluate("(t) => window.__VOXEL_ANIM__.setTime(t)", ts)
+                        page.wait_for_timeout(120)
+                        motion_frames.append(Image.open(io.BytesIO(page.screenshot(type="png"))).convert("RGB"))
+                else:
+                    motion_frames = _sample_live_frames(
+                        page, sample_count=motion_samples, interval_ms=motion_interval_ms
+                    )
+                if require_motion:
+                    motion_metrics = assert_animated(motion_frames, label=name)
+                    checks.append("animated")
+                    checks.append("motion")
+                else:
+                    motion_metrics = measure_motion_frames(motion_frames)
+                    if motion_metrics["animated"]:
+                        checks.append("animated")
+            else:
+                page.wait_for_timeout(650)
+                img2 = Image.open(io.BytesIO(page.screenshot())).convert("RGB")
+                move = float(np.abs(np.asarray(img1, dtype=np.float32) - np.asarray(img2, dtype=np.float32)).mean())
+                if move > 0.12:
+                    checks.append("animated")
 
             perf = measure_fps(page)
             if min_fps > 0:
@@ -314,6 +456,7 @@ def verify_scene(b, url, name, title, min_fps=0.0, allow_external=False):
             "frame_ms_median": perf["frame_ms_median"],
             "frame_ms_p95": perf["frame_ms_p95"],
             "shot_metrics": shot_metrics,
+            "motion": motion_metrics,
             "console_errors": 0,
             "page_errors": 0,
             "browser_errors": 0,
@@ -344,7 +487,7 @@ def resolve_ids(raw_args):
     return out
 
 
-def verify(raw_args, do_build=True, min_fps=0.0):
+def verify(raw_args, do_build=True, min_fps=0.0, require_motion=None, allow_static=False):
     selected = resolve_ids(raw_args)
     run_cfg = catalog.load_run_config(ROOT)
     allow_external = run_cfg.get("mode") == "scratch"
@@ -353,6 +496,7 @@ def verify(raw_args, do_build=True, min_fps=0.0):
         ids = [i for i in selected if i in built or (ROOT / i / "index.html").is_file()]
     else:
         ids = [i for i in selected if (ROOT / i / "index.html").is_file()]
+    active_by_id = {w["id"]: w for w in catalog.active_worlds(ROOT)}
     titles = {name: title for _, name, title in catalog.world_tuples(ROOT)}
     report_dir = ROOT / ".captures" / "run" / "verified"
     report_dir.mkdir(parents=True, exist_ok=True)
@@ -360,10 +504,17 @@ def verify(raw_args, do_build=True, min_fps=0.0):
     with browserlib.browser() as (b, url):
         for name in ids:
             started = time.time()
+            if allow_static:
+                need_motion = False
+            elif require_motion is not None:
+                need_motion = bool(require_motion)
+            else:
+                need_motion = catalog.is_animation_world(active_by_id.get(name), run_cfg)
             try:
                 rep = verify_scene(
                     b, url, name, titles.get(name, name),
                     min_fps=min_fps, allow_external=allow_external,
+                    require_motion=need_motion,
                 )
             except Exception as exc:
                 ok = False
@@ -436,11 +587,19 @@ def main():
     ap.add_argument("--gallery", action="store_true")
     ap.add_argument("--no-build", action="store_true")
     ap.add_argument("--min-fps", type=float, default=0.0)
+    ap.add_argument("--require-motion", action="store_true", help="Require multi-timestamp animation motion progression")
+    ap.add_argument("--allow-static", action="store_true", help="Skip motion requirement even on animation scenarios")
     args = ap.parse_args()
     if args.gallery:
         ok = gallery()
     else:
-        ok = verify(args.scenes, do_build=not args.no_build, min_fps=args.min_fps)
+        ok = verify(
+            args.scenes,
+            do_build=not args.no_build,
+            min_fps=args.min_fps,
+            require_motion=True if args.require_motion else None,
+            allow_static=args.allow_static,
+        )
     sys.exit(0 if ok else 1)
 
 

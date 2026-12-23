@@ -10,15 +10,18 @@ import catalog
 ROOT = Path(__file__).resolve().parents[1]
 root = ROOT  # Legacy alias used by prepare_run.py and test_build_log.py
 SRC = ROOT / "src"
+SRC_ANIM = ROOT / "src-anim"
 RUN = catalog.load_run_config(ROOT)
 WORLDS = catalog.world_tuples(ROOT)
 worlds = [(wid, title) for _, wid, title in WORLDS]
 
 
-def _resolve_src_dir(base_root):
+def _resolve_src_dir(base_root, run_cfg=None):
     candidate = Path(base_root) / "src"
     if (candidate / "frame.html").is_file():
         return candidate
+    if catalog.is_animation_world(run_cfg=run_cfg) and (SRC_ANIM / "frame.html").is_file():
+        return SRC_ANIM
     return SRC
 
 
@@ -34,14 +37,14 @@ def _active_world_tuples(base_root):
 
 def build(only=None, quiet=False):
     base_root = Path(root)
-    src_dir = _resolve_src_dir(base_root)
+    run_cfg = catalog.load_run_config(base_root) or RUN
+    src_dir = _resolve_src_dir(base_root, run_cfg=run_cfg)
     world_list = _active_world_tuples(base_root)
     if not world_list:
         raise ValueError("No worlds configured to build")
     template = (src_dir / "frame.html").read_text(encoding="utf-8")
     engine = (src_dir / "engine.js").read_text(encoding="utf-8")
     controls = (src_dir / "controls.js").read_text(encoding="utf-8")
-    run_cfg = catalog.load_run_config(base_root) or RUN
     real_model = str(run_cfg.get("model") or "").strip()
     display_model = catalog.resolve_export_model(run_cfg, fallback=real_model)
     effort_level = catalog.resolve_run_effort(run_cfg, fallback_model=real_model)

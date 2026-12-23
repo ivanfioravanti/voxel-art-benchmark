@@ -16,6 +16,7 @@ import contextlib
 import html as html_lib
 import json
 import os
+import py_compile
 import queue
 import random
 import re
@@ -26,8 +27,10 @@ import socket
 import ssl
 import subprocess
 import sys
+import tempfile
 import threading
 import time
+import urllib.request
 import webbrowser
 from datetime import datetime, timezone
 from http import HTTPStatus
@@ -49,6 +52,7 @@ STUDIO_ENGINE_ID = "__studio_engine__"
 STUDIO_ENGINE_FILES = ("src/engine.js", "src/controls.js", "src/frame.html", "docs/SCENE_GUIDE.md")
 ARENA_HTML = Path(__file__).resolve().parent / "arena.html"
 XR_JS = Path(__file__).resolve().parent / "xr.js"
+SERVER_BOOT_ID = f"{int(time.time() * 1000)}-{os.getpid()}"
 ROLLING_WINDOW_S = 15.0
 PEAK_WARMUP_S = 5.0
 PEAK_SAMPLE_INTERVAL_S = 1.0
@@ -263,6 +267,52 @@ def resolve_local_run_dir(root, raw_path):
     raise FileNotFoundError(f"Local run not found: {raw_path!r}")
 
 
+def delete_local_run_dir(root, raw_path):
+    """Permanently delete a run directory strictly confined to direct children of <root>/runs/."""
+    root_res = Path(root).resolve()
+    runs_dir = (root_res / "runs").resolve()
+    raw = str(raw_path or "").strip().strip("/")
+    if not raw or ".." in Path(raw).parts:
+        raise ValueError(f"Invalid run path: {raw_path!r}")
+    if raw.startswith("examples/"):
+        raise ValueError("Cannot delete curated example runs under examples/")
+    if raw.startswith("runs/"):
+        cand = root_res / raw
+    else:
+        cand = runs_dir / raw
+    if cand.is_symlink():
+        raise ValueError(f"Refusing to delete symlinked run path: {raw_path!r}")
+    target = cand.resolve()
+    try:
+        rel = target.relative_to(runs_dir)
+    except ValueError:
+        raise ValueError(f"Run path must be inside runs/: {raw_path!r}")
+    if len(rel.parts) != 1 or not target.is_dir():
+        raise FileNotFoundError(f"Local run not found in runs/: {raw_path!r}")
+    shutil.rmtree(target)
+
+    # Keep runs/index.json in sync for Gallery if present
+    rel_str = f"runs/{target.name}"
+    idx_path = runs_dir / "index.json"
+    if idx_path.is_file():
+        try:
+            idx_data = json.loads(idx_path.read_text(encoding="utf-8"))
+            if isinstance(idx_data, dict) and isinstance(idx_data.get("runs"), list):
+                before = len(idx_data["runs"])
+                idx_data["runs"] = [
+                    r for r in idx_data["runs"]
+                    if isinstance(r, dict)
+                    and r.get("id") != target.name
+                    and r.get("path") != rel_str
+                ]
+                if len(idx_data["runs"]) != before:
+                    idx_data["generated_at"] = utc_now()
+                    idx_path.write_text(json.dumps(idx_data, indent=2) + "\n", encoding="utf-8")
+        except Exception:
+            pass
+    return rel_str
+
+
 def _summarize_local_run(root, run_dir, source):
     root = Path(root).resolve()
     run_dir = Path(run_dir).resolve()
@@ -270,7 +320,7 @@ def _summarize_local_run(root, run_dir, source):
     stats_obj = _safe_read_json(run_dir / "benchmark-stats.json") or {}
     tel_obj = _safe_read_json(run_dir / ".captures" / "run" / "agent-telemetry.json") or {}
 
-    worlds = run_cfg.get("worlds") or [s.get("id") for s in (stats_obj.get("scenes") or []) if s.get("id")]
+    worlds = run_cfg.get("worlds") or run_cfg.get("scenarios") or [s.get("id") for s in (stats_obj.get("scenes") or []) if s.get("id")]
     if not worlds:
         worlds = sorted(
             p.parent.name
@@ -538,7 +588,41 @@ def compute_prefill_aggregates(
 
 
 VALID_THINKING = ("off", "minimal", "low", "medium", "high", "xhigh", "max")
-SUPPORTED_BACKENDS = ("pi", "demo")
+SUPPORTED_BACKENDS = ("pi", "codex", "claude", "agy", "gemini", "demo")
+ENGINE_LABELS = {
+    "pi": "Pi",
+    "codex": "Codex",
+    "claude": "Claude",
+    "agy": "Agy",
+    "gemini": "Gemini",
+    "demo": "Demo",
+}
+
+
+def _semver_key(name):
+    nums = [int(x) for x in re.findall(r"\d+", str(name or ""))]
+    return tuple(nums) if nums else (0,)
+
+
+def _cli_search_path():
+    parts = [
+        str(Path.home() / ".local" / "bin"),
+        str(Path.home() / ".bun" / "bin"),
+        "/opt/homebrew/bin",
+        "/usr/local/bin",
+    ]
+    nvm_dir = Path.home() / ".nvm" / "versions" / "node"
+    try:
+        if nvm_dir.is_dir():
+            versions = sorted((p for p in nvm_dir.iterdir() if p.is_dir()), key=lambda p: _semver_key(p.name))
+            if versions:
+                parts.append(str(versions[-1] / "bin"))
+    except OSError:
+        pass
+    cur = os.environ.get("PATH", "")
+    if cur:
+        parts.append(cur)
+    return os.pathsep.join(parts)
 
 
 def pi_models_candidates(root=ROOT, explicit_path=None):
@@ -659,9 +743,248 @@ def load_pi_models(root=ROOT, explicit_path=None):
 
 
 def detect_backends():
+    sp = _cli_search_path()
     return {
-        "pi": shutil.which("pi") is not None,
+        "pi": shutil.which("pi", path=sp) is not None,
+        "codex": shutil.which("codex", path=sp) is not None,
+        "claude": shutil.which("claude", path=sp) is not None,
+        "agy": shutil.which("agy", path=sp) is not None,
+        "gemini": shutil.which("gemini", path=sp) is not None,
         "demo": True,
+    }
+
+
+_ENGINE_MODELS_LOCK = threading.Lock()
+_AGY_MODELS_CACHE = {"ts": 0.0, "data": None, "fetching": False}
+ENGINE_MODELS_TTL_S = 180.0
+
+
+def load_codex_models(codex_home=None):
+    base = Path(codex_home) if codex_home else Path(os.environ.get("CODEX_HOME") or (Path.home() / ".codex"))
+    default_model = ""
+    default_effort = ""
+    cfg_path = base / "config.toml"
+    try:
+        if cfg_path.is_file():
+            for raw in cfg_path.read_text(encoding="utf-8", errors="ignore").splitlines():
+                line = raw.strip()
+                if line.startswith("["):
+                    break
+                m_mod = re.match(r'^model\s*=\s*"([^"]+)"', line)
+                if m_mod:
+                    default_model = m_mod.group(1).strip()
+                m_eff = re.match(r'^model_reasoning_effort\s*=\s*"([^"]+)"', line)
+                if m_eff:
+                    default_effort = m_eff.group(1).strip()
+    except OSError:
+        pass
+    models = []
+    seen = set()
+    cache_path = base / "models_cache.json"
+    source = ""
+    try:
+        if cache_path.is_file():
+            source = str(cache_path)
+            payload = json.loads(cache_path.read_text(encoding="utf-8"))
+            raw_list = payload.get("models") if isinstance(payload, dict) else payload
+            if isinstance(raw_list, list):
+                for item in raw_list:
+                    if not isinstance(item, dict):
+                        continue
+                    slug = str(item.get("slug") or item.get("id") or "").strip()
+                    if not slug or slug in seen:
+                        continue
+                    vis = str(item.get("visibility") or "list").strip().lower()
+                    if vis == "hide" and slug != default_model:
+                        continue
+                    seen.add(slug)
+                    models.append(
+                        {
+                            "id": slug,
+                            "name": str(item.get("display_name") or item.get("name") or slug).strip(),
+                            "default_effort": str(item.get("default_reasoning_level") or "").strip(),
+                            "is_default": bool(default_model and slug == default_model),
+                        }
+                    )
+    except Exception:
+        pass
+    if default_model and default_model not in seen:
+        models.insert(0, {"id": default_model, "name": default_model, "default_effort": default_effort, "is_default": True})
+    if not source:
+        try:
+            if cfg_path.is_file():
+                source = str(cfg_path)
+        except OSError:
+            pass
+    return {"engine": "codex", "source": source, "default_model": default_model, "default_effort": default_effort, "models": models}
+
+
+def load_agy_models(search_path=None, timeout=6.0):
+    sp = search_path or _cli_search_path()
+    agy_bin = shutil.which("agy", path=sp)
+    if not agy_bin:
+        return {"engine": "agy", "source": "", "default_model": "", "models": []}
+    models = []
+    seen = set()
+    try:
+        env = dict(os.environ)
+        env["PATH"] = sp
+        res = subprocess.run([agy_bin, "models"], capture_output=True, text=True, timeout=timeout, env=env)
+        for raw in (res.stdout or "").splitlines():
+            line = raw.strip()
+            if not line or line.lower().startswith("fetching") or "\t" not in line:
+                continue
+            mid, label = line.split("\t", 1)
+            mid, label = mid.strip(), label.strip()
+            if not mid or mid in seen:
+                continue
+            seen.add(mid)
+            models.append({"id": mid, "name": label or mid})
+    except Exception:
+        pass
+    return {"engine": "agy", "source": "agy models", "default_model": "", "models": models}
+
+
+def load_gemini_models(search_path=None, gemini_home=None):
+    sp = search_path or _cli_search_path()
+    g_home = Path(gemini_home) if gemini_home else (Path.home() / ".gemini")
+    default_model = ""
+    try:
+        settings_path = g_home / "settings.json"
+        if settings_path.is_file():
+            cfg = json.loads(settings_path.read_text(encoding="utf-8"))
+            m_cfg = cfg.get("model")
+            if isinstance(m_cfg, str) and m_cfg.strip():
+                default_model = m_cfg.strip()
+            elif isinstance(m_cfg, dict) and isinstance(m_cfg.get("name"), str):
+                default_model = m_cfg["name"].strip()
+    except Exception:
+        pass
+    models = []
+    seen = set()
+    source = ""
+    gem_bin = shutil.which("gemini", path=sp)
+    if gem_bin:
+        try:
+            bdir = Path(os.path.realpath(gem_bin)).parent
+            for js_file in sorted(bdir.glob("*.js")):
+                txt = js_file.read_text(encoding="utf-8", errors="ignore")
+                if "VALID_GEMINI_MODELS" not in txt or "PREVIEW_GEMINI_MODEL" not in txt:
+                    continue
+                source = str(js_file)
+                consts = dict(re.findall(r'var\s+([A-Z0-9_]+)\s*=\s*"([^"]+)"', txt))
+                m_set = re.search(r"VALID_GEMINI_MODELS\s*=\s*(?:/\*[^*]*\*/\s*)?new Set\(\[([^\]]+)\]\)", txt)
+                ordered_ids = [consts[a] for a in ("PREVIEW_GEMINI_MODEL_AUTO", "DEFAULT_GEMINI_MODEL_AUTO") if a in consts]
+                if m_set:
+                    for tok in m_set.group(1).split(","):
+                        tok = tok.strip().strip('"').strip("'")
+                        val = consts.get(tok, tok)
+                        if val and "embedding" not in val:
+                            ordered_ids.append(val)
+                for mid in ordered_ids:
+                    if mid in seen:
+                        continue
+                    seen.add(mid)
+                    models.append({"id": mid, "name": mid, "is_default": bool(default_model and mid == default_model)})
+                if models:
+                    break
+        except Exception:
+            pass
+    if default_model and default_model not in seen:
+        models.insert(0, {"id": default_model, "name": default_model, "is_default": True})
+    return {"engine": "gemini", "source": source, "default_model": default_model, "models": models}
+
+
+def load_claude_models(claude_home=None):
+    base = Path(claude_home) if claude_home else (Path.home() / ".claude")
+    default_model = ""
+    models = []
+    seen = set()
+    settings_path = base / "settings.json"
+    source = "aliases"
+    try:
+        if settings_path.is_file():
+            source = str(settings_path)
+            cfg = json.loads(settings_path.read_text(encoding="utf-8"))
+            if isinstance(cfg.get("model"), str) and cfg["model"].strip():
+                default_model = cfg["model"].strip()
+            for item in cfg.get("availableModels") or []:
+                mid = str(item.get("id") if isinstance(item, dict) else item).strip()
+                if mid and mid not in seen:
+                    seen.add(mid)
+                    models.append({"id": mid, "name": str(item.get("name") if isinstance(item, dict) else mid).strip(), "is_default": bool(default_model and mid == default_model)})
+    except Exception:
+        pass
+    for alias, label in (("opus", "Claude Opus (alias)"), ("sonnet", "Claude Sonnet (alias)"), ("haiku", "Claude Haiku (alias)")):
+        if alias not in seen:
+            seen.add(alias)
+            models.append({"id": alias, "name": label, "is_default": bool(default_model and alias == default_model)})
+    if default_model and default_model not in seen:
+        models.insert(0, {"id": default_model, "name": default_model, "is_default": True})
+    return {"engine": "claude", "source": source, "default_model": default_model, "models": models}
+
+
+def _pi_models_flat(pi_data):
+    models = []
+    seen = set()
+    for prov in (pi_data or {}).get("providers") or []:
+        pid = str(prov.get("id") or "").strip()
+        for m in prov.get("models") or []:
+            mid = str(m.get("id") or "").strip()
+            if not mid or (pid, mid) in seen:
+                continue
+            seen.add((pid, mid))
+            name = str(m.get("name") or mid).strip()
+            models.append({"id": mid, "name": f"{name} ({pid})" if pid else name, "provider": pid})
+    return {"engine": "pi", "source": (pi_data or {}).get("path") or "", "default_model": "", "models": models}
+
+
+def _refresh_agy_models_async(search_path):
+    try:
+        data = load_agy_models(search_path=search_path)
+        with _ENGINE_MODELS_LOCK:
+            _AGY_MODELS_CACHE["data"] = data
+            _AGY_MODELS_CACHE["ts"] = time.monotonic()
+            _AGY_MODELS_CACHE["fetching"] = False
+    except Exception:
+        with _ENGINE_MODELS_LOCK:
+            _AGY_MODELS_CACHE["fetching"] = False
+
+
+def load_engine_models(root=ROOT, pi_models_path=None, force_refresh=False, fast_only=False):
+    now = time.monotonic()
+    sp = _cli_search_path()
+    pi_data = load_pi_models(root, pi_models_path)
+    with _ENGINE_MODELS_LOCK:
+        agy_cached = _AGY_MODELS_CACHE["data"]
+        agy_fresh = agy_cached is not None and (now - _AGY_MODELS_CACHE["ts"]) < ENGINE_MODELS_TTL_S and not force_refresh
+        agy_fetching = _AGY_MODELS_CACHE["fetching"]
+    if agy_fresh:
+        agy_data = agy_cached
+    elif fast_only:
+        agy_data = agy_cached or {"engine": "agy", "source": "loading", "default_model": "", "models": [], "loading": True}
+        if not agy_fetching and shutil.which("agy", path=sp):
+            with _ENGINE_MODELS_LOCK:
+                _AGY_MODELS_CACHE["fetching"] = True
+            threading.Thread(target=_refresh_agy_models_async, args=(sp,), daemon=True).start()
+    else:
+        agy_data = load_agy_models(search_path=sp)
+        with _ENGINE_MODELS_LOCK:
+            _AGY_MODELS_CACHE["data"] = agy_data
+            _AGY_MODELS_CACHE["ts"] = time.monotonic()
+            _AGY_MODELS_CACHE["fetching"] = False
+    return {
+        "pi": _pi_models_flat(pi_data),
+        "codex": load_codex_models(),
+        "agy": agy_data,
+        "gemini": load_gemini_models(search_path=sp),
+        "claude": load_claude_models(),
+        "demo": {
+            "engine": "demo",
+            "source": "built-in",
+            "default_model": "Demo Voxel Simulator",
+            "models": [{"id": "Demo Voxel Simulator", "name": "Demo Voxel Simulator", "is_default": True}],
+        },
     }
 
 
@@ -670,15 +993,35 @@ def build_studio_engine_prompt(
     prompt_style=catalog.DEFAULT_PROMPT_STYLE,
     model="",
     effort="",
+    kind="art",
 ):
     world_summary = ", ".join(f"{w['id']} ({w['title']})" for w in (worlds or [])[:24])
     model_str = str(model or "").strip()
     effort_str = str(effort or "").strip()
+    is_anim = str(kind or "art").strip().lower() == "animation" or (
+        bool(worlds) and all(catalog.is_animation_world(w) for w in worlds)
+    )
     badge_desc = (
         f"model `{model_str}` and effort `{effort_str}`"
         if (model_str and effort_str)
         else (f"model `{model_str}`" if model_str else "the model name and effort level from `tools/run.json`")
     )
+    if is_anim:
+        return (
+            f"You are the Phase 0 Lead Engine Architect in Studio mode for the Voxel Animation Benchmark ({len(worlds or [])} scenarios: {world_summary}). "
+            f"Read `AGENTS.md` and `tools/build.py`. Your sole job in Phase 0 is to design and build a clean, reusable, self-contained shared voxel animation engine "
+            f"from scratch so parallel scene-director agents can author animated scenes on top of it in Phase 1. "
+            f"Create ALL FOUR shared files:\n"
+            f"1. `src/engine.js` — Your custom voxel animation renderer (e.g. WebGL 2 instanced cuboids, Three.js, or WebGPU) supporting hierarchical/articulated voxel groups, keyframe/timeline sequencing, smooth dynamic camera rails, lighting, shadows, particles/net motion, deterministic seeded RNG, and strong anti-flickering craft (no z-fighting or shadow shimmering). "
+            f"Expose `window.world` (and `window.__VOXEL_ANIM__`) with `ready: true`, `count`, `hero`, `shots`, `meta`, `settings`, `state()`, `setTime(t)`, `setCamera(cam)`, "
+            f"`goTo(cam, immediate)`, `reset()`, `setAutoOrbit(v)`, `setPlaying(v)`, `orbit(dx, dy)`, `zoom(f)`, `pan(dx, dy)`, `renderAt(t, cam)`, `present(t, cam)`, `capture(t, cam, mime, quality)`, `webglError()`, and `canvas` so `tools/preview.py`, `tools/verify.py`, `tools/capture.py`, and `tools/film.py` work seamlessly.\n"
+            f"2. `src/controls.js` — Interactive orbit/zoom/pan controls, playback/replay controls, `?capture` query param & `H` key HUD toggle, `O` auto-orbit, `Space` pause.\n"
+            f"3. `src/frame.html` — Single-file HTML template containing the exact placeholders `%%TITLE%%`, `%%INDEX%%`, `%%MODEL_BADGE%%`, `%%ENGINE%%`, `%%ART%%`, and `%%CONTROLS%%` "
+            f"(used by `tools/build.py`) and rendering `%%MODEL_BADGE%%` as a small, unobtrusive, visible badge for {badge_desc}.\n"
+            f"4. `docs/SCENE_GUIDE.md` — Clear, concise API guide + minimal working animated example so Phase 1 scene-director agents know exactly how to author `src/<scenario-id>.js`.\n"
+            f"Do NOT author any individual scenario files (`src/<scenario-id>.js` or `<scenario-id>/index.html`) and do NOT edit `tools/*`, `index.html`, `worlds.json`, or any `prompt.md`. "
+            f"Verify `src/engine.js` and `src/controls.js` have zero syntax errors and confirm all four files are complete before finishing."
+        )
     creative_note = (
         " This run uses Creative prompt mode: make the engine expressive and versatile across diverse lighting moods, times of day, biomes, and palettes."
         if prompt_style == "creative"
@@ -714,6 +1057,8 @@ def build_worker_prompt(
     base_id = world.get("base_id") or wid
     seed = world.get("seed")
     variant = world.get("variant")
+    is_anim = catalog.is_animation_world(world)
+    is_custom = bool(world.get("custom"))
     target_file = f"{wid}/index.html" if mode == "scratch" else f"src/{wid}.js"
     if max_passes:
         pass_note = (
@@ -721,33 +1066,54 @@ def build_worker_prompt(
         )
     else:
         pass_note = ""
+    motion_verify_note = " (including its multi-timestamp animation motion check)" if is_anim else ""
     workflow_note = (
         " Workflow discipline: keep initial exploration brief (read only `{wid}/prompt.md`, `AGENTS.md`, and `docs/SCENE_GUIDE.md` when present — skip extra repo inspection). "
-        f"Write a complete, rich `{target_file}` cleanly in one write, batch any visual fixes into 1–2 consolidated edits per pass instead of many tiny sequential edits, "
-        f"and stop immediately once `python3 tools/verify.py {wid}` passes with zero browser errors and `.captures/agents/{wid}/timing.json` is saved."
+        f"Write a complete, {'fluid' if is_anim else 'rich'} `{target_file}` cleanly in one write, batch any visual{' or motion' if is_anim else ''} fixes into 1–2 consolidated edits per pass instead of many tiny sequential edits, "
+        f"and stop immediately once `python3 tools/verify.py {wid}` passes with zero browser errors{motion_verify_note} and `.captures/agents/{wid}/timing.json` is saved."
     ).format(wid=wid, target_file=target_file)
-    creative_note = (
-        " This run uses Creative prompt mode: embrace full artistic freedom over composition, mood, time of day, and original world-building details."
-        if prompt_style == "creative"
-        else ""
-    )
+    if is_anim:
+        creative_note = (
+            " Invent expressive articulated character/object motion, choreography, lighting atmosphere, and dynamic camera direction to bring the animation prompt to life."
+        )
+    elif is_custom:
+        creative_note = (
+            " Follow the custom prompt in `{wid}/prompt.md` faithfully with high craft, composition, lighting, and lively details."
+        ).format(wid=wid)
+    else:
+        creative_note = (
+            " This run uses Creative prompt mode: embrace full artistic freedom over composition, mood, time of day, and original world-building details."
+            if prompt_style == "creative"
+            else ""
+        )
     if variant is not None and seed is not None:
         seed_note = (
             f" This is independent variant #{variant} of `{base_id}` (seed: {seed}). "
             f"Use seed {seed} for your procedural RNG (e.g. `V.seed({seed})` or your seeded PRNG) "
-            f"and craft an original composition, layout, and lighting/palette interpretation distinct from other runs."
+            f"and craft an original {'choreography, camera direction, and lighting' if is_anim else 'composition, layout, and lighting/palette'} interpretation distinct from other runs."
         )
     elif seed is not None:
         seed_note = f" Use seed {seed} for your procedural RNG (e.g. `V.seed({seed})` or your seeded PRNG)."
     else:
         seed_note = ""
-    extra = (
-        f"Build a completely self-contained single-file HTML voxel scene at `{target_file}` "
-        f"(expose `window.__VOXEL_BENCH__` with `ready: true`, `count`, `shots`, `setShot(index)`, and `setHudVisible(visible)` so multi-angle previews and filming work cleanly). "
-        f"Visually inspect your scene via `python3 tools/preview.py {wid}` (read the compact `.captures/agents/{wid}/strip.jpg` and `hero.jpg` — avoid reading large PNGs like `hero.png`, and do NOT waste turns writing custom screenshot scripts)."
-        if mode == "scratch"
-        else f"Read `docs/SCENE_GUIDE.md` and author `{target_file}` for the shared engine. Build and preview via `python3 tools/preview.py {wid}` (inspect compact `.captures/agents/{wid}/strip.jpg` and `hero.jpg` rather than lossless `hero.png` to keep vision requests fast)."
-    )
+    if mode == "scratch":
+        if is_anim:
+            extra = (
+                f"Build a completely self-contained single-file HTML voxel animation at `{target_file}` "
+                f"(expose `window.__VOXEL_ANIM__` with `ready: true`, `count`, `duration`, `setTime(seconds)`, and `setHudVisible(visible)` so multi-timestamp verification, storyboard previews, and MP4 filming work cleanly; also support `?capture` and `H` to hide UI overlays). "
+                f"Visually inspect your animation beats via `python3 tools/preview.py {wid}` (read the compact `.captures/agents/{wid}/strip.jpg` 4-beat storyboard and `hero.jpg` — avoid reading large PNGs like `hero.png`, and do NOT waste turns writing custom screenshot scripts)."
+            )
+        else:
+            extra = (
+                f"Build a completely self-contained single-file HTML voxel scene at `{target_file}` "
+                f"(expose `window.__VOXEL_BENCH__` with `ready: true`, `count`, `shots`, `setShot(index)`, and `setHudVisible(visible)` so multi-angle previews and filming work cleanly). "
+                f"Visually inspect your scene via `python3 tools/preview.py {wid}` (read the compact `.captures/agents/{wid}/strip.jpg` and `hero.jpg` — avoid reading large PNGs like `hero.png`, and do NOT waste turns writing custom screenshot scripts)."
+            )
+    else:
+        extra = (
+            f"Read `docs/SCENE_GUIDE.md` and author `{target_file}` for the shared {'animation ' if is_anim else ''}engine. "
+            f"Build and preview via `python3 tools/preview.py {wid}` (inspect compact `.captures/agents/{wid}/strip.jpg` and `hero.jpg` rather than lossless `hero.png` to keep vision requests fast)."
+        )
     model_str = str(model or "").strip()
     effort_str = str(effort or "").strip()
     if mode in ("fixed-engine", "studio"):
@@ -777,6 +1143,14 @@ def build_worker_prompt(
                 " Include a small, unobtrusive, yet clearly visible badge or label in the HTML showing the model name "
                 "and effort level (read `model` and `sampling.effort`/`sampling.thinking` from `tools/run.json`)."
             )
+    if is_anim:
+        return (
+            f"You are one parallel scene-director agent in the Voxel Animation Benchmark, assigned strictly to scenario `{wid}` ({world['title']}). "
+            f"Read `{wid}/prompt.md` and `AGENTS.md`. {extra}{creative_note}{seed_note}{badge_note} "
+            f"Ensure the animation plays continuously and smoothly on load (verified across multiple timestamps by `tools/verify.py`) and avoid visual flickering "
+            f"(eliminate z-fighting from coplanar voxel faces, shadow shimmering, depth-sorting glitches, and harsh strobing). "
+            f"Do NOT edit any other world's files, shared engine files, `index.html`, `worlds.json`, or any `prompt.md`.{pass_note}{workflow_note}"
+        )
     return (
         f"You are one parallel scene-author agent in the Voxel Art Benchmark, assigned strictly to world `{wid}` ({world['title']}). "
         f"Read `{wid}/prompt.md` and `AGENTS.md`. {extra}{creative_note}{seed_note}{badge_note} "
@@ -805,7 +1179,8 @@ def build_command(
     session_dir=None,
     session_id=None,
 ):
-    if backend == "pi":
+    bk = str(backend or "").strip().lower()
+    if bk == "pi":
         cmd = ["pi", "--mode", "json"]
         if provider:
             cmd.extend(["--provider", provider])
@@ -821,7 +1196,269 @@ def build_command(
             cmd.extend(["--session-id", sanitize_pi_session_id(session_id)])
         cmd.append(prompt)
         return cmd
+    if bk == "codex":
+        cmd = [
+            "codex", "exec", "--json", "--skip-git-repo-check", "--trust",
+            "--dangerously-bypass-approvals-and-sandbox", "-c", 'approval_policy="never"',
+        ]
+        if model:
+            cmd.extend(["-m", model])
+        if thinking and thinking not in ("off", "none"):
+            effort_map = {"minimal": "low", "low": "low", "medium": "medium", "high": "high", "xhigh": "xhigh", "max": "xhigh"}
+            mapped = effort_map.get(thinking)
+            if mapped:
+                cmd.extend(["-c", f'model_reasoning_effort="{mapped}"'])
+        cmd.append(prompt)
+        return cmd
+    if bk == "claude":
+        cmd = [
+            "claude", "-p", "--output-format", "stream-json", "--verbose",
+            "--include-partial-messages", "--dangerously-skip-permissions",
+        ]
+        if model:
+            cmd.extend(["--model", model])
+        cmd.append(prompt)
+        return cmd
+    if bk == "agy":
+        cmd = [
+            "agy", "-p", prompt, "--output-format", "stream-json",
+            "--mode", "auto", "--dangerously-skip-permissions",
+        ]
+        if model:
+            cmd.extend(["--model", model])
+        if thinking:
+            effort_map = {"off": "none", "minimal": "low", "low": "low", "medium": "medium", "high": "high", "xhigh": "xhigh", "max": "max"}
+            mapped = effort_map.get(thinking)
+            if mapped:
+                cmd.extend(["--effort", mapped])
+        return cmd
+    if bk == "gemini":
+        cmd = ["gemini", "-p", prompt, "--output-format", "stream-json", "--yolo", "--skip-trust"]
+        if model:
+            cmd.extend(["-m", model])
+        return cmd
     raise ValueError(f"Unsupported backend: {backend!r} (supported: {', '.join(SUPPORTED_BACKENDS)})")
+
+
+_CONN_TEST_PROMPT = (
+    "Connection test: do NOT run any tools, shell commands, or edit any files. "
+    "Reply with ONLY the single word: PONG"
+)
+
+
+def _kill_process_group(proc, grace_s=1.0):
+    if not proc or proc.poll() is not None:
+        return
+    try:
+        pgid = os.getpgid(proc.pid)
+    except Exception:
+        pgid = None
+    try:
+        if pgid is not None:
+            os.killpg(pgid, signal.SIGTERM)
+        else:
+            proc.terminate()
+    except OSError:
+        return
+    deadline = time.monotonic() + grace_s
+    while time.monotonic() < deadline:
+        if proc.poll() is not None:
+            return
+        time.sleep(0.05)
+    if proc.poll() is None:
+        try:
+            if pgid is not None:
+                os.killpg(pgid, signal.SIGKILL)
+            else:
+                proc.kill()
+        except OSError:
+            pass
+        try:
+            proc.wait(timeout=1.0)
+        except Exception:
+            pass
+
+
+def test_engine_connection(
+    backend,
+    model="",
+    provider="",
+    thinking="",
+    sampling=None,
+    timeout_s=45.0,
+):
+    """Run a fast, side-effect-free live ping against the configured CLI + model before launching."""
+    bk = str(backend or "").strip().lower()
+    if bk not in SUPPORTED_BACKENDS:
+        raise ValueError(f"Unsupported backend: {bk!r} (supported: {', '.join(SUPPORTED_BACKENDS)})")
+    mod = str(model or "").strip()
+    prov = str(provider or "").strip()
+    think = str(thinking or "").strip().lower()
+    timeout_s = max(5.0, min(90.0, float(timeout_s or 45.0)))
+    t0 = time.monotonic()
+
+    if bk == "demo":
+        return {
+            "ok": True,
+            "backend": "demo",
+            "model": mod or "Demo Voxel Simulator",
+            "provider": "",
+            "thinking": think,
+            "binary": "built-in",
+            "latency_ms": max(1, int(round((time.monotonic() - t0) * 1000))),
+            "reply": "PONG (demo simulator ready)",
+            "usage": {"output": 1, "input": 1, "cache": 0},
+            "error": "",
+            "exit_code": 0,
+        }
+
+    sp = _cli_search_path()
+    binary = shutil.which(bk, path=sp)
+    if not binary:
+        return {
+            "ok": False,
+            "backend": bk,
+            "model": mod,
+            "provider": prov,
+            "thinking": think,
+            "binary": "",
+            "latency_ms": int(round((time.monotonic() - t0) * 1000)),
+            "reply": "",
+            "usage": None,
+            "error": f"{bk} CLI not found on PATH",
+            "exit_code": 127,
+        }
+
+    if bk == "pi" and think and think not in VALID_THINKING:
+        return {
+            "ok": False,
+            "backend": bk,
+            "model": mod,
+            "provider": prov,
+            "thinking": think,
+            "binary": binary,
+            "latency_ms": int(round((time.monotonic() - t0) * 1000)),
+            "reply": "",
+            "usage": None,
+            "error": f"Unsupported thinking level for pi: {think!r}",
+            "exit_code": 2,
+        }
+
+    world_stub = {"id": "connection-test", "title": "Connection Test"}
+    samp = sampling if isinstance(sampling, dict) else {}
+    env = dict(os.environ)
+    env["PATH"] = sp
+    if mod:
+        env["VOXEL_MODEL"] = mod
+    if think:
+        env["VOXEL_THINKING"] = think
+        env["VOXEL_EFFORT"] = think
+    if samp.get("temperature") is not None:
+        env["VOXEL_TEMPERATURE"] = str(samp["temperature"])
+    if samp.get("top_p") is not None:
+        env["VOXEL_TOP_P"] = str(samp["top_p"])
+    if samp.get("top_k") is not None:
+        env["VOXEL_TOP_K"] = str(samp["top_k"])
+
+    reply_chunks = []
+    error_msgs = []
+    raw_lines = []
+    usage = None
+    timed_out = False
+    exit_code = None
+
+    with tempfile.TemporaryDirectory(prefix="voxel-conn-test-") as tmp_dir:
+        cmd = build_command(
+            bk,
+            _CONN_TEST_PROMPT,
+            world_stub,
+            ROOT,
+            model=mod,
+            provider=prov,
+            thinking=think,
+            sampling=samp or None,
+            session_dir=tmp_dir,
+        )
+        proc = subprocess.Popen(
+            cmd,
+            cwd=tmp_dir,
+            env=env,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
+            bufsize=1,
+            start_new_session=True,
+        )
+
+        def _drain():
+            nonlocal usage
+            assert proc.stdout is not None
+            try:
+                for raw_line in proc.stdout:
+                    s = raw_line.strip()
+                    if s:
+                        raw_lines.append(s[:400])
+                    ev = parse_stream_event(raw_line, json_only=True)
+                    if ev.get("error"):
+                        error_msgs.append(str(ev["error"]).strip())
+                    elif ev["kind"] == "error" and ev["text"]:
+                        error_msgs.append(ev["text"].strip())
+                    elif ev["kind"] == "delta" and ev["text"]:
+                        reply_chunks.append(ev["text"])
+                    if ev.get("usage"):
+                        usage = ev["usage"]
+            finally:
+                try:
+                    proc.stdout.close()
+                except Exception:
+                    pass
+
+        reader = threading.Thread(target=_drain, daemon=True)
+        reader.start()
+        try:
+            exit_code = proc.wait(timeout=timeout_s)
+        except subprocess.TimeoutExpired:
+            timed_out = True
+            _kill_process_group(proc, grace_s=1.0)
+            exit_code = proc.poll()
+        reader.join(timeout=2.0)
+
+    latency_ms = int(round((time.monotonic() - t0) * 1000))
+    reply_text = "".join(reply_chunks).strip()
+    if len(reply_text) > 160:
+        reply_text = reply_text[:157] + "…"
+
+    err_text = ""
+    if timed_out:
+        err_text = f"Timed out after {int(round(timeout_s))}s waiting for {bk} response"
+    elif error_msgs:
+        err_text = error_msgs[-1][:300]
+    elif exit_code != 0:
+        diag = ""
+        for ln in reversed(raw_lines):
+            low = ln.lower()
+            if any(k in low for k in ("error", "invalid", "not supported", "not found", "unauthorized", "denied", "failed", "exception")):
+                diag = ln
+                break
+        if not diag and raw_lines:
+            diag = raw_lines[-1]
+        err_text = diag[:300] if diag else f"{bk} exited with code {exit_code}"
+
+    ok = (not timed_out) and (exit_code == 0) and (not error_msgs)
+    return {
+        "ok": ok,
+        "backend": bk,
+        "model": mod,
+        "provider": prov,
+        "thinking": think,
+        "binary": binary,
+        "latency_ms": latency_ms,
+        "reply": reply_text or ("OK" if ok else ""),
+        "usage": usage,
+        "error": err_text,
+        "exit_code": exit_code,
+    }
 
 
 def _safe_int(val):
@@ -1159,6 +1796,13 @@ class AgentSlot:
         self.index = world["index"]
         self.title = world["title"]
         self.tag = world.get("tag", "Voxel")
+        self.kind = str(world.get("kind") or "art").strip().lower()
+        self.custom = bool(world.get("custom"))
+        self.prompt = str(world.get("prompt") or "").strip() if self.custom else ""
+        self.backend = str(world.get("backend") or "").strip().lower()
+        self.model = str(world.get("model") or "").strip()
+        self.provider = str(world.get("provider") or "").strip()
+        self.thinking = str(world.get("thinking") or "").strip().lower()
         self.role = world.get("role") or "scene"  # scene | engine
         self.status = "queued"  # queued | coding | paused | done | error | stopped
         self.started_at = None
@@ -1512,6 +2156,14 @@ class AgentSlot:
                 "index": self.index,
                 "title": self.title,
                 "tag": self.tag,
+                "kind": self.kind,
+                "custom": self.custom,
+                "prompt": self.prompt,
+                "backend": self.backend,
+                "engine_label": ENGINE_LABELS.get(self.backend, self.backend) if self.backend else "",
+                "model": self.model,
+                "provider": self.provider,
+                "thinking": self.thinking,
                 "role": self.role,
                 "status": self.status,
                 "started_at": self.started_at,
@@ -1576,12 +2228,19 @@ class ArenaManager:
         self.run_id = ""
         self.run_dir = None
         self.model = ""
+        self.explicit_model = ""
+        self.is_multi_engine = False
+        self.is_demo_run = False
         self.export_model = ""
         self.provider = ""
         self.thinking = ""
         self.hardware = ""
         self.backend = "pi"
         self.mode = "fixed-engine"
+        self.track = catalog.DEFAULT_TRACK
+        self.custom_prompt = ""
+        self.custom_title = ""
+        self.custom_kind = "art"
         self.prompt_style = catalog.DEFAULT_PROMPT_STYLE
         self.sampling = {}
         self.max_passes = DEFAULT_MAX_PASSES
@@ -1665,8 +2324,11 @@ class ArenaManager:
         self._closed.set()
 
     def catalog_worlds(self):
-        # Arena supports up to MAX_AGENTS (24) worlds
+        # Arena supports up to MAX_AGENTS (24) art worlds
         return catalog.load_catalog(self.root).get("worlds", [])[:MAX_AGENTS]
+
+    def catalog_animations(self):
+        return catalog.load_catalog(self.root).get("animations", [])[:MAX_AGENTS]
 
     def aggregate_snapshot(self, include_logs=False):
         now_mono = time.monotonic()
@@ -1783,6 +2445,10 @@ class ArenaManager:
             "hardware": hardware,
             "backend": backend,
             "mode": mode,
+            "track": self.track,
+            "custom_prompt": self.custom_prompt,
+            "custom_title": self.custom_title,
+            "custom_kind": self.custom_kind,
             "phase": self.phase,
             "prompt_style": prompt_style,
             "sampling": sampling,
@@ -1835,6 +2501,7 @@ class ArenaManager:
             "thinking": snap["thinking"],
             "backend": snap["backend"],
             "mode": snap["mode"],
+            "track": snap["track"],
             "phase": snap["phase"],
             "prompt_style": snap["prompt_style"],
             "running": snap["running"],
@@ -1859,16 +2526,31 @@ class ArenaManager:
         if count < 1 or count > MAX_AGENTS:
             raise ValueError(f"Agent count must be between 1 and {MAX_AGENTS}")
         backend = str(params.get("backend", "pi")).strip().lower()
-        if backend not in SUPPORTED_BACKENDS:
+        if backend not in SUPPORTED_BACKENDS and backend != "multi":
             raise ValueError(f"Unsupported backend: {backend!r} (supported: {', '.join(SUPPORTED_BACKENDS)})")
         mode = str(params.get("mode", "fixed-engine")).strip().lower()
         if mode not in catalog.VALID_MODES:
             raise ValueError(f"Unsupported mode: {mode}")
         prompt_style = str(params.get("prompt_style") or catalog.DEFAULT_PROMPT_STYLE).strip().lower()
+        if prompt_style == "open":
+            prompt_style = "creative"
+        elif prompt_style == "directed":
+            prompt_style = "standard"
         if prompt_style not in catalog.VALID_PROMPT_STYLES:
             raise ValueError(f"Unsupported prompt_style: {prompt_style}")
+        track = str(params.get("track") or catalog.DEFAULT_TRACK).strip().lower()
+        if track not in catalog.VALID_TRACKS:
+            raise ValueError(f"Unsupported track: {track!r} (supported: {', '.join(catalog.VALID_TRACKS)})")
+        custom_prompt = str(params.get("custom_prompt") or "").strip()
+        custom_title = str(params.get("custom_title") or "").strip()
+        custom_kind = str(params.get("custom_kind") or ("animation" if track == "animation" else "art")).strip().lower()
+        if custom_kind not in catalog.VALID_KINDS:
+            raise ValueError(f"Unsupported custom_kind: {custom_kind!r}")
+        if track == "custom" and not custom_prompt and not params.get("worlds"):
+            raise ValueError("Enter a custom prompt before launching")
 
-        model = str(params.get("model") or ("Demo 16x Voxel Cluster" if backend == "demo" else "Local Model")).strip()
+        explicit_model = str(params.get("model") or "").strip()
+        model = explicit_model or ("Demo 16x Voxel Cluster" if backend == "demo" else ("Multi-Engine Race" if backend == "multi" else "Local Model"))
         export_model = str(params.get("export_model") or "").strip()
         provider = str(params.get("provider") or "").strip()
         model_defaults = catalog.resolve_model_defaults(model)
@@ -1923,17 +2605,67 @@ class ArenaManager:
             auto_finalize = auto_finalize.lower() not in ("0", "false", "no", "off")
         else:
             auto_finalize = bool(auto_finalize)
-        select = params.get("worlds") or None
+        select = params.get("lanes") or params.get("scenarios") or params.get("worlds") or None
         if isinstance(select, str):
             select = [p.strip() for p in select.split(",") if p.strip()] or None
         seeds = params.get("seeds") if isinstance(params.get("seeds"), list) else None
 
         self.stop_all()
 
-        all_w = self.catalog_worlds()
-        selected = catalog.select_worlds(all_w, count=count, select=select, allow_duplicates=True, seeds=seeds)
+        cat = catalog.load_catalog(self.root)
+        combined_w = catalog.all_catalog_worlds(cat)
+        if custom_prompt and not select:
+            base_custom = catalog.make_custom_world(custom_prompt, title=custom_title, kind=custom_kind)
+            select = [dict(base_custom) for _ in range(count)]
+            track = "custom"
+        elif track == "animation" and not select:
+            anims = cat.get("animations") or []
+            if not anims:
+                raise ValueError("No animation scenarios defined in worlds.json")
+            select = [anims[i % len(anims)]["id"] for i in range(count)]
+
+        if select:
+            selected = catalog.select_worlds(combined_w, count=count, select=select, allow_duplicates=True, seeds=seeds)
+        else:
+            selected = catalog.select_worlds(self.catalog_worlds(), count=count, select=None, allow_duplicates=True, seeds=seeds)
         if len(selected) > MAX_AGENTS:
             selected = selected[:MAX_AGENTS]
+
+        lane_backends = []
+        for w in selected:
+            raw_sbk = str(w.get("backend") or "").strip().lower()
+            if raw_sbk:
+                if raw_sbk not in SUPPORTED_BACKENDS:
+                    raise ValueError(f"Unsupported per-lane backend: {raw_sbk!r}")
+                lbk = raw_sbk
+            else:
+                lbk = "pi" if backend == "multi" else backend
+                w["backend"] = lbk
+            lane_backends.append(lbk)
+
+        lead_param = params.get("lead") if isinstance(params.get("lead"), dict) else {}
+        default_lead_bk = lane_backends[0] if lane_backends else ("pi" if backend == "multi" else backend)
+        lead_backend = str(
+            lead_param.get("backend")
+            or lead_param.get("engine")
+            or params.get("lead_backend")
+            or default_lead_bk
+        ).strip().lower()
+        if mode == "studio" and lead_backend not in SUPPORTED_BACKENDS:
+            raise ValueError(f"Unsupported studio lead backend: {lead_backend!r} (supported: {', '.join(SUPPORTED_BACKENDS)})")
+        lead_model = str(lead_param.get("model") or params.get("lead_model") or "").strip()
+        lead_provider = str(lead_param.get("provider") or params.get("lead_provider") or "").strip()
+        lead_thinking = str(lead_param.get("thinking") or lead_param.get("effort") or params.get("lead_thinking") or "").strip().lower()
+
+        all_demo = all(lbk == "demo" for lbk in lane_backends) and (mode != "studio" or lead_backend == "demo")
+        distinct_engines = sorted(set(lane_backends) | ({lead_backend} if mode == "studio" else set()))
+        is_multi_engine = (backend == "multi") or (len(distinct_engines) > 1)
+        if len(distinct_engines) > 1 and not explicit_model:
+            model = " vs ".join(ENGINE_LABELS.get(e, e) for e in distinct_engines)
+        elif not explicit_model and len(distinct_engines) == 1 and distinct_engines[0] != "demo":
+            slot_models = [w.get("model") for w in selected if w.get("model")]
+            if slot_models and len(set(slot_models)) == 1:
+                model = slot_models[0]
 
         raw_parallel = params.get("parallel")
         if raw_parallel in (None, ""):
@@ -1943,7 +2675,7 @@ class ArenaManager:
         if raw_parallel in (None, ""):
             raw_parallel = params.get("concurrency")
         if raw_parallel in (None, "", 0):
-            parallel_agents = min(DEFAULT_PARALLEL, len(selected))
+            parallel_agents = len(selected) if len(distinct_engines) > 1 else min(DEFAULT_PARALLEL, len(selected))
         else:
             parallel_agents = int(raw_parallel)
             if parallel_agents < 1 or parallel_agents > MAX_AGENTS:
@@ -1952,11 +2684,12 @@ class ArenaManager:
 
         ts_slug = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S")
         mode_slug = "fixed" if mode == "fixed-engine" else mode
-        raw_name = str(params.get("run_name") or f"arena-{len(selected)}w-{mode_slug}-{ts_slug}").strip()
+        track_suffix = "a" if track == "animation" else ("c" if track == "custom" else "w")
+        raw_name = str(params.get("run_name") or f"arena-{len(selected)}{track_suffix}-{mode_slug}-{ts_slug}").strip()
         run_name = "".join(ch if (ch.isalnum() or ch in "-_") else "-" for ch in raw_name)[:79] or f"arena-{ts_slug}"
 
         run_dir = None
-        if backend != "demo":
+        if not all_demo:
             dest_root = self.root / "runs"
             dir_lock = self._run_dir_lock or contextlib.nullcontext()
             with dir_lock:
@@ -1980,6 +2713,10 @@ class ArenaManager:
                     max_passes=max_passes,
                     dest_root=dest_root,
                     export_model=export_model,
+                    track=track,
+                    custom_prompt=custom_prompt,
+                    custom_title=custom_title,
+                    custom_kind=custom_kind,
                 )
             run_name = candidate
             tl_dir = run_dir / ".captures" / "run"
@@ -2012,14 +2749,19 @@ class ArenaManager:
             sc.slot_idx = i
         lead_slot = None
         if mode == "studio":
+            lead_eng_label = ENGINE_LABELS.get(lead_backend, lead_backend)
             lead_slot = AgentSlot(
                 {
                     "id": STUDIO_ENGINE_ID,
                     "base_id": STUDIO_ENGINE_ID,
                     "index": "00",
-                    "title": "Lead Engine Architect",
+                    "title": f"Lead Engine Architect · {lead_eng_label}" if is_multi_engine and lead_eng_label else "Lead Engine Architect",
                     "tag": "Phase 0 · Shared Engine",
                     "role": "engine",
+                    "backend": lead_backend,
+                    "model": lead_model,
+                    "provider": lead_provider,
+                    "thinking": lead_thinking,
                 }
             )
             slots = [lead_slot] + scene_slots
@@ -2029,12 +2771,19 @@ class ArenaManager:
             self.run_id = run_name
             self.run_dir = run_dir
             self.model = model
+            self.explicit_model = explicit_model
+            self.is_multi_engine = is_multi_engine
+            self.is_demo_run = all_demo
             self.export_model = export_model
             self.provider = provider
             self.thinking = thinking
             self.hardware = hardware
             self.backend = backend
             self.mode = mode
+            self.track = track
+            self.custom_prompt = custom_prompt
+            self.custom_title = custom_title
+            self.custom_kind = custom_kind
             self.phase = "engine" if mode == "studio" else "scenes"
             self.prompt_style = prompt_style
             self.sampling = sampling_cfg
@@ -2120,7 +2869,7 @@ class ArenaManager:
             self._work_cond.notify_all()
 
     def _update_studio_timeline_ready(self, ready_iso):
-        if self.backend == "demo" or not self.run_dir:
+        if self.is_demo_run or (self.backend == "demo" and not any(s.backend and s.backend != "demo" for s in self.slots)) or not self.run_dir:
             return
         tl_path = Path(self.run_dir) / ".captures" / "run" / "timeline.json"
         try:
@@ -2603,7 +3352,8 @@ class ArenaManager:
         self.broadcast("agent", slot.to_dict(include_logs=False))
 
         try:
-            if self.backend == "demo":
+            eff_backend = slot.backend or self.backend
+            if eff_backend == "demo":
                 self._run_demo_slot(slot, slot_idx)
             else:
                 self._run_subprocess_slot(slot)
@@ -2644,11 +3394,13 @@ class ArenaManager:
             start_step = slot.demo_step
             resumed = slot.resume_count > 0
         seed_flag = f" --seed {slot.seed}" if slot.seed is not None else ""
+        slot_bk = slot.backend or self.backend
+        model_flag = f" --model {slot.model}" if slot.model else ""
         role_flag = " --phase engine" if is_engine else f" --world {slot.id}"
         if resumed:
             self._append_log(slot, f"[resume] Resuming demo agent at step {start_step + 1}/{total_steps} (resume #{slot.resume_count})…")
         else:
-            self._append_log(slot, f"$ {self.backend}{role_flag} --mode {self.mode} --prompt-style {self.prompt_style}{seed_flag}")
+            self._append_log(slot, f"$ {slot_bk}{role_flag}{model_flag} --mode {self.mode} --prompt-style {self.prompt_style}{seed_flag}")
         offset = 0 if is_engine else (slot_idx % len(snippets))
         for step in range(start_step, total_steps):
             if self.stop_event.is_set() or slot.status in ("stopped", "paused"):
@@ -2726,7 +3478,8 @@ class ArenaManager:
 
     def _missing_deliverable(self, slot):
         """Return expected deliverable relative path(s) if missing/empty, else None."""
-        if self.backend == "demo" or not self.run_dir:
+        slot_backend = (slot.backend or self.backend or "pi").strip().lower()
+        if slot_backend == "demo" or not self.run_dir:
             return None
         base = Path(self.run_dir)
         if slot.role == "engine":
@@ -2777,14 +3530,30 @@ class ArenaManager:
             self.stop_event.wait(min(0.25, max(0.01, rem)))
         return not self.stop_event.is_set()
 
+    def _resolve_slot_cli_model(self, slot):
+        """Return the real CLI model flag for a slot, or '' to use that CLI's own default.
+
+        Never leaks synthetic run labels (like 'Agy vs Codex' or 'Local Model') into CLI flags.
+        """
+        if slot.model:
+            return slot.model
+        slot_backend = (slot.backend or self.backend or "pi").strip().lower()
+        if self.explicit_model and not self.is_multi_engine and slot_backend == self.backend:
+            return self.explicit_model
+        return ""
+
     def _run_subprocess_slot(self, slot):
+        eff_backend = (slot.backend or self.backend or "pi").strip().lower()
+        eff_model = self._resolve_slot_cli_model(slot)
+        eff_provider = slot.provider or (self.provider if eff_backend == "pi" else "")
+        eff_thinking = slot.thinking or self.thinking
         effort = (
-            self.thinking
+            eff_thinking
             or str(self.sampling.get("effort") or "").strip()
             or str(self.sampling.get("thinking") or "").strip()
         )
         sess_dir = None
-        if self.backend == "pi" and self.run_dir:
+        if eff_backend == "pi" and self.run_dir:
             sess_dir = Path(self.run_dir) / ".captures" / "agents" / slot.id / "pi-sessions"
             sess_dir.mkdir(parents=True, exist_ok=True)
 
@@ -2793,7 +3562,7 @@ class ArenaManager:
         last_retry_reason = ""
         last_retry_kind = ""  # "" | "transient" | "length"
         rotated_fresh = False
-        active_thinking = self.thinking
+        active_thinking = eff_thinking
 
         while True:
             with slot.lock:
@@ -2807,7 +3576,7 @@ class ArenaManager:
 
             sess_id = None
             has_saved_session = False
-            if self.backend == "pi" and sess_dir is not None:
+            if eff_backend == "pi" and sess_dir is not None:
                 raw_sid = f"{slot.id}-r{session_gen}" if session_gen > 0 else slot.id
                 sess_id = sanitize_pi_session_id(raw_sid)
                 matching_jsonls = [p for p in sess_dir.glob("*.jsonl") if sess_id in p.name]
@@ -2885,15 +3654,16 @@ class ArenaManager:
                     self._append_log(slot, f"[resume] Resuming saved Pi session (resume #{resume_count})…")
             elif slot.role == "engine":
                 scene_worlds = [s.world for s in self.slots if s.role != "engine"]
-                display_model = self.export_model or self.model
+                display_model = self.export_model or eff_model or ENGINE_LABELS.get(eff_backend, eff_backend)
                 prompt = build_studio_engine_prompt(
                     scene_worlds,
                     prompt_style=self.prompt_style,
                     model=display_model,
                     effort=effort,
+                    kind=self.custom_kind if self.track in ("animation", "custom") else "art",
                 )
             else:
-                display_model = self.export_model or self.model
+                display_model = self.export_model or eff_model or ENGINE_LABELS.get(eff_backend, eff_backend)
                 prompt = build_worker_prompt(
                     slot.world,
                     self.mode,
@@ -2904,12 +3674,12 @@ class ArenaManager:
                 )
 
             cmd = build_command(
-                self.backend,
+                eff_backend,
                 prompt,
                 slot.world,
                 self.run_dir,
-                self.model,
-                provider=self.provider,
+                eff_model,
+                provider=eff_provider,
                 thinking=active_thinking,
                 sampling=self.sampling,
                 session_dir=sess_dir,
@@ -2918,7 +3688,8 @@ class ArenaManager:
             self._append_log(slot, f"$ {' '.join(shlex.quote(c) for c in cmd[:4])} ...")
 
             env = dict(os.environ)
-            env["VOXEL_MODEL"] = self.model
+            env["PATH"] = _cli_search_path()
+            env["VOXEL_MODEL"] = eff_model
             if self.export_model:
                 env["VOXEL_EXPORT_MODEL"] = self.export_model
             env["VOXEL_TRACE"] = self.run_id
@@ -2934,7 +3705,9 @@ class ArenaManager:
                 env["VOXEL_TOP_P"] = str(self.sampling["top_p"])
             if self.sampling.get("top_k") is not None:
                 env["VOXEL_TOP_K"] = str(self.sampling["top_k"])
-            if self.thinking:
+            if eff_thinking:
+                env["VOXEL_THINKING"] = eff_thinking
+            elif self.thinking:
                 env["VOXEL_THINKING"] = self.thinking
             if effort:
                 env["VOXEL_EFFORT"] = effort
@@ -2961,7 +3734,7 @@ class ArenaManager:
                 self._kill_proc_group(proc, grace_s=0.5)
                 return
 
-            json_only = self.backend == "pi"
+            json_only = eff_backend in ("pi", "codex", "claude", "agy", "gemini")
             assert proc.stdout is not None
             try:
                 for raw_line in proc.stdout:
@@ -3008,7 +3781,7 @@ class ArenaManager:
 
             # Automatic retry on transient timeout / network / provider-overload errors
             max_retries = max(0, int(getattr(self, "max_retries", DEFAULT_MAX_RETRIES)))
-            if self.backend == "pi" and err_msg and is_transient_agent_error(err_msg) and retry_count < max_retries:
+            if eff_backend == "pi" and err_msg and is_transient_agent_error(err_msg) and retry_count < max_retries:
                 next_retry = retry_count + 1
                 is_to = is_timeout_agent_error(err_msg)
                 consecutive_timeouts = (consecutive_timeouts + 1) if is_to else 0
@@ -3047,7 +3820,7 @@ class ArenaManager:
 
             # Auto-continue when a reasoning turn was truncated at max_tokens (stopReason="length")
             # before emitting a tool call to create the deliverable.
-            if self.backend == "pi" and not err_msg and missing_rel and last_stop_reason == "length" and retry_count < max_retries:
+            if eff_backend == "pi" and not err_msg and missing_rel and last_stop_reason == "length" and retry_count < max_retries:
                 next_retry = retry_count + 1
                 consecutive_length_stops += 1
                 consecutive_timeouts = 0
@@ -3106,20 +3879,23 @@ class ArenaManager:
             return
 
     def _persist_slot_timing(self, slot):
-        if self.backend == "demo" or not self.run_dir:
+        if self.is_demo_run or (self.backend == "demo" and not any(s.backend and s.backend != "demo" for s in self.slots)) or not self.run_dir:
             return
         agent_dir = self.run_dir / ".captures" / "agents" / slot.id
         agent_dir.mkdir(parents=True, exist_ok=True)
         timing_path = agent_dir / "timing.json"
+        slot_bk = slot.backend or self.backend
         if not timing_path.exists():
             timing_path.write_text(
                 json.dumps(
                     {
                         "scene": slot.id,
+                        "backend": slot_bk,
+                        "model": slot.model or "",
                         "started_at": slot.started_at,
                         "finished_at": slot.finished_at,
                         "iterations": max(1, slot.passes),
-                        "notes": f"Recorded by tools/arena.py ({self.backend})",
+                        "notes": f"Recorded by tools/arena.py ({slot_bk})",
                     },
                     indent=2,
                 )
@@ -3129,7 +3905,7 @@ class ArenaManager:
         self._persist_run_telemetry()
 
     def _persist_run_telemetry(self):
-        if self.backend == "demo" or not self.run_dir:
+        if self.is_demo_run or (self.backend == "demo" and not any(s.backend and s.backend != "demo" for s in self.slots)) or not self.run_dir:
             return
         tel_path = self.run_dir / ".captures" / "run" / "agent-telemetry.json"
         tel_path.parent.mkdir(parents=True, exist_ok=True)
@@ -3293,12 +4069,34 @@ class ArenaManager:
             tel = tel_by_id.get(wid) or {}
             ver = _safe_read_json(verified_dir / f"{wid}.json") or {}
 
+            is_custom_slot = bool(sp.get("custom")) or (str(run_cfg.get("track") or "") == "custom")
+            slot_prompt = str(sp.get("prompt") or (run_cfg.get("custom_prompt") if is_custom_slot else "") or "").strip()
+            if is_custom_slot and not slot_prompt:
+                pfile = run_dir / wid / "prompt.md"
+                if pfile.is_file():
+                    try:
+                        raw_md = pfile.read_text(encoding="utf-8").strip()
+                        lines = raw_md.splitlines()
+                        if lines and lines[0].lstrip().startswith("#"):
+                            raw_md = "\n".join(lines[1:]).strip()
+                        raw_md = re.sub(r"\n+---\n+\*\*Variant Seed:.*$", "", raw_md, flags=re.S).strip()
+                        slot_prompt = raw_md
+                    except Exception:
+                        pass
+
             world_meta = {
                 "id": wid,
                 "base_id": base_id,
                 "index": str(sc.get("index") or cw.get("index") or f"{idx + 1:02d}"),
                 "title": str(sc.get("title") or sp.get("title") or cw.get("title") or wid.replace("-", " ").title()),
                 "tag": str(cw.get("tag") or "Voxel"),
+                "kind": str(sp.get("kind") or cw.get("kind") or ("animation" if run_cfg.get("track") == "animation" else "art")),
+                "custom": is_custom_slot,
+                "prompt": slot_prompt,
+                "backend": str(sp.get("backend") or sc.get("backend") or ""),
+                "model": str(sp.get("model") or sc.get("model") or ""),
+                "provider": str(sp.get("provider") or sc.get("provider") or ""),
+                "thinking": str(sp.get("thinking") or sc.get("thinking") or ""),
                 "seed": sc.get("seed", sp.get("seed")),
                 "variant": sc.get("variant", sp.get("variant")),
             }
@@ -3407,17 +4205,35 @@ class ArenaManager:
             "mean_ttft_s": float(totals.get("mean_ttft_seconds") or 0.0),
         }
 
+        slot_backends = sorted({s.backend for s in slots if s.backend})
+        archived_backend = "multi" if len(slot_backends) > 1 else (slot_backends[0] if slot_backends else "pi")
         with self.lock:
             self._run_seq += 1
             self.run_id = run_id
             self.run_dir = run_dir
             self.model = model
+            self.explicit_model = model
+            self.is_multi_engine = len(slot_backends) > 1
+            self.is_demo_run = False
             self.export_model = export_model
             self.provider = str(sampling.get("provider") or "")
             self.thinking = str(sampling.get("thinking") or sampling.get("effort") or "")
             self.hardware = hardware
-            self.backend = "pi"
+            self.backend = archived_backend
             self.mode = mode
+            first_custom_slot = next((s for s in slots if s.custom and s.prompt), None)
+            self.track = str(run_cfg.get("track") or ("animation" if any(s.kind == "animation" for s in slots) else catalog.DEFAULT_TRACK))
+            self.custom_prompt = str(run_cfg.get("custom_prompt") or (first_custom_slot.prompt if first_custom_slot else "") or "").strip()
+            self.custom_title = str(
+                run_cfg.get("custom_title")
+                or (re.sub(r"\s+#\d+$", "", re.sub(r"\s+·\s+[^·]+$", "", first_custom_slot.title)) if first_custom_slot else "")
+                or ""
+            ).strip()
+            self.custom_kind = str(
+                run_cfg.get("custom_kind")
+                or run_cfg.get("kind")
+                or (first_custom_slot.kind if first_custom_slot else ("animation" if self.track == "animation" else "art"))
+            ).strip().lower()
             self.prompt_style = prompt_style
             self.sampling = sampling
             self.parallel_agents = parallel_agents
@@ -3520,7 +4336,7 @@ class ArenaManager:
         target_dir = Path(run_dir).resolve() if run_dir else (Path(self.run_dir).resolve() if self.run_dir else None)
         if not target_dir or not target_dir.is_dir():
             raise ValueError("No active run directory to finalize")
-        if self.backend == "demo" and run_dir is None:
+        if self.backend == "demo" and not any((s.backend and s.backend != "demo") for s in self.slots) and run_dir is None:
             raise ValueError("Demo mode does not generate real scenes to finalize")
         with self.lock:
             if export_model is not None:
@@ -3868,6 +4684,37 @@ class ArenaHub:
     def catalog_worlds(self):
         return self.get_session().catalog_worlds()
 
+    def catalog_animations(self):
+        return self.get_session().catalog_animations()
+
+    def list_custom_prompts(self):
+        return catalog.load_saved_custom_prompts(self.root)
+
+    def save_custom_prompt(self, prompt_text, *, title="", prompt_id="", kind="art"):
+        with self.lock:
+            saved = catalog.save_custom_prompt(
+                prompt_text,
+                title=title,
+                prompt_id=prompt_id,
+                kind=kind,
+                root=self.root,
+            )
+            prompts = catalog.load_saved_custom_prompts(self.root)
+        self.broadcast("custom_prompts", {"prompts": prompts})
+        return {"ok": True, "prompt": saved, "prompts": prompts}
+
+    def delete_custom_prompt(self, prompt_id):
+        pid = str(prompt_id or "").strip()
+        if not pid:
+            raise ValueError("Custom prompt id is required")
+        with self.lock:
+            removed = catalog.delete_saved_custom_prompt(pid, root=self.root)
+            if not removed:
+                raise FileNotFoundError(f"Saved custom prompt not found: {pid!r}")
+            prompts = catalog.load_saved_custom_prompts(self.root)
+        self.broadcast("custom_prompts", {"prompts": prompts})
+        return {"ok": True, "id": pid, "prompts": prompts}
+
     def start_run(self, params, session_id=None):
         sid = session_id or (params.get("session_id") if isinstance(params, dict) else None)
         sess = self.get_session(sid)
@@ -4138,7 +4985,76 @@ class ArenaHub:
         self.broadcast("sessions", self.list_sessions())
         return snap
 
+    def delete_local_run(self, raw_path):
+        root_res = Path(self.root).resolve()
+        runs_dir = (root_res / "runs").resolve()
+        raw = str(raw_path or "").strip().strip("/")
+        if not raw or ".." in Path(raw).parts:
+            raise ValueError(f"Invalid run path: {raw_path!r}")
+        if raw.startswith("examples/"):
+            raise ValueError("Cannot delete curated example runs under examples/")
+        target = ((root_res / raw) if raw.startswith("runs/") else (runs_dir / raw)).resolve()
+        try:
+            rel = target.relative_to(runs_dir)
+        except ValueError:
+            raise ValueError(f"Run path must be inside runs/: {raw_path!r}")
+        if len(rel.parts) != 1 or not target.is_dir():
+            raise FileNotFoundError(f"Local run not found in runs/: {raw_path!r}")
+
+        with self.lock:
+            all_sess = list(self.sessions.values())
+        for sess in all_sess:
+            with sess.lock:
+                s_dir = Path(sess.run_dir).resolve() if sess.run_dir else None
+                in_use = s_dir == target and (
+                    sess.running or (sess.postproc or {}).get("status") == "running"
+                )
+            if in_use:
+                raise RuntimeError(f"Cannot delete {target.name!r} while it is actively running or finalizing")
+
+        deleted_rel = delete_local_run_dir(self.root, f"runs/{target.name}")
+
+        # Clear any idle session that was reviewing the deleted run
+        cleared_sessions = []
+        for sess in all_sess:
+            cleared = False
+            with sess.lock:
+                s_dir = Path(sess.run_dir).resolve() if sess.run_dir else None
+                if s_dir == target and not sess.running:
+                    sess.run_dir = None
+                    sess.run_id = ""
+                    sess.slots = []
+                    sess.slots_by_id = {}
+                    sess.archived = False
+                    sess.phase = "idle"
+                    sess.postproc = sess._empty_postproc()
+                    cleared = True
+            if cleared:
+                cleared_sessions.append(sess.session_id)
+                sess.broadcast("state", sess.aggregate_snapshot(include_logs=True))
+
+        sessions_info = self.list_sessions()
+        if cleared_sessions:
+            self.broadcast("sessions", sessions_info)
+        return {
+            "ok": True,
+            "deleted": deleted_rel,
+            "run_id": target.name,
+            "cleared_sessions": cleared_sessions,
+            **self.list_local_runs(),
+            "sessions": sessions_info,
+        }
+
     def close_all(self, grace_s=1.5):
+        stop_watch = getattr(self, "_ui_watch_stop", None)
+        if stop_watch is not None:
+            stop_watch.set()
+        with self.sub_lock:
+            for q in list(self.subscribers):
+                try:
+                    q.put_nowait(None)
+                except queue.Full:
+                    pass
         with self.lock:
             all_sess = list(self.sessions.values())
         threads = [
@@ -4149,6 +5065,25 @@ class ArenaHub:
             t.start()
         for t in threads:
             t.join(timeout=grace_s + 2.0)
+
+    def start_ui_watcher(self, interval_s=0.6):
+        """Watch arena.html / xr.js and notify connected browsers on edit without restarting Python."""
+        if getattr(self, "_ui_watch_thread", None) is not None:
+            return
+        stop_ev = threading.Event()
+        self._ui_watch_stop = stop_ev
+
+        def _loop():
+            last_mtime = _ui_asset_mtime()
+            while not stop_ev.wait(interval_s):
+                cur = _ui_asset_mtime()
+                if cur != last_mtime:
+                    last_mtime = cur
+                    self.broadcast("ui_updated", {"ui_mtime": cur, "server_boot_id": SERVER_BOOT_ID})
+
+        t = threading.Thread(target=_loop, name="arena-ui-watcher", daemon=True)
+        self._ui_watch_thread = t
+        t.start()
 
 
 def make_handler(manager, read_only_xr=False):
@@ -4505,15 +5440,22 @@ def make_handler(manager, read_only_xr=False):
                         "max_sessions": MAX_SESSIONS,
                         "backends": detect_backends(),
                         "modes": list(catalog.VALID_MODES),
+                        "tracks": list(catalog.VALID_TRACKS),
                         "prompt_styles": list(catalog.VALID_PROMPT_STYLES),
                         "model_defaults": catalog.MODEL_SAMPLING_DEFAULTS,
                         "fallback_default": catalog.FALLBACK_SAMPLING_DEFAULT,
                         "thinking_levels": list(VALID_THINKING),
                         "pi_models": load_pi_models(hub.root, hub.pi_models_path),
+                        "engine_models": load_engine_models(hub.root, hub.pi_models_path, fast_only=True),
                         "worlds": hub.catalog_worlds(),
+                        "animations": hub.catalog_animations(),
+                        "custom_prompts": hub.list_custom_prompts(),
+                        "has_anim_engine": (ROOT / "src-anim" / "frame.html").is_file(),
                         "active_session_id": sess.session_id,
                         "sessions": sessions_info,
                         "state": sess.aggregate_snapshot(include_logs=True),
+                        "server_boot_id": SERVER_BOOT_ID,
+                        "ui_mtime": _ui_asset_mtime(),
                     }
                 )
                 return
@@ -4528,6 +5470,15 @@ def make_handler(manager, read_only_xr=False):
 
             if path == "/api/comparisons":
                 self._send_json(hub.list_comparisons())
+                return
+
+            if path == "/api/custom-prompts":
+                self._send_json(
+                    {
+                        "prompts": hub.list_custom_prompts(),
+                        "path": str(catalog.custom_prompts_path(hub.root)),
+                    }
+                )
                 return
 
             if path.startswith("/comparisons/"):
@@ -4579,6 +5530,12 @@ def make_handler(manager, read_only_xr=False):
                 self._send_json(load_pi_models(hub.root, hub.pi_models_path))
                 return
 
+            if path == "/api/engine-models":
+                qs = parse_qs(parsed.query)
+                refresh = (qs.get("refresh") or ["0"])[0] in ("1", "true", "yes")
+                self._send_json(load_engine_models(hub.root, hub.pi_models_path, force_refresh=refresh))
+                return
+
             if path == "/api/state":
                 sid = self._query_session_id(parsed)
                 try:
@@ -4602,6 +5559,8 @@ def make_handler(manager, read_only_xr=False):
                 self.end_headers()
                 q = hub.subscribe()
                 try:
+                    hello_msg = f"event: hello\ndata: {json.dumps({'server_boot_id': SERVER_BOOT_ID, 'ui_mtime': _ui_asset_mtime()}, ensure_ascii=False)}\n\n"
+                    self.wfile.write(hello_msg.encode("utf-8"))
                     sessions_msg = f"event: sessions\ndata: {json.dumps(hub.list_sessions(), ensure_ascii=False)}\n\n"
                     self.wfile.write(sessions_msg.encode("utf-8"))
                     init_msg = f"event: state\ndata: {json.dumps(init_sess.aggregate_snapshot(include_logs=True), ensure_ascii=False)}\n\n"
@@ -4612,6 +5571,8 @@ def make_handler(manager, read_only_xr=False):
                             msg = q.get(timeout=15.0)
                         except queue.Empty:
                             msg = ": keepalive\n\n"
+                        if msg is None:
+                            break
                         self.wfile.write(msg.encode("utf-8"))
                         self.wfile.flush()
                 except (BrokenPipeError, ConnectionResetError, OSError):
@@ -4723,6 +5684,30 @@ def make_handler(manager, read_only_xr=False):
                     self._send_json({"error": str(exc)}, status=HTTPStatus.BAD_REQUEST)
                 return
 
+            if parsed.path == "/api/test-connection":
+                try:
+                    sampling = {}
+                    for k in ("temperature", "top_p", "top_k"):
+                        if body.get(k) is not None and body.get(k) != "":
+                            sampling[k] = body.get(k)
+                    res = test_engine_connection(
+                        backend=body.get("backend") or body.get("engine") or "",
+                        model=body.get("model") or "",
+                        provider=body.get("provider") or "",
+                        thinking=body.get("thinking") or body.get("effort") or "",
+                        sampling=sampling or None,
+                        timeout_s=body.get("timeout_s") or 45.0,
+                    )
+                    self._send_json(res)
+                except ValueError as exc:
+                    self._send_json({"ok": False, "error": str(exc)}, status=HTTPStatus.BAD_REQUEST)
+                except Exception as exc:
+                    self._send_json(
+                        {"ok": False, "error": f"{type(exc).__name__}: {exc}"},
+                        status=HTTPStatus.INTERNAL_SERVER_ERROR,
+                    )
+                return
+
             if parsed.path == "/api/start":
                 sid = body.get("session_id")
                 try:
@@ -4832,6 +5817,19 @@ def make_handler(manager, read_only_xr=False):
                     self._send_json({"error": str(exc)}, status=HTTPStatus.BAD_REQUEST)
                 return
 
+            if parsed.path == "/api/runs/delete":
+                raw_path = body.get("path") or body.get("run_id") or ""
+                try:
+                    res = hub.delete_local_run(raw_path)
+                    self._send_json(res)
+                except FileNotFoundError as exc:
+                    self._send_json({"error": str(exc)}, status=HTTPStatus.NOT_FOUND)
+                except RuntimeError as exc:
+                    self._send_json({"error": str(exc)}, status=HTTPStatus.CONFLICT)
+                except Exception as exc:
+                    self._send_json({"error": str(exc)}, status=HTTPStatus.BAD_REQUEST)
+                return
+
             if parsed.path == "/api/comparisons/create":
                 try:
                     job = hub.start_comparison(
@@ -4855,6 +5853,29 @@ def make_handler(manager, read_only_xr=False):
             if parsed.path == "/api/comparisons/delete":
                 try:
                     res = hub.delete_comparison(body.get("name") or "")
+                    self._send_json(res)
+                except FileNotFoundError as exc:
+                    self._send_json({"error": str(exc)}, status=HTTPStatus.NOT_FOUND)
+                except Exception as exc:
+                    self._send_json({"error": str(exc)}, status=HTTPStatus.BAD_REQUEST)
+                return
+
+            if parsed.path == "/api/custom-prompts/save":
+                try:
+                    res = hub.save_custom_prompt(
+                        body.get("prompt") or "",
+                        title=body.get("title") or "",
+                        prompt_id=body.get("id") or "",
+                        kind=body.get("kind") or "art",
+                    )
+                    self._send_json(res)
+                except Exception as exc:
+                    self._send_json({"error": str(exc)}, status=HTTPStatus.BAD_REQUEST)
+                return
+
+            if parsed.path == "/api/custom-prompts/delete":
+                try:
+                    res = hub.delete_custom_prompt(body.get("id") or "")
                     self._send_json(res)
                 except FileNotFoundError as exc:
                     self._send_json({"error": str(exc)}, status=HTTPStatus.NOT_FOUND)
@@ -5146,7 +6167,189 @@ def ensure_dev_tls_cert(root: Path, lan_ip: str | None = None) -> tuple[Path, Pa
     return cert_path, key_path
 
 
+def _ui_asset_mtime() -> int:
+    """Return max mtime_ns of live-served UI assets (arena.html, xr.js)."""
+    best = 0
+    for p in (ARENA_HTML, XR_JS):
+        try:
+            st = p.stat()
+            if st.st_mtime_ns > best:
+                best = st.st_mtime_ns
+        except OSError:
+            pass
+    return best
+
+
+def _collect_reload_watch_snapshot(root: Path) -> dict[str, int]:
+    """Return {rel_path: mtime_ns} for backend Python files and world catalog."""
+    snap: dict[str, int] = {}
+    tools_dir = Path(root) / "tools"
+    if tools_dir.is_dir():
+        for p in sorted(tools_dir.glob("*.py")):
+            if p.name.startswith("test_"):
+                continue
+            try:
+                snap[str(p.relative_to(root))] = p.stat().st_mtime_ns
+            except OSError:
+                pass
+    for rel in ("worlds.json",):
+        p = Path(root) / rel
+        if p.is_file():
+            try:
+                snap[rel] = p.stat().st_mtime_ns
+            except OSError:
+                pass
+    return snap
+
+
+def _validate_changed_python_files(root: Path, changed_rels: list[str]) -> str | None:
+    """Syntax-check changed Python files before restarting; return error text or None."""
+    for rel in changed_rels:
+        if not rel.endswith(".py"):
+            continue
+        p = Path(root) / rel
+        if not p.is_file():
+            continue
+        try:
+            py_compile.compile(str(p), doraise=True)
+        except py_compile.PyCompileError as exc:
+            return f"{rel}: {exc.msg}"
+    return None
+
+
+def _query_running_sessions_count(host: str, port: int, use_https: bool) -> int:
+    """Ask the running child Arena server how many sessions are currently active."""
+    scheme = "https" if use_https else "http"
+    local_host = "127.0.0.1" if host in ("0.0.0.0", "::", "") else host
+    url = f"{scheme}://{local_host}:{port}/api/sessions"
+    ctx = None
+    if use_https:
+        ctx = ssl.create_default_context()
+        ctx.check_hostname = False
+        ctx.verify_mode = ssl.CERT_NONE
+    try:
+        with urllib.request.urlopen(url, timeout=1.2, context=ctx) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+        return int(((data.get("totals") or {}).get("running_sessions")) or 0)
+    except Exception:
+        return 0
+
+
+def _strip_open_flag(argv: list[str]) -> list[str]:
+    return [a for a in argv if a != "--open"]
+
+
+def _terminate_child(proc: subprocess.Popen, grace_s: float = 4.0) -> None:
+    if proc.poll() is not None:
+        return
+    try:
+        proc.terminate()
+    except OSError:
+        return
+    deadline = time.monotonic() + grace_s
+    while time.monotonic() < deadline:
+        if proc.poll() is not None:
+            return
+        time.sleep(0.05)
+    try:
+        proc.kill()
+        proc.wait(timeout=1.5)
+    except Exception:
+        pass
+
+
+def run_with_reloader(raw_argv: list[str], host: str, port: int, use_https: bool, poll_s: float = 0.6) -> int:
+    """Supervise tools/arena.py and auto-restart safely when tools/*.py or worlds.json change."""
+    script = str(Path(__file__).resolve())
+    child_env = dict(os.environ)
+    child_env["VOXEL_ARENA_RELOAD_CHILD"] = "1"
+    stop_requested = False
+
+    def _on_sig(signum, _frame):
+        nonlocal stop_requested
+        stop_requested = True
+
+    signal.signal(signal.SIGINT, _on_sig)
+    signal.signal(signal.SIGTERM, _on_sig)
+
+    print("🔄 Auto-reload enabled (watching tools/*.py, tools/arena.html, worlds.json — active runs are never interrupted)", flush=True)
+    snap = _collect_reload_watch_snapshot(ROOT)
+    launch_idx = 0
+    proc: subprocess.Popen | None = None
+    pending_reload = False
+    deferred_logged = False
+    last_syntax_err = ""
+
+    def _spawn():
+        nonlocal launch_idx
+        launch_idx += 1
+        args = raw_argv if launch_idx == 1 else _strip_open_flag(raw_argv)
+        return subprocess.Popen([sys.executable, script, *args], env=child_env)
+
+    try:
+        proc = _spawn()
+        while not stop_requested:
+            time.sleep(poll_s)
+            if stop_requested:
+                break
+
+            cur_snap = _collect_reload_watch_snapshot(ROOT)
+            changed = sorted(
+                k for k in (set(snap) | set(cur_snap))
+                if snap.get(k) != cur_snap.get(k)
+            )
+            if changed:
+                snap = cur_snap
+                err = _validate_changed_python_files(ROOT, changed)
+                if err:
+                    if err != last_syntax_err:
+                        print(f"[reload] Waiting to restart — syntax error in {err}", flush=True)
+                        last_syntax_err = err
+                    continue
+                last_syntax_err = ""
+                pending_reload = True
+                deferred_logged = False
+                changed_label = ", ".join(changed[:3]) + ("…" if len(changed) > 3 else "")
+                print(f"[reload] Detected change in {changed_label}", flush=True)
+
+            if proc.poll() is not None:
+                code = proc.returncode
+                if stop_requested:
+                    return code
+                if pending_reload:
+                    pending_reload = False
+                    proc = _spawn()
+                    continue
+                if code == 0:
+                    return 0
+                if not deferred_logged:
+                    print(f"[reload] Server exited with code {code}; waiting for file changes to restart…", flush=True)
+                    deferred_logged = True
+                continue
+
+            if pending_reload:
+                running = _query_running_sessions_count(host, port, use_https)
+                if running > 0:
+                    if not deferred_logged:
+                        print(f"[reload] Deferring server restart while {running} session(s) are running…", flush=True)
+                        deferred_logged = True
+                    continue
+                print("[reload] Restarting Mission Control server…", flush=True)
+                _terminate_child(proc)
+                pending_reload = False
+                deferred_logged = False
+                if not stop_requested:
+                    proc = _spawn()
+        return 0
+    finally:
+        if proc is not None and proc.poll() is None:
+            _terminate_child(proc, grace_s=3.0)
+
+
 class _QuietThreadingHTTPServer(ThreadingHTTPServer):
+    allow_reuse_address = True
+    daemon_threads = True
+
     def handle_error(self, request, client_address):
         exc = sys.exc_info()[1]
         if isinstance(exc, (BrokenPipeError, ConnectionResetError, ConnectionAbortedError, ssl.SSLError)):
@@ -5244,6 +6447,8 @@ def main():
     ap.add_argument("--pi-models", default=None, help="Explicit path to Pi models.json (defaults to ~/.pi/agent/models.json)")
     ap.add_argument("--finalize", default=None, help="Run post-production (build, verify, capture, stats, sheet, MP4s) on an existing run directory and exit")
     ap.add_argument("--film-jobs", type=int, default=4, help="Parallel Chromium/ffmpeg workers for showcase MP4 rendering")
+    ap.add_argument("--reload", action="store_true", help="Auto-restart server when tools/*.py or worlds.json change (defers while runs are active)")
+    ap.add_argument("--no-reload", action="store_true", help="Disable auto-reload even when --reload is set")
     args = ap.parse_args()
 
     if args.finalize:
@@ -5254,6 +6459,9 @@ def main():
 
     use_https = bool(args.https or args.lan or (args.ssl_cert and args.ssl_key))
     host = "0.0.0.0" if (args.lan and args.host == "127.0.0.1") else args.host
+    if args.reload and not args.no_reload and os.environ.get("VOXEL_ARENA_RELOAD_CHILD") != "1":
+        sys.exit(run_with_reloader(sys.argv[1:], host=host, port=args.port, use_https=use_https))
+
     server, hub = start_server(
         host,
         args.port,
@@ -5262,6 +6470,8 @@ def main():
         ssl_cert=args.ssl_cert,
         ssl_key=args.ssl_key,
     )
+    if os.environ.get("VOXEL_ARENA_RELOAD_CHILD") == "1" or (args.reload and not args.no_reload):
+        hub.start_ui_watcher()
     xr_server = None
     if not args.no_xr_server and not server.xr_info.get("ready_for_headset"):
         xr_port = args.xr_port if args.xr_port is not None else (server.server_port + 1)
@@ -5291,11 +6501,25 @@ def main():
         hub.start_run({"count": n, "parallel": par, "backend": "demo", "mode": "fixed-engine", "model": f"Demo {par}x Parallel Cluster"})
     if args.open:
         webbrowser.open(url)
+
+    shutdown_started = threading.Event()
+
+    def _request_shutdown(_signum=None, _frame=None):
+        if shutdown_started.is_set():
+            return
+        shutdown_started.set()
+        threading.Thread(target=server.shutdown, daemon=True).start()
+
+    signal.signal(signal.SIGTERM, _request_shutdown)
     try:
         server.serve_forever()
     except KeyboardInterrupt:
-        print("\nShutting down Arena...", flush=True)
+        pass
+    finally:
+        if os.environ.get("VOXEL_ARENA_RELOAD_CHILD") != "1":
+            print("\nShutting down Arena...", flush=True)
         hub.close_all()
+        server.server_close()
         if xr_server is not None:
             xr_server.shutdown()
             xr_server.server_close()

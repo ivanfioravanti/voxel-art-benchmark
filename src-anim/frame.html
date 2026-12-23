@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>%%TITLE%%</title>
+<link rel="icon" href="data:,">
+<style>
+  :root { color-scheme:dark; --accent:#ffca65; --panel:rgba(11,24,43,.9); --gap:clamp(12px,2.4vw,36px); }
+  * { box-sizing:border-box }
+  body { margin:0; overflow:hidden; background:#101e31; color:#f3f8ff; font:500 14px/1.3 "Avenir Next","Segoe UI",sans-serif }
+  #stage { display:block; width:100vw; height:100dvh; cursor:grab; touch-action:none; outline:none }
+  #stage:active { cursor:grabbing }
+  #hud { position:fixed; inset:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); padding:var(--gap); display:flex; flex-direction:column; justify-content:space-between; pointer-events:none; user-select:none }
+  .hide-hud #hud { display:none }
+  header, h1, nav, button, .time { display:flex; align-items:center }
+  header { gap:10px; justify-content:space-between; align-items:flex-start }
+  h1, .badge, nav { background:var(--panel); box-shadow:0 2px 12px #08152926; border-radius:7px }
+  h1 { margin:0; min-width:0; font-size:clamp(13px,1.3vw,18px); font-weight:700; letter-spacing:-.02em; overflow:hidden }
+  h1 b { padding:7px 11px; background:var(--accent); color:#101e31; font-variant-numeric:tabular-nums }
+  h1 span { padding:0 13px; overflow:hidden; white-space:nowrap; text-overflow:ellipsis }
+  .badge { padding:8px 11px; max-width:48%; overflow-wrap:anywhere; color:#c2d2e4; font-size:11px }
+  .badge b { color:#fff }
+  nav { pointer-events:auto; align-self:center; width:min(660px,100%); gap:4px; padding:6px 9px; border-radius:12px }
+  button, select, input { cursor:pointer; font:inherit; margin:0; border:0; accent-color:var(--accent); color:inherit; background:none }
+  button, select { height:36px; border-radius:6px }
+  button { justify-content:center; flex:none; width:36px; padding:0 }
+  select { min-width:60px; max-width:24%; font-size:13px; font-weight:600; padding:0 6px }
+  option { color:white; background:#101e31 }
+  button:hover, select:hover { background:#ffffff1a }
+  button[aria-pressed=true], #play { color:var(--accent) }
+  :focus-visible { outline:2px solid var(--accent); outline-offset:1px }
+  svg { width:20px; height:20px; fill:none; stroke:currentColor; stroke-width:1.9; stroke-linecap:round; stroke-linejoin:round }
+  #play svg { fill:currentColor; stroke:none }
+  #play.paused .pause, #play:not(.paused) .resume { display:none }
+  .time { flex:1; min-width:50px; padding:0 9px; gap:11px; font-size:12px; font-variant-numeric:tabular-nums }
+  input { flex:1; width:100%; min-width:20px; height:34px; touch-action:none }
+  #length { color:#b6c8dc }
+  #failure { position:fixed; inset:40% 10% auto; padding:16px; background:#101e31; white-space:pre-wrap; overflow-wrap:anywhere }
+  @media(max-width:560px) {
+    header { flex-direction:column; gap:5px }
+    h1 { max-width:100% }
+    .badge { font-size:10px; padding:5px 9px; max-width:100% }
+    nav { flex-wrap:wrap; padding:4px 8px; justify-content:space-between }
+    .time { flex:1 0 100%; order:-1; padding:0 5px }
+    select { max-width:40% }
+  }
+  @media(max-height:400px) {
+    :root { --gap:6px }
+    nav { flex-wrap:nowrap }
+    .time { flex:1; order:0 }
+    #length { display:none }
+  }
+</style>
+</head>
+<body>
+<canvas id="stage" tabindex="0" aria-label="%%TITLE%%. Drag to orbit, right-drag to pan, scroll or pinch to zoom. Space pauses. H toggles controls."></canvas>
+<div id="hud">
+  <header>
+    <h1><b>%%INDEX%%</b><span>%%TITLE%%</span></h1>
+    <div class="badge">%%MODEL_BADGE%%</div>
+  </header>
+  <nav aria-label="Playback and camera">
+    <button id="play" title="Pause (Space)" aria-label="Pause">
+      <svg viewBox="0 0 24 24"><path class="pause" d="M5 4h5v16H5zM14 4h5v16h-5z"/><path class="resume" d="M6 3l15 9-15 9z"/></svg>
+    </button>
+    <button id="replay" title="Replay (R)" aria-label="Replay">
+      <svg viewBox="0 0 24 24"><path d="M4 10a8 8 0 1 1 1 7M4 4v6h6"/></svg>
+    </button>
+    <label class="time"><span id="elapsed">0:00</span><input id="seek" type="range" min="0" value="0" step="0.001" aria-label="Playback position"><span id="length"></span></label>
+    <select id="views" aria-label="Camera preset" title="Camera presets (1–9)"></select>
+    <button id="orbit" title="Auto-orbit (O)" aria-label="Auto-orbit" aria-pressed="false">
+      <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="2"/><path d="M4 15C-1 11 4 7 12 7c12 0 14 9 1 10m3-4-4 4 4 3"/></svg>
+    </button>
+    <button id="hide" title="Hide controls (H to restore)" aria-label="Hide controls">
+      <svg viewBox="0 0 24 24"><path d="M3 3l18 18M10 5.3L12 5q6 0 10 7l-3 4m-3 2-4 1q-6 0-10-7l3-4m4 2a3.5 3.5 0 0 0 5 5"/></svg>
+    </button>
+  </nav>
+</div>
+<div hidden id="failure" role="alert"></div>
+<script>
+if (new URLSearchParams(location.search).has('capture')) document.body.classList.add('capture','hide-hud');
+window.addEventListener('error', event => {
+  const box = document.getElementById('failure');
+  box.textContent = event.message;
+  box.hidden = false;
+});
+</script>
+<script>
+%%ENGINE%%
+</script>
+<script>
+'use strict';
+(() => {
+%%ART%%
+})();
+</script>
+<script>
+%%CONTROLS%%
+</script>
+</body>
+</html>
