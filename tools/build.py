@@ -51,10 +51,15 @@ def build(only=None, quiet=False):
     template = (src_dir / "frame.html").read_text(encoding="utf-8")
     engine = (src_dir / "engine.js").read_text(encoding="utf-8")
     controls = (src_dir / "controls.js").read_text(encoding="utf-8")
-    real_model = str(run_cfg.get("model") or "").strip()
-    display_model = catalog.resolve_export_model(run_cfg, fallback=real_model)
+    real_model = catalog.resolve_effective_run_model(run_cfg, fallback=str(run_cfg.get("model") or "").strip())
+    explicit_export = str(run_cfg.get("export_model") or "").strip()
+    display_model = explicit_export or real_model
     effort_level = catalog.resolve_run_effort(run_cfg, fallback_model=real_model)
-    model_badge = catalog.format_model_badge_html(display_model, effort_level)
+    specs_by_id = {
+        sp["id"]: sp
+        for sp in (run_cfg.get("world_specs") or run_cfg.get("scenario_specs") or [])
+        if isinstance(sp, dict) and sp.get("id")
+    }
     built = []
     for index, name, title in world_list:
         if only and name not in only:
@@ -68,6 +73,10 @@ def build(only=None, quiet=False):
             continue
         t0 = time.time()
         art = art_path.read_text(encoding="utf-8")
+        spec = specs_by_id.get(name) or {}
+        lane_model = explicit_export or str(spec.get("model") or "").strip() or display_model
+        lane_effort = str(spec.get("thinking") or "").strip() or effort_level
+        model_badge = catalog.format_model_badge_html(lane_model, lane_effort)
         html = (
             template.replace("%%TITLE%%", title)
             .replace("%%INDEX%%", index)

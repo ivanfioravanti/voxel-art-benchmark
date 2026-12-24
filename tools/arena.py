@@ -40,6 +40,7 @@ from urllib.parse import parse_qs, unquote, urlparse
 
 import catalog
 import compare_video
+import judge
 import prepare_run
 
 ROOT = catalog.ROOT
@@ -314,7 +315,7 @@ def delete_local_run_dir(root, raw_path):
     return rel_str
 
 
-def _summarize_local_run(root, run_dir, source):
+def _summarize_local_run(root, run_dir, source, cat_data=None):
     root = Path(root).resolve()
     run_dir = Path(run_dir).resolve()
     run_cfg = _safe_read_json(run_dir / "tools" / "run.json") or {}
@@ -410,7 +411,7 @@ def _summarize_local_run(root, run_dir, source):
 
     world_count = int(run_cfg.get("world_count") or stats_obj.get("world_count") or len(worlds))
     parallel_agents = int(run_cfg.get("parallel_agents") or stats_obj.get("parallel_agents") or 0)
-    model = str(run_cfg.get("model") or stats_obj.get("model") or "Unknown Model")
+    model = catalog.resolve_effective_run_model(run_cfg, stats_obj, fallback="Unknown Model")
     export_model = str(run_cfg.get("export_model") or stats_obj.get("export_model") or "").strip()
     hardware = str(run_cfg.get("hardware") or stats_obj.get("hardware") or "")
     mode = str(run_cfg.get("mode") or stats_obj.get("mode") or "scratch")
@@ -439,6 +440,9 @@ def _summarize_local_run(root, run_dir, source):
         or stats_obj.get("kind")
         or ("iso" if run_track == "iso" else ("bitmap" if run_track == "bitmap" else ("animation" if run_track == "animation" else "art")))
     )
+    if cat_data is None:
+        cat_data = catalog.load_catalog(root)
+    _, run_tags = judge._extract_run_tags(stats_obj, run_cfg, worlds, cat_data)
 
     return {
         "run_id": str(run_cfg.get("run") or stats_obj.get("run") or run_dir.name),
@@ -453,6 +457,7 @@ def _summarize_local_run(root, run_dir, source):
         "prompt_style": prompt_style,
         "track": run_track,
         "kind": run_kind,
+        "tags": run_tags,
         "effort": effort,
         "world_count": world_count,
         "parallel_agents": parallel_agents,
@@ -478,6 +483,7 @@ def _summarize_local_run(root, run_dir, source):
 def scan_local_runs(root=ROOT):
     """Scan local archived runs in <root>/runs/ and <root>/examples/, sorted newest-first."""
     root = Path(root).resolve()
+    cat_data = catalog.load_catalog(root)
     items = []
     for source in ("runs", "examples"):
         parent = root / source
@@ -486,7 +492,7 @@ def scan_local_runs(root=ROOT):
         for child in sorted(parent.iterdir()):
             if not child.is_dir() or child.name.startswith("."):
                 continue
-            info = _summarize_local_run(root, child, source)
+            info = _summarize_local_run(root, child, source, cat_data=cat_data)
             if info is not None:
                 items.append(info)
     items.sort(key=lambda r: (r["mtime"], r["run_id"]), reverse=True)
@@ -1077,6 +1083,7 @@ def build_worker_prompt(
     prompt_style=catalog.DEFAULT_PROMPT_STYLE,
     model="",
     effort="",
+    iso_size=None,
 ):
     wid = world["id"]
     base_id = world.get("base_id") or wid
@@ -1104,8 +1111,10 @@ def build_worker_prompt(
             " Invent expressive articulated character/object motion, choreography, lighting atmosphere, and dynamic camera direction to bring the animation prompt to life."
         )
     elif is_iso:
+        grid_n = int(iso_size) if iso_size else 72
         creative_note = (
-            " Craft a classic SimCity 2000-style 2:1 isometric 2D pixel-art city diorama: stepped terrain & seawalls, crisp road/avenue grids with crosswalks, iconic landmarks & multi-tier Art Deco/modern skyscrapers with sheared pixel window grids, rooftop water towers, suspension bridges, pixel-art sprites, living yellow taxis/ferries/helicopters, drifting clouds, and Day/Golden/Night lighting."
+            f" Build a spacious, richly detailed {grid_n}×{grid_n} SimCity 2000-style 2:1 isometric 2D pixel-art city (`settings: {{ gridW: {grid_n}, gridD: {grid_n} }}` and `I.terrain({grid_n}, {grid_n}, ...)`): "
+            "stepped terrain & waterfront seawalls, crisp road/avenue grids with crosswalks, multiple distinct neighborhoods & landmarks, multi-tier Art Deco/modern skyscrapers & domes with sheared pixel window grids, rooftop water towers, suspension bridges, lush parks (`I.park`), dense districts (`I.district`), pixel-art sprites, living traffic (taxis/ferries/trains/helicopters), drifting clouds, and Day/Golden/Night lighting."
         )
     elif is_bmp:
         creative_note = (
@@ -2512,6 +2521,7 @@ class ArenaManager:
         self.custom_prompt = ""
         self.custom_title = ""
         self.custom_kind = "art"
+        self.iso_size = 72
         self.prompt_style = catalog.DEFAULT_PROMPT_STYLE
         self.sampling = {}
         self.max_passes = DEFAULT_MAX_PASSES
@@ -2723,6 +2733,7 @@ class ArenaManager:
             "custom_prompt": self.custom_prompt,
             "custom_title": self.custom_title,
             "custom_kind": self.custom_kind,
+            "iso_size": self.iso_size,
             "phase": self.phase,
             "prompt_style": prompt_style,
             "sampling": sampling,
@@ -2730,6 +2741,7 @@ class ArenaManager:
             "running": running,
             "paused": paused,
             "archived": self.archived,
+            "read_only": self._is_example_run_dir(),
             "started_at": started_at,
             "elapsed_s": elapsed,
             "world_count": world_count,
@@ -2815,6 +2827,12 @@ class ArenaManager:
         track = str(params.get("track") or catalog.DEFAULT_TRACK).strip().lower()
         if track not in catalog.VALID_TRACKS:
             raise ValueError(f"Unsupported track: {track!r} (supported: {', '.join(catalog.VALID_TRACKS)})")
+        iso_size = params.get("iso_size")
+        try:
+            iso_size = max(32, min(160, int(iso_size))) if iso_size not in (None, "") else 72
+        except (TypeError, ValueError):
+            iso_size = 72
+        iso_city = str(params.get("iso_city") or "").strip()
         custom_prompt = str(params.get("custom_prompt") or "").strip()
         custom_title = str(params.get("custom_title") or "").strip()
         custom_kind = str(
@@ -2903,7 +2921,10 @@ class ArenaManager:
         elif track == "iso" and not select:
             isos = cat.get("iso_worlds") or []
             if isos:
-                select = [isos[i % len(isos)]["id"] for i in range(count)]
+                if iso_city and iso_city != "__all__" and any(w["id"] == iso_city for w in isos):
+                    select = [iso_city for _ in range(count)]
+                else:
+                    select = [isos[i % len(isos)]["id"] for i in range(count)]
 
         if select:
             selected = catalog.select_worlds(combined_w, count=count, select=select, allow_duplicates=True, seeds=seeds)
@@ -2947,12 +2968,24 @@ class ArenaManager:
         all_demo = all(lbk == "demo" for lbk in lane_backends) and (mode != "studio" or lead_backend == "demo")
         distinct_engines = sorted(set(lane_backends) | ({lead_backend} if mode == "studio" else set()))
         is_multi_engine = (backend == "multi") or (len(distinct_engines) > 1)
-        if len(distinct_engines) > 1 and not explicit_model:
+        slot_models = [str(w.get("model") or "").strip() for w in selected]
+        slot_providers = [str(w.get("provider") or "").strip() for w in selected]
+        if selected and all(slot_models):
+            uniq_models = list(dict.fromkeys(slot_models))
+            if len(uniq_models) == 1:
+                model = uniq_models[0]
+            elif len(uniq_models) <= 3:
+                model = " vs ".join(uniq_models)
+            else:
+                model = f"{uniq_models[0]} vs {uniq_models[1]} (+{len(uniq_models) - 2})"
+        elif len(distinct_engines) > 1 and not explicit_model:
             model = " vs ".join(ENGINE_LABELS.get(e, e) for e in distinct_engines)
         elif not explicit_model and len(distinct_engines) == 1 and distinct_engines[0] != "demo":
-            slot_models = [w.get("model") for w in selected if w.get("model")]
-            if slot_models and len(set(slot_models)) == 1:
-                model = slot_models[0]
+            non_empty_models = [m for m in slot_models if m]
+            if non_empty_models and len(set(non_empty_models)) == 1:
+                model = non_empty_models[0]
+        if selected and all(slot_providers) and len(set(slot_providers)) == 1:
+            sampling_cfg["provider"] = slot_providers[0]
 
         raw_parallel = params.get("parallel")
         if raw_parallel in (None, ""):
@@ -3071,6 +3104,7 @@ class ArenaManager:
             self.custom_prompt = custom_prompt
             self.custom_title = custom_title
             self.custom_kind = custom_kind
+            self.iso_size = iso_size
             self.phase = "engine" if mode == "studio" else "scenes"
             self.prompt_style = prompt_style
             self.sampling = sampling_cfg
@@ -3404,8 +3438,45 @@ class ArenaManager:
         self.broadcast("tick", snap)
         return snap
 
-    def retry_agent(self, world_id=None, fresh_session=False):
-        """Re-queue an errored/stopped agent (or all errored agents) to continue from existing files."""
+    def _is_example_run_dir(self):
+        if not self.run_dir:
+            return False
+        try:
+            ex_dir = (self.root / "examples").resolve()
+            return Path(self.run_dir).resolve().is_relative_to(ex_dir)
+        except Exception:
+            return False
+
+    def _clean_slot_artifacts(self, slot):
+        """Remove prior build/preview/verify artifacts for a single world slot (keeps prompt.md and all other worlds)."""
+        if not self.run_dir or slot.role == "engine":
+            return
+        rdir = Path(self.run_dir)
+        files_to_remove = [
+            rdir / "src" / f"{slot.id}.js",
+            rdir / slot.id / "index.html",
+            rdir / slot.id / "showcase.mp4",
+            rdir / ".captures" / "run" / "verified" / f"{slot.id}.json",
+            rdir / ".captures" / "heroes" / f"{slot.id}.png",
+            rdir / ".captures" / "heroes" / f"{slot.id}.jpg",
+        ]
+        for fp in files_to_remove:
+            try:
+                if fp.is_file() or fp.is_symlink():
+                    fp.unlink()
+            except OSError:
+                pass
+        agent_cap = rdir / ".captures" / "agents" / slot.id
+        if agent_cap.exists():
+            shutil.rmtree(agent_cap, ignore_errors=True)
+
+    def retry_agent(self, world_id=None, fresh_session=False, rebuild=False):
+        """Re-queue an errored/stopped agent to continue, or rebuild a single pane from scratch (rebuild=True)."""
+        if rebuild:
+            if not world_id:
+                raise ValueError("Single-pane rebuild requires a specific world_id")
+            if self._is_example_run_dir():
+                raise ValueError("Cannot rebuild panes inside read-only examples/ runs")
         with self._work_cond:
             if world_id:
                 slot = self.slots_by_id.get(world_id)
@@ -3416,10 +3487,51 @@ class ArenaManager:
                 targets = [s for s in self.slots if s.status == "error"]
             requeued = []
             engine_retry = None
+            allowed_statuses = ("done", "error", "stopped") if rebuild else ("error", "stopped")
             for slot in targets:
                 with slot.lock:
-                    if slot.in_flight or slot.status not in ("error", "stopped"):
+                    if slot.in_flight or slot.status not in allowed_statuses:
                         continue
+                    if rebuild:
+                        self._clean_slot_artifacts(slot)
+                        slot.started_at = None
+                        slot.started_mono = None
+                        slot.paused_total_s = 0.0
+                        slot.paused_since_mono = None
+                        slot.resume_count = 0
+                        slot.session_gen += 1
+                        slot.demo_step = 0
+                        slot.output_tokens = 0
+                        slot.committed_output_tokens = 0
+                        slot.turn_est_tokens = 0
+                        slot.turn_chars = 0
+                        slot.turn_started_mono = None
+                        slot.turn_has_start_ts = False
+                        slot.turn_first_delta_mono = None
+                        slot.model_call_seconds = 0.0
+                        slot.decode_seconds = 0.0
+                        slot.prefill_seconds = 0.0
+                        slot.prefill_input_tokens = 0
+                        slot.prefill_intervals.clear()
+                        slot.ttft_samples.clear()
+                        slot.last_ttft_s = 0.0
+                        slot.last_prefill_tok_s = 0.0
+                        slot.call_durations.clear()
+                        slot.seen_msg_ids.clear()
+                        slot.line_buf = ""
+                        slot.input_tokens = 0
+                        slot.cache_read_tokens = 0
+                        slot.calls = 0
+                        slot.passes = 0
+                        slot.rendered_voxels = 0
+                        slot.has_showcase = False
+                        slot.archived_mean_ttft_s = None
+                        slot.logs.clear()
+                        slot.window.clear()
+                    elif fresh_session:
+                        slot.session_gen += 1
+                    else:
+                        slot.resume_count += 1
                     slot.status = "queued"
                     slot.error = ""
                     slot.last_assistant_error = ""
@@ -3430,10 +3542,6 @@ class ArenaManager:
                     slot.retry_count = 0
                     slot.manually_paused = False
                     slot.holds_slot = False
-                    if fresh_session:
-                        slot.session_gen += 1
-                    else:
-                        slot.resume_count += 1
                     if slot.role == "engine":
                         engine_retry = slot
                     else:
@@ -3449,6 +3557,7 @@ class ArenaManager:
                 self.paused_since_mono = None
                 self.finished_mono = None
                 self.archived = False
+                self.archived_prefill = None
             run_seq = self._run_seq
             stop_ev = self.stop_event
 
@@ -3471,7 +3580,10 @@ class ArenaManager:
                 self._work_cond.notify_all()
 
         for slot in ([engine_retry] if engine_retry else []) + requeued:
-            self._append_log(slot, "[retry] Manual retry queued — continuing from existing files on disk…")
+            if rebuild:
+                self._append_log(slot, "[rebuild] Rebuilding this pane from scratch (other panes untouched)…")
+            else:
+                self._append_log(slot, "[retry] Manual retry queued — continuing from existing files on disk…")
             self.broadcast("agent", slot.to_dict(include_logs=False))
         snap = self.aggregate_snapshot(include_logs=False)
         self.broadcast("tick", snap)
@@ -3958,6 +4070,7 @@ class ArenaManager:
                     prompt_style=self.prompt_style,
                     model=display_model,
                     effort=effort,
+                    iso_size=self.iso_size if (self.track == "iso" or self.custom_kind == "iso") else None,
                 )
 
             cmd = build_command(
@@ -4282,7 +4395,7 @@ class ArenaManager:
         run_cfg = _safe_read_json(run_dir / "tools" / "run.json") or {}
         stats_obj = _safe_read_json(run_dir / "benchmark-stats.json") or {}
         tel_obj = _safe_read_json(run_dir / ".captures" / "run" / "agent-telemetry.json") or {}
-        cat_worlds = catalog.load_catalog(run_dir).get("worlds", []) or self.catalog_worlds()
+        cat_worlds = catalog.all_catalog_worlds(catalog.load_catalog(run_dir)) or self.catalog_worlds()
         cat_by_id = {w["id"]: w for w in cat_worlds}
         scenes_by_id = {s["id"]: s for s in (stats_obj.get("scenes") or []) if s.get("id")}
         tel_by_id = {a["scene"]: a for a in (tel_obj.get("agents") or []) if a.get("scene")}
@@ -4307,7 +4420,7 @@ class ArenaManager:
         mode = str(run_cfg.get("mode") or stats_obj.get("mode") or "scratch")
         prompt_style = str(run_cfg.get("prompt_style") or stats_obj.get("prompt_style") or catalog.DEFAULT_PROMPT_STYLE)
         sampling = dict(run_cfg.get("sampling") or stats_obj.get("sampling") or {})
-        model = str(run_cfg.get("model") or stats_obj.get("model") or "Archived Run")
+        model = catalog.resolve_effective_run_model(run_cfg, stats_obj, fallback="Archived Run")
         export_model = str(run_cfg.get("export_model") or stats_obj.get("export_model") or "").strip()
         hardware = str(run_cfg.get("hardware") or stats_obj.get("hardware") or "")
         run_id = str(run_cfg.get("run") or stats_obj.get("run") or run_dir.name)
@@ -4377,7 +4490,14 @@ class ArenaManager:
                 "index": str(sc.get("index") or cw.get("index") or f"{idx + 1:02d}"),
                 "title": str(sc.get("title") or sp.get("title") or cw.get("title") or wid.replace("-", " ").title()),
                 "tag": str(cw.get("tag") or "Voxel"),
-                "kind": str(sp.get("kind") or cw.get("kind") or ("animation" if run_cfg.get("track") == "animation" else "art")),
+                "kind": str(
+                    sp.get("kind")
+                    or cw.get("kind")
+                    or (
+                        "animation" if run_cfg.get("track") == "animation"
+                        else ("iso" if run_cfg.get("track") == "iso" else ("bitmap" if run_cfg.get("track") == "bitmap" else "art"))
+                    )
+                ),
                 "custom": is_custom_slot,
                 "prompt": slot_prompt,
                 "backend": str(sp.get("backend") or sc.get("backend") or ""),
@@ -4424,7 +4544,9 @@ class ArenaManager:
             slot.finished_mono = now_mono
 
             # Populate clean review log lines for the pane & modal Stream view
-            slot.logs.append(f"[archived] {run_id} · mode={mode} · prompts={prompt_style} · model={model}")
+            slot_eff_model = slot.model or model
+            slot_eff_think = f" · effort={slot.thinking}" if slot.thinking else ""
+            slot.logs.append(f"[archived] {run_id} · mode={mode} · prompts={prompt_style} · model={slot_eff_model}{slot_eff_think}")
             if has_html or has_src:
                 fps_txt = f" · {ver.get('fps_median') or sc.get('fps_median')} fps" if (ver.get("fps_median") or sc.get("fps_median")) else ""
                 vox_txt = f"{slot.rendered_voxels:,} voxels" if slot.rendered_voxels else "built"
@@ -4521,6 +4643,10 @@ class ArenaManager:
                 or run_cfg.get("kind")
                 or (first_custom_slot.kind if first_custom_slot else ("animation" if self.track == "animation" else "art"))
             ).strip().lower()
+            try:
+                self.iso_size = int(run_cfg.get("iso_size") or 72)
+            except Exception:
+                self.iso_size = 72
             self.prompt_style = prompt_style
             self.sampling = sampling
             self.parallel_agents = parallel_agents
@@ -4573,7 +4699,7 @@ class ArenaManager:
         return plan
 
     def _upgrade_run_tools(self, target_dir):
-        """Refresh copied post-production scripts in an existing run dir when newer fixes exist."""
+        """Refresh copied post-production scripts in an existing run dir whenever the repo version differs."""
         if not target_dir:
             return
         run_dir = Path(target_dir).resolve()
@@ -4582,32 +4708,18 @@ class ArenaManager:
         tools_dir = run_dir / "tools"
         if not tools_dir.is_dir():
             return
-        checks = {
-            "catalog.py": "resolve_export_model",
-            "film_overlay.js": "worldPresentFn",
-            "film.py": "_is_bitmap_run",
-            "sheet.py": "is_bitmap",
-            "stats.py": "is_bitmap",
-        }
-        needs_upgrade = False
-        for rel_name, marker in checks.items():
+        for rel_name in ("catalog.py", "build.py", "stats.py", "sheet.py", "film.py", "film_overlay.js"):
+            src_f = self.root / "tools" / rel_name
             dst_f = tools_dir / rel_name
-            if dst_f.is_file():
-                try:
-                    if marker not in dst_f.read_text(encoding="utf-8", errors="ignore"):
-                        needs_upgrade = True
-                        break
-                except Exception:
-                    pass
-        if needs_upgrade:
-            for rel_name in ("catalog.py", "build.py", "stats.py", "sheet.py", "film.py", "film_overlay.js"):
-                src_f = self.root / "tools" / rel_name
-                dst_f = tools_dir / rel_name
-                if src_f.is_file() and (dst_f.is_file() or rel_name == "film_overlay.js"):
-                    try:
-                        shutil.copyfile(src_f, dst_f)
-                    except Exception:
-                        pass
+            if not src_f.is_file():
+                continue
+            if not dst_f.is_file() and rel_name != "film_overlay.js":
+                continue
+            try:
+                if (not dst_f.is_file()) or (src_f.read_bytes() != dst_f.read_bytes()):
+                    shutil.copyfile(src_f, dst_f)
+            except Exception:
+                pass
         # Also upgrade untouched fixed-engine HD-2D bitmap engine copy if it lacks present()
         cfg_path = tools_dir / "run.json"
         eng_dst = run_dir / "src" / "engine.js"
@@ -5080,8 +5192,12 @@ class ArenaHub:
         self.broadcast("sessions", self.list_sessions())
         return snap
 
-    def retry_agent(self, session_id=None, world_id=None, fresh_session=False):
-        snap = self.get_session(session_id).retry_agent(world_id=world_id, fresh_session=fresh_session)
+    def retry_agent(self, session_id=None, world_id=None, fresh_session=False, rebuild=False):
+        snap = self.get_session(session_id).retry_agent(
+            world_id=world_id,
+            fresh_session=fresh_session,
+            rebuild=rebuild,
+        )
         self.broadcast("sessions", self.list_sessions())
         return snap
 
@@ -6093,6 +6209,7 @@ def make_handler(manager, read_only_xr=False):
                         session_id=sid,
                         world_id=body.get("world_id"),
                         fresh_session=bool(body.get("fresh_session", False)),
+                        rebuild=bool(body.get("rebuild", False)),
                     )
                     self._send_json(snap)
                 except KeyError as exc:

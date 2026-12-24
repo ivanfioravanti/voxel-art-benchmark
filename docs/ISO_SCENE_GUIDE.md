@@ -14,16 +14,16 @@ I.setWorld({
   title: "New York City — SimCity 2000",
   subtitle: "Manhattan skyline, Brooklyn Bridge, Central Park & East River ferries",
   seed: 2000,
-  hero: [22, 0, 22, 46, 0, 30, 42],
+  hero: [36, 0, 36, 68, 0, 30, 42],
   shots: [
-    [18, 0, 20, 24, 0, 30, 42],   // Midtown skyscrapers close-up
-    [28, 0, 30, 28, 0, 30, 42],   // Lower Manhattan & Brooklyn Bridge
-    [14, 0, 12, 26, 0, 30, 42],   // Central Park & Upper West Side
+    [32, 0, 34, 24, 0, 30, 42],   // Downtown skyscrapers close-up
+    [46, 0, 48, 28, 0, 30, 42],   // Waterfront & suspension bridge
+    [24, 0, 20, 28, 0, 30, 42],   // Park & historic district
   ],
-  shotLabels: ["Manhattan", "Midtown", "Bridge & Harbor", "Central Park"],
+  shotLabels: ["Metropolis", "Downtown", "Bridge & Harbor", "Park"],
   settings: {
-    gridW: 44,
-    gridD: 44,
+    gridW: 72,
+    gridD: 72,
     tileW: 32,
     tileH: 16,
     elevPx: 10,
@@ -43,9 +43,11 @@ I.setWorld({
 ## 1. Terrain, Water, Roads & Bridges
 
 - **`I.terrain(w, d, (gx, gz) => ({ h, type, color?, cliffColor? }))`**
-  - Builds a `w × d` (typically `36×36` to `56×56`) stepped isometric tile map.
+  - Builds a large `w × d` (supports up to `160×160`; recommended **`64×64` to `96×96`** for rich multi-district metropolises!) stepped isometric tile map with fast viewport culling.
   - `h`: elevation (`0` for water, `1..6` for land/hills/seawalls).
   - `type`: `'water' | 'deepwater' | 'grass' | 'park' | 'sand' | 'concrete' | 'plaza' | 'pier' | 'baseball' | 'fountain'`.
+- **`I.park(x0, z0, x1, z1, { lake, fountain, baseball, treeSprite, trees })`** — Carves a lush green park with a central lake, fountain, baseball diamond, and scattered pixel trees in one call!
+- **`I.district(x0, z0, x1, z1, { palette, minH, maxH, density, heightFn, skipFn, glassRate, waterTowerRate })`** — Populates an entire city neighborhood with varied buildings, towers, brownstones, and rooftop water towers while automatically skipping roads, water, and parks!
 - **`I.tile(gx, gz, type, opts?)`** — Set a specific tile's type/height/color (including `'baseball'`, `'fountain'`, `'plaza'`, `'park'`, `'pier'`).
 - **`I.road(x0, z0, x1, z1, opts?)`** / **`I.avenue(x0, z0, x1, z1, opts?)`**
   - Draws straight roads or yellow-striped 4-lane avenues with automatic crosswalk intersections and sidewalks!
@@ -64,6 +66,8 @@ I.setWorld({
   - `roofDetail`: `'watertower' | 'hvac' | 'helipad'`.
 - **`I.pyramid(gx, gz, gw, gd, hPx, style, opts?)`**
   - Tapered isometric roof or Art Deco sunburst crown (`ribs: true`, `glow: true`, `yBase`).
+- **`I.dome(gx, gz, gw, gd, hPx, style, opts?)`**
+  - Sunlit/shaded architectural dome with optional ribs and cupola lantern (cathedrals, capitols, stadiums, rotundas).
 - **`I.spire(gx, gz, yBase, hPx, color, { beacon: true, beaconColor: '#ff3b30' })`**
   - Tall rooftop mast/antenna with a pulsing red aviation beacon.
 

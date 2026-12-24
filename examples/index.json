@@ -1,10 +1,17 @@
 {
-  "generated_at": "2026-12-20T06:43:49Z",
+  "generated_at": "2026-12-24T10:36:11Z",
   "runs": [
     {
       "id": "deepseek-v4.1-flash-24w",
       "label": "DeepSeek v4.1 Flash (1214)",
       "path": "examples/deepseek-v4.1-flash-24w",
+      "generated_at": "2026-12-18T11:08:04Z",
+      "mtime": 1797592084.0,
+      "track": "art",
+      "tags": [
+        "Voxel Art",
+        "24 Worlds"
+      ],
       "hardware": "",
       "mode": "fixed-engine",
       "prompt_style": "creative",

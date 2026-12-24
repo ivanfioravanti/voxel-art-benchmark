@@ -15,6 +15,7 @@ import argparse
 import hashlib
 import json
 import random
+import re
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -39,6 +40,162 @@ RUBRIC_CREATIVE = [
 ]
 
 
+def _parse_iso_ts(val):
+    if not val or not isinstance(val, str):
+        return None
+    s = val.strip()
+    if not s:
+        return None
+    if s.endswith("Z"):
+        s = s[:-1] + "+00:00"
+    try:
+        dt = datetime.fromisoformat(s)
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=timezone.utc)
+        return dt.timestamp()
+    except Exception:
+        return None
+
+
+def _resolve_run_timestamp(run_dir, stats, run_cfg, built_worlds):
+    """Return (mtime_epoch_float, iso_utc_str) for deterministic newest-first ordering."""
+    for candidate in (
+        stats.get("generated_at"),
+        run_cfg.get("generated_at"),
+        run_cfg.get("created_at"),
+        run_cfg.get("started_at"),
+    ):
+        ts = _parse_iso_ts(candidate)
+        if ts is not None:
+            iso = datetime.fromtimestamp(ts, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+            return round(ts, 3), iso
+
+    mtimes = []
+    try:
+        mtimes.append(run_dir.stat().st_mtime)
+    except OSError:
+        pass
+    for rel in ("benchmark-stats.json", "tools/run.json"):
+        p = run_dir / rel
+        if p.is_file():
+            try:
+                mtimes.append(p.stat().st_mtime)
+            except OSError:
+                pass
+    for wid in built_worlds:
+        p = run_dir / wid / "index.html"
+        if p.is_file():
+            try:
+                mtimes.append(p.stat().st_mtime)
+            except OSError:
+                pass
+    if mtimes:
+        ts = max(mtimes)
+        iso = datetime.fromtimestamp(ts, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        return round(ts, 3), iso
+
+    m = re.search(r"(\d{4})(\d{2})(\d{2})-(\d{2})(\d{2})(\d{2})", run_dir.name)
+    if m:
+        dt = datetime(
+            int(m.group(1)), int(m.group(2)), int(m.group(3)),
+            int(m.group(4)), int(m.group(5)), int(m.group(6)),
+            tzinfo=timezone.utc,
+        )
+        return round(dt.timestamp(), 3), dt.strftime("%Y-%m-%dT%H:%M:%SZ")
+    return 0.0, ""
+
+
+def _base_task_slug(wid):
+    s = str(wid or "").strip().lower()
+    s = re.sub(r"-(?:codex|agy|pi|claude|demo)(?:-\d+)?$", "", s)
+    s = re.sub(r"-\d+$", "", s)
+    return s
+
+
+def _clean_task_title(raw_title):
+    t = str(raw_title or "").strip()
+    t = re.sub(r"\s*\(SimCity\s*2000\)\s*$", "", t, flags=re.IGNORECASE)
+    t = re.sub(r"\s+#\d+$", "", t)
+    t = re.sub(r"\s+·\s+[^·]+$", "", t)
+    return t.strip()
+
+
+def _extract_run_tags(stats, run_cfg, built_worlds, cat_data):
+    """Derive concise track & task tags for a run (used by Gallery badges & task filter dropdown)."""
+    art_by_id = {w["id"]: w for w in (cat_data.get("worlds") or []) if isinstance(w, dict) and w.get("id")}
+    anim_by_id = {w["id"]: w for w in (cat_data.get("animation_worlds") or []) if isinstance(w, dict) and w.get("id")}
+    iso_by_id = {w["id"]: w for w in (cat_data.get("iso_worlds") or []) if isinstance(w, dict) and w.get("id")}
+
+    specs = [s for s in (run_cfg.get("world_specs") or []) if isinstance(s, dict)]
+    spec_by_id = {str(s.get("id") or ""): s for s in specs if s.get("id")}
+    raw_worlds = built_worlds or [str(w) for w in (run_cfg.get("worlds") or []) if isinstance(w, str)]
+    if not raw_worlds:
+        raw_worlds = [str(s.get("id")) for s in (stats.get("scenes") or []) if isinstance(s, dict) and s.get("id")]
+
+    base_slugs = []
+    seen_slugs = set()
+    for wid in raw_worlds:
+        bs = _base_task_slug(wid)
+        if bs and bs not in seen_slugs:
+            seen_slugs.add(bs)
+            base_slugs.append(bs)
+
+    raw_track = str(run_cfg.get("track") or stats.get("track") or "").strip().lower()
+    raw_kind = str(run_cfg.get("custom_kind") or run_cfg.get("kind") or stats.get("kind") or "").strip().lower()
+    is_custom = bool(
+        raw_track == "custom"
+        or str(run_cfg.get("custom_title") or "").strip()
+        or any(s.get("custom") for s in specs)
+    )
+
+    if raw_track == "iso" or raw_kind == "iso" or any(bs in iso_by_id for bs in base_slugs):
+        track_key = "iso"
+        track_label = "SimCity Iso"
+    elif raw_track == "bitmap" or raw_kind == "bitmap":
+        track_key = "bitmap"
+        track_label = "HD-2D Bitmap"
+    elif raw_track == "animation" or raw_kind == "animation" or any(bs in anim_by_id for bs in base_slugs):
+        track_key = "animation"
+        track_label = "Animation"
+    else:
+        track_key = "custom" if is_custom else "art"
+        track_label = "Voxel Art"
+
+    tags = [track_label]
+    if is_custom:
+        tags.append("Custom")
+
+    all_standard_art = bool(base_slugs) and all(bs in art_by_id for bs in base_slugs)
+    all_standard_iso = bool(base_slugs) and all(bs in iso_by_id for bs in base_slugs)
+    if all_standard_art and len(base_slugs) >= 4:
+        tags.append(f"{len(base_slugs)} Worlds")
+    elif all_standard_iso and len(base_slugs) > 6:
+        tags.append(f"{len(base_slugs)} Cities")
+    else:
+        custom_title = _clean_task_title(run_cfg.get("custom_title") or "")
+        if custom_title and len(base_slugs) <= 1:
+            tags.append(custom_title)
+        else:
+            for bs in base_slugs[:6]:
+                meta = iso_by_id.get(bs) or anim_by_id.get(bs) or art_by_id.get(bs)
+                if meta and meta.get("title"):
+                    title = _clean_task_title(meta["title"])
+                else:
+                    match_spec = next(
+                        (s for wid, s in spec_by_id.items() if _base_task_slug(wid) == bs and s.get("title")),
+                        None,
+                    )
+                    if match_spec:
+                        title = _clean_task_title(match_spec.get("title"))
+                    else:
+                        title = bs.replace("-", " ").title()
+                if title and title not in tags:
+                    tags.append(title)
+
+    # Deduplicate preserving order
+    return track_key, list(dict.fromkeys(tags))
+
+
 def inspect_run_dir(run_dir, rel_prefix):
     run_dir = Path(run_dir)
     stats_path = run_dir / "benchmark-stats.json"
@@ -56,16 +213,30 @@ def inspect_run_dir(run_dir, rel_prefix):
         except Exception:
             run_cfg = {}
 
-    cat_ids = [w["id"] for w in catalog.load_catalog(ROOT).get("worlds", [])]
-    built_worlds = [wid for wid in cat_ids if (run_dir / wid / "index.html").is_file()]
+    cat_data = catalog.load_catalog(ROOT)
+    cat_ids = [w["id"] for w in cat_data.get("worlds", [])]
+    cfg_ids = [str(w) for w in (run_cfg.get("worlds") or []) if isinstance(w, str)]
+    stat_ids = [
+        str(s.get("id"))
+        for s in (stats.get("scenes") or [])
+        if isinstance(s, dict) and s.get("id")
+    ]
+    cand_ids = list(dict.fromkeys(cfg_ids + stat_ids + cat_ids))
+    built_worlds = [wid for wid in cand_ids if (run_dir / wid / "index.html").is_file()]
     if not built_worlds and not stats:
         return None
 
+    mtime, generated_at = _resolve_run_timestamp(run_dir, stats, run_cfg, built_worlds)
+    track_key, tags = _extract_run_tags(stats, run_cfg, built_worlds, cat_data)
     totals = stats.get("totals", {})
     return {
         "id": stats.get("run") or run_cfg.get("run") or run_dir.name,
         "label": catalog.resolve_export_model(stats, fallback=catalog.resolve_export_model(run_cfg, fallback=run_dir.name)),
         "path": rel_prefix,
+        "generated_at": generated_at,
+        "mtime": mtime,
+        "track": track_key,
+        "tags": tags,
         "hardware": stats.get("hardware") or run_cfg.get("hardware") or "",
         "mode": stats.get("mode") or run_cfg.get("mode") or ("studio" if (run_dir / "src").is_dir() else "scratch"),
         "prompt_style": stats.get("prompt_style") or run_cfg.get("prompt_style") or catalog.DEFAULT_PROMPT_STYLE,
@@ -85,6 +256,14 @@ def inspect_run_dir(run_dir, rel_prefix):
         "parallel_tok_s": totals.get("parallel_tok_s", 0.0),
         "duration_label": totals.get("duration_label", ""),
     }
+
+
+def _run_sort_key(entry):
+    return (
+        float(entry.get("mtime") or 0.0),
+        str(entry.get("generated_at") or ""),
+        str(entry.get("id") or ""),
+    )
 
 
 def build_runs_index(root=ROOT):
@@ -117,6 +296,9 @@ def build_runs_index(root=ROOT):
                 info["is_example"] = True
                 example_entries.append(info)
                 entries.append(info)
+
+    entries.sort(key=_run_sort_key, reverse=True)
+    example_entries.sort(key=_run_sort_key, reverse=True)
 
     now_iso = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     payload = {

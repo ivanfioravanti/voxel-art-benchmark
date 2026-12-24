@@ -3912,14 +3912,19 @@ class MultiSessionArenaTests(unittest.TestCase):
         for token in ("cylinder(", "cone(", "windowGrid(", "archWindow(", "uDof", "dofA", "precision highp int;"):
             self.assertIn(token, hd_eng)
 
-        # 2. SimCity 2000 Iso engine, guide & New York City prompt exist
+        # 2. SimCity 2000 Iso engine, guide & 12-city catalog exist
         for rel in ("src-iso/engine.js", "src-iso/controls.js", "src-iso/frame.html", "docs/ISO_SCENE_GUIDE.md"):
             self.assertTrue((catalog.ROOT / rel).is_file(), f"missing {rel}")
+        iso_eng = (catalog.ROOT / "src-iso" / "engine.js").read_text(encoding="utf-8")
+        for token in ("dome(", "park(", "district(", "tileOrders"):
+            self.assertIn(token, iso_eng)
         self.assertIn("iso", catalog.VALID_TRACKS)
         self.assertIn("iso", catalog.VALID_KINDS)
         cat = catalog.load_catalog(catalog.ROOT)
         iso_ids = [w["id"] for w in (cat.get("iso_worlds") or [])]
-        self.assertIn("new-york-city", iso_ids)
+        self.assertGreaterEqual(len(iso_ids), 12)
+        for city_id in ("new-york-city", "tokyo", "san-francisco", "paris", "london", "venice", "rome"):
+            self.assertIn(city_id, iso_ids)
 
         # 3. prepare_run + build + stats + film + sheet work end-to-end for track="iso"
         with tempfile.TemporaryDirectory() as tmp:
@@ -3975,10 +3980,15 @@ class MultiSessionArenaTests(unittest.TestCase):
             st = stats_mod.compile_stats(dest)
             self.assertEqual(st.get("track"), "iso")
             self.assertEqual(st.get("kind"), "iso")
-            self.assertIn("Isometric 2D Bitmap Benchmark", st.get("benchmark", ""))
+            self.assertIn("SimCity 2000 Isometric Benchmark", st.get("benchmark", ""))
             opts = film.scene_opts(st["scenes"][0], st, mode="scene", root=dest)
-            self.assertTrue(opts["isBitmap"])
+            self.assertTrue(opts["isIso"])
+            self.assertFalse(opts["isBitmap"])
             self.assertEqual(opts["kind"], "iso")
+            self.assertNotIn("bitmap", opts["benchmarkTitle"].lower())
+            overlay_js = (catalog.ROOT / "tools" / "film_overlay.js").read_text(encoding="utf-8")
+            self.assertIn("One SimCity 2000 Benchmark.", overlay_js)
+            self.assertIn("AUTONOMOUS SIMCITY 2000 ISOMETRIC STUDY", overlay_js)
             sheet_out = sheet.render_sheet(
                 stats_path=dest / "benchmark-stats.json",
                 heroes_dir=heroes_dir,
@@ -3987,25 +3997,30 @@ class MultiSessionArenaTests(unittest.TestCase):
             )
             self.assertTrue(sheet_out.is_file())
 
-            # Arena demo run supports track="iso" defaulting to new-york-city
+            # Arena demo run supports track="iso" with explicit city + map size selection
             mgr = arena.ArenaManager(root=catalog.ROOT)
             try:
                 snap = mgr.start_run({
-                    "count": 1,
-                    "parallel": 1,
+                    "count": 2,
+                    "parallel": 2,
                     "backend": "demo",
                     "mode": "fixed-engine",
                     "track": "iso",
+                    "iso_city": "tokyo",
+                    "iso_size": 96,
                     "model": "Demo Iso",
                 })
                 self.assertEqual(snap["track"], "iso")
-                self.assertEqual(snap["agents"][0]["id"], "new-york-city")
-                self.assertEqual(snap["agents"][0]["kind"], "iso")
+                self.assertEqual(snap["iso_size"], 96)
+                self.assertEqual([a["base_id"] for a in snap["agents"]], ["tokyo", "tokyo"])
+                self.assertTrue(all(a["kind"] == "iso" for a in snap["agents"]))
             finally:
                 mgr.close()
 
         html_txt = arena.ARENA_HTML.read_text(encoding="utf-8")
-        self.assertIn('value="iso">SimCity 2000 Iso (NYC)</option>', html_txt)
+        self.assertIn('value="iso">SimCity 2000 Iso (24 Cities)</option>', html_txt)
+        self.assertIn('id="isoCitySelect"', html_txt)
+        self.assertIn('id="isoSizeSelect"', html_txt)
         self.assertIn('value="iso">SimCity 2000 Iso</option>', html_txt)
 
     def test_agy_stream_json_event_parsing(self):
@@ -4051,6 +4066,266 @@ class MultiSessionArenaTests(unittest.TestCase):
         self.assertEqual(ev_res["kind"], "usage")
         self.assertEqual(ev_res["scope"], "cumulative")
         self.assertEqual(ev_res["usage"]["output"], 270)
+
+    def test_effective_run_model_from_per_pane_specs_and_top_run_id_pill(self):
+        # 1. All panes override top-bar default model -> resolve_effective_run_model returns actual pane model
+        cfg_same = {
+            "model": "mtplx-qwen4-35b-a3b-optimized-quality",
+            "world_specs": [
+                {"id": "soccer-super-goal-1", "model": "deepseek-v4.1-flash", "thinking": "off"},
+                {"id": "soccer-super-goal-2", "model": "deepseek-v4.1-flash", "thinking": "low"},
+                {"id": "soccer-super-goal-3", "model": "deepseek-v4.1-flash", "thinking": "high"},
+                {"id": "soccer-super-goal-4", "model": "deepseek-v4.1-flash", "thinking": "max"},
+            ],
+        }
+        self.assertEqual(catalog.resolve_effective_run_model(cfg_same), "deepseek-v4.1-flash")
+        self.assertEqual(catalog.resolve_export_model(cfg_same), "deepseek-v4.1-flash")
+
+        # 2. Multi-model panes -> resolves to "modelA vs modelB"
+        cfg_multi = {
+            "model": "Agy vs Codex vs Pi",
+            "world_specs": [
+                {"id": "nyc-1", "model": "gpt-6.3-astra"},
+                {"id": "nyc-2", "model": "gemini-4-neon-high"},
+                {"id": "nyc-3", "model": "deepseek-v4.1-flash"},
+            ],
+        }
+        self.assertEqual(
+            catalog.resolve_effective_run_model(cfg_multi),
+            "gpt-6.3-astra vs gemini-4-neon-high vs deepseek-v4.1-flash",
+        )
+
+        # 3. Explicit export_model still wins over per-pane models
+        cfg_alias = dict(cfg_same, export_model="Stealth-X")
+        self.assertEqual(catalog.resolve_export_model(cfg_alias), "Stealth-X")
+
+        # 4. Mission Control top session bar includes always-visible click-to-copy Run ID pill
+        html_txt = arena.ARENA_HTML.read_text(encoding="utf-8")
+        self.assertIn('id="topRunIdPill"', html_txt)
+        self.assertIn('id="topRunIdVal"', html_txt)
+
+    def test_single_pane_rebuild_cleans_only_target_pane(self):
+        from unittest import mock
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "worlds.json").write_text((catalog.ROOT / "worlds.json").read_text(encoding="utf-8"))
+
+            def seed_run(rdir: Path):
+                (rdir / "tools").mkdir(parents=True, exist_ok=True)
+                (rdir / "src").mkdir(parents=True, exist_ok=True)
+                (rdir / ".captures" / "run" / "verified").mkdir(parents=True, exist_ok=True)
+                (rdir / ".captures" / "heroes").mkdir(parents=True, exist_ok=True)
+                (rdir / "tools" / "run.json").write_text(json.dumps({
+                    "run": rdir.name,
+                    "mode": "fixed-engine",
+                    "track": "iso",
+                    "iso_size": 96,
+                    "prompt_style": "creative",
+                    "model": "TestModel",
+                    "worlds": ["world-a", "world-b"],
+                    "world_specs": [
+                        {"id": "world-a", "title": "World A", "model": "ModelA", "backend": "pi"},
+                        {"id": "world-b", "title": "World B", "model": "ModelB", "backend": "pi"},
+                    ],
+                }), encoding="utf-8")
+                for wid in ("world-a", "world-b"):
+                    (rdir / wid).mkdir(parents=True, exist_ok=True)
+                    (rdir / wid / "prompt.md").write_text(f"# Prompt for {wid}\n", encoding="utf-8")
+                    (rdir / wid / "index.html").write_text("<html></html>", encoding="utf-8")
+                    (rdir / wid / "showcase.mp4").write_bytes(b"mp4bytes")
+                    (rdir / "src" / f"{wid}.js").write_text("// scene", encoding="utf-8")
+                    cap = rdir / ".captures" / "agents" / wid
+                    cap.mkdir(parents=True, exist_ok=True)
+                    (cap / "timing.json").write_text("{}", encoding="utf-8")
+                    (cap / "preview-passes.json").write_text('{"passes": 2}', encoding="utf-8")
+                    (rdir / ".captures" / "run" / "verified" / f"{wid}.json").write_text(
+                        json.dumps({"rendered_voxels": 9999, "browser_errors": 0}),
+                        encoding="utf-8",
+                    )
+                    (rdir / ".captures" / "heroes" / f"{wid}.png").write_bytes(b"png")
+
+            run_dir = root / "runs" / "rebuild-test-2w"
+            seed_run(run_dir)
+            ex_dir = root / "examples" / "readonly-ex-2w"
+            seed_run(ex_dir)
+
+            mgr = arena.ArenaManager(root=root)
+            try:
+                loaded = mgr.load_local_run("runs/rebuild-test-2w")
+                self.assertFalse(loaded["read_only"])
+                self.assertEqual(loaded["iso_size"], 96)
+                slot_a = mgr.slots_by_id["world-a"]
+                slot_b = mgr.slots_by_id["world-b"]
+                slot_a.output_tokens = 1111
+                slot_a.passes = 2
+                slot_b.output_tokens = 2222
+                slot_b.passes = 2
+
+                # Reject rebuild without a specific world_id
+                with self.assertRaises(ValueError):
+                    mgr.retry_agent(world_id=None, fresh_session=True, rebuild=True)
+
+                # Rebuild ONLY world-a (mock worker spawn to inspect queued state deterministically)
+                with mock.patch.object(mgr, "_ensure_workers_locked") as mock_spawn:
+                    snap = mgr.retry_agent(world_id="world-a", fresh_session=True, rebuild=True)
+                    mock_spawn.assert_called_once()
+
+                self.assertTrue(snap["running"])
+                self.assertFalse(snap["archived"])
+                # Target pane artifacts removed, prompt.md preserved
+                self.assertTrue((run_dir / "world-a" / "prompt.md").is_file())
+                self.assertFalse((run_dir / "src" / "world-a.js").exists())
+                self.assertFalse((run_dir / "world-a" / "index.html").exists())
+                self.assertFalse((run_dir / "world-a" / "showcase.mp4").exists())
+                self.assertFalse((run_dir / ".captures" / "agents" / "world-a").exists())
+                self.assertFalse((run_dir / ".captures" / "run" / "verified" / "world-a.json").exists())
+                self.assertFalse((run_dir / ".captures" / "heroes" / "world-a.png").exists())
+
+                # Target slot reset & queued
+                self.assertEqual(slot_a.status, "queued")
+                self.assertEqual(slot_a.output_tokens, 0)
+                self.assertEqual(slot_a.rendered_voxels, 0)
+                self.assertEqual(slot_a.passes, 0)
+                self.assertEqual(slot_a.resume_count, 0)
+                self.assertEqual(slot_a.session_gen, 1)
+                self.assertFalse(slot_a.has_showcase)
+                self.assertEqual([s.id for _, s in mgr._work_queue], ["world-a"])
+
+                # Other pane completely untouched on disk and in memory
+                self.assertTrue((run_dir / "world-b" / "prompt.md").is_file())
+                self.assertTrue((run_dir / "src" / "world-b.js").is_file())
+                self.assertTrue((run_dir / "world-b" / "index.html").is_file())
+                self.assertTrue((run_dir / "world-b" / "showcase.mp4").is_file())
+                self.assertTrue((run_dir / ".captures" / "agents" / "world-b" / "timing.json").is_file())
+                self.assertTrue((run_dir / ".captures" / "run" / "verified" / "world-b.json").is_file())
+                self.assertTrue((run_dir / ".captures" / "heroes" / "world-b.png").is_file())
+                self.assertEqual(slot_b.status, "done")
+                self.assertEqual(slot_b.output_tokens, 2222)
+                self.assertEqual(slot_b.rendered_voxels, 9999)
+                self.assertTrue(slot_b.has_showcase)
+
+                # Read-only examples/ run refuses single-pane rebuild
+                mgr.running = False
+                loaded_ex = mgr.load_local_run("examples/readonly-ex-2w")
+                self.assertTrue(loaded_ex["read_only"])
+                with self.assertRaises(ValueError):
+                    mgr.retry_agent(world_id="world-a", fresh_session=True, rebuild=True)
+                self.assertTrue((ex_dir / "src" / "world-a.js").is_file())
+            finally:
+                mgr.stop_all()
+
+        html_txt = arena.ARENA_HTML.read_text(encoding="utf-8")
+        self.assertIn('id="modalRedoBtn"', html_txt)
+        self.assertIn("redo-btn", html_txt)
+        self.assertIn("async function redoPane(", html_txt)
+        self.assertIn("rebuild: true", html_txt)
+
+    def test_gallery_runs_index_sorted_by_date_desc(self):
+        import judge
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "worlds.json").write_text((catalog.ROOT / "worlds.json").read_text(encoding="utf-8"))
+
+            def make_run(rel_path, run_id, gen_at, track="art", worlds=None):
+                rdir = root / rel_path
+                wlist = worlds or ["medieval-castle"]
+                (rdir / "tools").mkdir(parents=True, exist_ok=True)
+                (rdir / "tools" / "run.json").write_text(json.dumps({
+                    "run": run_id,
+                    "track": track,
+                    "worlds": wlist,
+                }), encoding="utf-8")
+                for wid in wlist:
+                    (rdir / wid).mkdir(parents=True, exist_ok=True)
+                    (rdir / wid / "index.html").write_text("<html></html>", encoding="utf-8")
+                (rdir / "benchmark-stats.json").write_text(json.dumps({
+                    "run": run_id,
+                    "model": f"Model-{run_id}",
+                    "track": track,
+                    "generated_at": gen_at,
+                    "totals": {"rendered_voxels": 1000},
+                }), encoding="utf-8")
+
+            # Deliberately name older runs alphabetically BEFORE newer runs
+            make_run("runs/arena-12w-20261220-100000", "arena-12w-20261220-100000", "2026-12-20T10:00:00Z", track="bitmap", worlds=["medieval-castle", "mediterranean-harbor", "floating-sky-island", "pirate-cove"])
+            make_run("runs/arena-4w-20261224-090000", "arena-4w-20261224-090000", "2026-12-24T09:00:00Z", track="iso", worlds=["new-york-city-codex", "new-york-city-pi-1", "tokyo"])
+            make_run("runs/arena-8w-20261222-153000", "arena-8w-20261222-153000", "2026-12-22T15:30:00Z", track="animation", worlds=["soccer-super-goal-1", "soccer-super-goal-2"])
+            make_run("examples/aa-old-example", "aa-old-example", "2026-12-18T11:00:00Z", track="art", worlds=["medieval-castle"])
+
+            _, payload = judge.build_runs_index(root=root)
+            ids = [r["id"] for r in payload["runs"]]
+            self.assertEqual(
+                ids,
+                [
+                    "arena-4w-20261224-090000",
+                    "arena-8w-20261222-153000",
+                    "arena-12w-20261220-100000",
+                    "aa-old-example",
+                ],
+            )
+            self.assertEqual(payload["runs"][0]["generated_at"], "2026-12-24T09:00:00Z")
+            self.assertGreater(payload["runs"][0]["mtime"], payload["runs"][1]["mtime"])
+            self.assertEqual(payload["runs"][0]["tags"], ["SimCity Iso", "New York City", "Tokyo"])
+            self.assertEqual(payload["runs"][1]["tags"], ["Animation", "Soccer Super Goal"])
+            self.assertEqual(payload["runs"][2]["tags"], ["HD-2D Bitmap", "4 Worlds"])
+            self.assertEqual(payload["runs"][3]["tags"], ["Voxel Art", "Medieval Castle"])
+
+            # arena.scan_local_runs (backing Comparison Video Studio & Past Runs) also emits matching tags
+            scanned = {r["run_id"]: r for r in arena.scan_local_runs(root=root)}
+            self.assertEqual(scanned["arena-4w-20261224-090000"]["tags"], ["SimCity Iso", "New York City", "Tokyo"])
+            self.assertEqual(scanned["arena-8w-20261222-153000"]["tags"], ["Animation", "Soccer Super Goal"])
+            self.assertEqual(scanned["arena-12w-20261220-100000"]["tags"], ["HD-2D Bitmap", "4 Worlds"])
+
+        gal_txt = (catalog.ROOT / "index.html").read_text(encoding="utf-8")
+        self.assertIn("function runSortTimestamp(", gal_txt)
+        self.assertIn("runSortTimestamp(b) - runSortTimestamp(a)", gal_txt)
+        self.assertIn('id="taskFilterSelect"', gal_txt)
+        self.assertIn('id="runTagsRow"', gal_txt)
+        self.assertIn("async function applyTaskFilter(", gal_txt)
+
+        arena_txt = arena.ARENA_HTML.read_text(encoding="utf-8")
+        self.assertIn('id="cmpTaskFilter"', arena_txt)
+        self.assertIn("function populateCmpTaskFilter(", arena_txt)
+        self.assertIn("cmp-task-tag", arena_txt)
+
+    def test_simcity_iso_24_cities_one_per_pane(self):
+        cat = catalog.load_catalog(catalog.ROOT)
+        isos = cat.get("iso_worlds") or []
+        self.assertEqual(len(isos), 24)
+        ids = [w["id"] for w in isos]
+        self.assertEqual(len(set(ids)), 24)
+        self.assertEqual(ids[0], "new-york-city")
+        self.assertEqual(ids[-1], "toronto")
+        for idx, w in enumerate(isos, 1):
+            self.assertEqual(w["index"], f"{idx:02d}")
+            self.assertEqual(w["kind"], "iso")
+            self.assertTrue(w.get("prompt"))
+            self.assertTrue(w.get("prompt_creative"))
+
+        # Preparing a 24-city iso run gives each pane a unique city (1..24)
+        with tempfile.TemporaryDirectory() as tmp:
+            run_dir = prepare_run.prepare(
+                "iso-24",
+                "TestModel",
+                worlds_count=24,
+                parallel=4,
+                mode="fixed-engine",
+                track="iso",
+                dest_root=Path(tmp),
+            )
+            cfg = json.loads((run_dir / "tools" / "run.json").read_text(encoding="utf-8"))
+            self.assertEqual(cfg["world_count"], 24)
+            self.assertEqual(len(set(cfg["worlds"])), 24)
+            self.assertEqual(cfg["worlds"], ids)
+            self.assertEqual(cfg["track"], "iso")
+
+        html_txt = arena.ARENA_HTML.read_text(encoding="utf-8")
+        self.assertIn("SimCity 2000 Iso (24 Cities)", html_txt)
+        self.assertIn('option value="__all__" selected>All 24 Cities (1 per pane)', html_txt)
+        self.assertIn("function syncModelInputForBackend(", html_txt)
+        self.assertIn("syncBackendUI({ applyToSlots: true, resetModel: true })", html_txt)
 
 
 if __name__ == "__main__":

@@ -559,7 +559,7 @@ def compile_stats(root=ROOT):
     stats = {
         "benchmark": bench_name,
         "run": run_cfg.get("run", root.name),
-        "model": run_cfg.get("model", "unknown"),
+        "model": catalog.resolve_effective_run_model(run_cfg, fallback="unknown"),
         **({"export_model": export_model} if export_model else {}),
         "hardware": run_cfg.get("hardware", ""),
         "runtime_model_alias": run_cfg.get("runtime_model_alias", ""),

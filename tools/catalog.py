@@ -905,7 +905,7 @@ def benchmark_title(world_count, track=DEFAULT_TRACK, kind="art"):
         return f"Voxel Animation Benchmark ({world_count} {noun})"
     if t == "iso" or (t == "custom" and k == "iso"):
         noun = "City" if world_count == 1 else "Cities"
-        return f"Isometric 2D Bitmap Benchmark ({world_count} {noun})"
+        return f"SimCity 2000 Isometric Benchmark ({world_count} {noun})"
     if t == "bitmap" or (t == "custom" and k == "bitmap"):
         noun = "World" if world_count == 1 else "Worlds"
         return f"HD-2D Bitmap Benchmark ({world_count} {noun})"
@@ -915,16 +915,45 @@ def benchmark_title(world_count, track=DEFAULT_TRACK, kind="art"):
     return f"{world_count}-World Voxel Art Benchmark"
 
 
+def resolve_effective_run_model(run_cfg=None, stats_obj=None, fallback=""):
+    """Resolve the true model display label for a run.
+
+    When every pane in `world_specs` explicitly specifies its own `model`
+    (for example, per-pane overrides or multi-model battles), derive the run's
+    model name from those actual pane models instead of an unused top-bar default.
+    """
+    cfg = run_cfg if isinstance(run_cfg, dict) else {}
+    st = stats_obj if isinstance(stats_obj, dict) else {}
+    specs = cfg.get("world_specs") or cfg.get("scenario_specs") or []
+    if isinstance(specs, list) and specs:
+        spec_models = [str(sp.get("model") or "").strip() for sp in specs if isinstance(sp, dict)]
+        if len(spec_models) == len(specs) and all(spec_models):
+            uniq = list(dict.fromkeys(spec_models))
+            if len(uniq) == 1:
+                return uniq[0]
+            if len(uniq) <= 3:
+                return " vs ".join(uniq)
+            return f"{uniq[0]} vs {uniq[1]} (+{len(uniq) - 2})"
+    for d in (cfg, st):
+        val = str(d.get("model") or "").strip()
+        if val:
+            return val
+    return str(fallback or "").strip()
+
+
 def resolve_export_model(cfg=None, fallback=""):
     """Return the model display name for exported images, videos, and scene badges.
 
-    Prefers `export_model` (stealth/public alias) when set, falling back to `model`.
+    Prefers `export_model` (stealth/public alias) when set, falling back to
+    `resolve_effective_run_model(cfg)` and then `fallback`.
     """
     d = cfg if isinstance(cfg, dict) else {}
-    for key in ("export_model", "model"):
-        val = str(d.get(key) or "").strip()
-        if val:
-            return val
+    alias = str(d.get("export_model") or "").strip()
+    if alias:
+        return alias
+    eff = resolve_effective_run_model(d, fallback=fallback)
+    if eff:
+        return eff
     return str(fallback or "").strip()
 
 

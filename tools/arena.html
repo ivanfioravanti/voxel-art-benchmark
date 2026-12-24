@@ -835,6 +835,86 @@
       font-size: 12px;
       color: #e2e8f0;
     }
+    .cmp-picker-filters {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex: 1 1 260px;
+      justify-content: flex-end;
+      flex-wrap: wrap;
+    }
+    #cmpTaskFilter {
+      height: 28px;
+      max-width: 190px;
+      padding: 0 8px;
+      border-radius: 7px;
+      border: 1px solid var(--border);
+      background: #070a12;
+      color: var(--text);
+      font-family: var(--mono);
+      font-size: 11px;
+      cursor: pointer;
+    }
+    #cmpTaskFilter:focus {
+      outline: none;
+      border-color: rgba(56, 189, 248, 0.55);
+    }
+    .cmp-run-tags {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      flex-wrap: wrap;
+      margin-top: 3px;
+    }
+    .cmp-task-tag {
+      appearance: none;
+      display: inline-flex;
+      align-items: center;
+      padding: 1px 6px;
+      border-radius: 999px;
+      font-family: var(--mono);
+      font-size: 9.5px;
+      font-weight: 600;
+      border: 1px solid rgba(148, 163, 184, 0.28);
+      background: rgba(148, 163, 184, 0.1);
+      color: #cbd5e1;
+      cursor: pointer;
+      line-height: 1.45;
+      transition: background 0.12s, border-color 0.12s, filter 0.12s;
+    }
+    .cmp-task-tag:hover {
+      filter: brightness(1.18);
+      border-color: rgba(203, 213, 225, 0.45);
+    }
+    .cmp-task-tag.track-iso {
+      border-color: rgba(251, 191, 36, 0.42);
+      background: rgba(251, 191, 36, 0.12);
+      color: #fde68a;
+    }
+    .cmp-task-tag.track-bitmap {
+      border-color: rgba(56, 189, 248, 0.42);
+      background: rgba(56, 189, 248, 0.12);
+      color: #bae6fd;
+    }
+    .cmp-task-tag.track-animation {
+      border-color: rgba(52, 211, 153, 0.42);
+      background: rgba(52, 211, 153, 0.12);
+      color: #a7f3d0;
+    }
+    .cmp-task-tag.track-art {
+      border-color: rgba(167, 139, 250, 0.42);
+      background: rgba(167, 139, 250, 0.12);
+      color: #ddd6fe;
+    }
+    .cmp-task-tag.track-custom {
+      border-color: rgba(244, 114, 182, 0.42);
+      background: rgba(244, 114, 182, 0.12);
+      color: #fbcfe8;
+    }
+    .cmp-task-tag.active {
+      box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.6);
+      filter: brightness(1.2);
+    }
     #cmpRunSearch {
       flex: 1 1 180px;
       max-width: 280px;
@@ -2216,6 +2296,16 @@
       display: none;
     }
     .pane.inline-preview .pane-view-btn.reload-btn { display: inline-block; }
+    .pane-view-btn.redo-btn {
+      border-left: 1px solid rgba(255, 255, 255, 0.12);
+      padding: 2px 6px;
+      color: #fcd34d;
+    }
+    .pane-view-btn.redo-btn:hover {
+      color: #fef3c7;
+      background: rgba(245, 158, 11, 0.22);
+    }
+    .pane-view-btn.redo-btn.hidden { display: none; }
     .pane-preview-wrap {
       display: none;
       flex: 1 1 auto;
@@ -2587,6 +2677,10 @@
       <button id="newSessionBtn" class="session-add-btn" type="button" title="Add a new independent session to test another model in parallel">+ New Session</button>
     </div>
     <div id="globalSummary" class="session-global">
+      <button id="topRunIdPill" class="run-id-pill hidden" type="button" title="Active Run ID — click to copy">
+        <span class="run-id-label">RUN</span>
+        <span id="topRunIdVal" class="run-id-val"></span>
+      </button>
       <span id="globalSummaryText" class="session-global-text"></span>
       <button id="pastRunsBtn" class="session-util-btn" type="button" title="Browse, inspect, preview, or finalize locally stored runs in runs/ and examples/">📂 Past Runs <span id="pastRunsCount" class="runs-count-pill">…</span></button>
       <button id="compareVideosBtn" class="session-util-btn violet" type="button" title="Create compressed 2-up (top/bottom) or 4-up (2×2) comparison videos from highlight reels">🎬 Compare Videos <span id="compareCount" class="runs-count-pill">0</span></button>
@@ -2679,9 +2773,24 @@
           <select id="trackSelect">
             <option value="art" selected>Worlds (24)</option>
             <option value="bitmap">HD-2D Bitmap (24)</option>
-            <option value="iso">SimCity 2000 Iso (NYC)</option>
+            <option value="iso">SimCity 2000 Iso (24 Cities)</option>
             <option value="animation">Animation</option>
             <option value="custom">Custom Prompt</option>
+          </select>
+        </div>
+        <div id="isoCityField" class="field hidden" title="Default: 1 unique city per pane (up to 24 cities, like Voxel Worlds). Or lock all panes to a single city to compare models / reasoning levels.">
+          <label for="isoCitySelect">Cities</label>
+          <select id="isoCitySelect">
+            <option value="__all__" selected>All 24 Cities (1 per pane)</option>
+          </select>
+        </div>
+        <div id="isoSizeField" class="field hidden" title="Target isometric map size (larger maps unlock more neighborhoods, landmarks, bridges, and urban detail)">
+          <label for="isoSizeSelect">Map</label>
+          <select id="isoSizeSelect">
+            <option value="48">48×48</option>
+            <option value="72" selected>72×72 (Large)</option>
+            <option value="96">96×96 (Mega)</option>
+            <option value="128">128×128 (Colossal)</option>
           </select>
         </div>
         <div class="field">
@@ -2886,7 +2995,7 @@
         <span id="customPromptSaveHint">Optional — save now or after testing</span>
       </div>
       <div class="custom-prompt-examples">
-        <button class="custom-example-chip" type="button" data-kind="iso" data-title="New York City (SimCity 2000)" data-prompt="Create New York City in classic SimCity 2000 isometric 2D pixel-art bitmap style with Manhattan's iconic skyline (Empire State Building, Chrysler Building, rooftop water towers), Central Park, Brooklyn Bridge, Statue of Liberty, yellow cabs, and East River ferries.">🗽 NYC (SimCity 2000)</button>
+        <button class="custom-example-chip" type="button" data-kind="iso" data-title="New York City (SimCity 2000)" data-prompt="Create modern New York City in classic SimCity 2000 isometric 2D pixel-art bitmap style with Manhattan's modern skyline (Empire State Building, Chrysler Building, single One World Trade Center spire — do NOT build the Twin Towers — rooftop water towers), Central Park, Brooklyn Bridge, Statue of Liberty, yellow cabs, and East River ferries.">🗽 NYC (SimCity 2000)</button>
         <button class="custom-example-chip" type="button" data-kind="animation" data-title="Soccer Super Goal" data-prompt="Create a voxel animation of a soccer player dribbling other players and scoring a super goal.">⚽ Soccer Super Goal</button>
         <button class="custom-example-chip" type="button" data-kind="animation" data-title="Samurai Rooftop Duel" data-prompt="Create a voxel animation of two samurai dueling across moonlit Edo rooftops with drifting cherry blossoms, flashing blade sparks, and a dramatic leaping finish.">⚔️ Samurai Duel</button>
         <button class="custom-example-chip" type="button" data-kind="art" data-title="Rainy Ramen Shop" data-prompt="Create a cozy, highly detailed voxel art scene of a late-night Japanese ramen shop tucked under an elevated train viaduct in warm rain, with glowing paper lanterns, rising steam, puddles, and passing train lights.">🍜 Rainy Ramen Shop</button>
@@ -2928,6 +3037,7 @@
           <a id="modalNewTabBtn" class="btn" href="#" target="_blank" rel="noopener" title="Open 3D scene in a separate browser tab">↗ New Tab</a>
           <button id="modalPauseBtn" class="btn warn" type="button" disabled title="Pause or resume just this agent">⏸ Pause Agent</button>
           <button id="modalRetryBtn" class="btn resume hidden" type="button" title="Retry this world with fresh compact context continuing from existing files on disk">↻ Retry Agent</button>
+          <button id="modalRedoBtn" class="btn warn hidden" type="button" title="Rebuild just this pane from scratch (clears only this pane's files &amp; re-runs it; keeps all other panes untouched)">⟳ Redo Pane</button>
           <button id="modalStopBtn" class="btn danger" type="button" disabled>Stop Agent</button>
           <button id="modalCloseBtn" class="btn" type="button">Close</button>
         </div>
@@ -3052,7 +3162,12 @@
 
           <div class="cmp-picker-head">
             <strong>Pick Runs with Highlight Reel <span id="cmpAvailCount" class="runs-head-sub"></span></strong>
-            <input id="cmpRunSearch" type="search" placeholder="Filter runs by model, ID, mode…" autocomplete="off" />
+            <div class="cmp-picker-filters">
+              <select id="cmpTaskFilter" aria-label="Filter runs by task tag" title="Filter runs by track or task tag">
+                <option value="">All Tasks</option>
+              </select>
+              <input id="cmpRunSearch" type="search" placeholder="Filter runs by model, task, ID…" autocomplete="off" />
+            </div>
           </div>
           <div id="cmpRunPicker" class="cmp-run-picker"></div>
         </div>
@@ -3103,6 +3218,8 @@
     const sparkArea = document.getElementById("sparkArea");
     const runIdPill = document.getElementById("runIdPill");
     const runIdVal = document.getElementById("runIdVal");
+    const topRunIdPill = document.getElementById("topRunIdPill");
+    const topRunIdVal = document.getElementById("topRunIdVal");
     const ppRunId = document.getElementById("ppRunId");
     const pastRunsBtn = document.getElementById("pastRunsBtn");
     const pastRunsCount = document.getElementById("pastRunsCount");
@@ -3135,6 +3252,7 @@
     const cmpProgressActions = document.getElementById("cmpProgressActions");
     const cmpProgressFill = document.getElementById("cmpProgressFill");
     const cmpAvailCount = document.getElementById("cmpAvailCount");
+    const cmpTaskFilter = document.getElementById("cmpTaskFilter");
     const cmpRunSearch = document.getElementById("cmpRunSearch");
     const cmpRunPicker = document.getElementById("cmpRunPicker");
     const cmpSavedCount = document.getElementById("cmpSavedCount");
@@ -3148,6 +3266,10 @@
     const modalShowcaseBtn = document.getElementById("modalShowcaseBtn");
 
     const trackSelect = document.getElementById("trackSelect");
+    const isoCityField = document.getElementById("isoCityField");
+    const isoCitySelect = document.getElementById("isoCitySelect");
+    const isoSizeField = document.getElementById("isoSizeField");
+    const isoSizeSelect = document.getElementById("isoSizeSelect");
     const agentCountLabel = document.getElementById("agentCountLabel");
     const agentCountInput = document.getElementById("agentCount");
     const parallelField = document.getElementById("parallelField");
@@ -3245,6 +3367,7 @@
     const xrSetupCopyCmdBtn = document.getElementById("xrSetupCopyCmdBtn");
     const modalPauseBtn = document.getElementById("modalPauseBtn");
     const modalRetryBtn = document.getElementById("modalRetryBtn");
+    const modalRedoBtn = document.getElementById("modalRedoBtn");
     const modalStopBtn = document.getElementById("modalStopBtn");
     const modalCloseBtn = document.getElementById("modalCloseBtn");
 
@@ -3718,6 +3841,37 @@
       } catch (_) {}
     }
 
+    function populateIsoCitySelect() {
+      if (!isoCitySelect) return;
+      const prev = isoCitySelect.value || "__all__";
+      isoCitySelect.innerHTML = "";
+      if (catalogIsoWorlds.length) {
+        isoCitySelect.add(new Option(`All ${catalogIsoWorlds.length} Cities (1 per pane)`, "__all__"));
+        catalogIsoWorlds.forEach((w, idx) => {
+          const cleanName = String(w.title || w.id).replace(/\s*\(SimCity 2000\)\s*$/i, "");
+          const num = String(w.index || (idx + 1)).padStart(2, "0");
+          isoCitySelect.add(new Option(`${num} · ${cleanName} (all panes)`, w.id));
+        });
+      } else {
+        isoCitySelect.add(new Option("All 24 Cities (1 per pane)", "__all__"));
+      }
+      if (Array.from(isoCitySelect.options).some(o => o.value === prev)) {
+        isoCitySelect.value = prev;
+      } else {
+        isoCitySelect.value = "__all__";
+      }
+    }
+
+    function isoSelectedPool() {
+      if (!catalogIsoWorlds.length) return catalogWorlds;
+      const pickedId = isoCitySelect ? isoCitySelect.value : "__all__";
+      if (pickedId && pickedId !== "__all__") {
+        const match = catalogIsoWorlds.find(w => w.id === pickedId);
+        if (match) return [match];
+      }
+      return catalogIsoWorlds;
+    }
+
     function ensureDraftSlots(n) {
       const track = trackSelect ? trackSelect.value : "art";
       const usedSeeds = new Set(draftSlots.map(s => s.seed).filter(v => Number.isInteger(v)));
@@ -3743,7 +3897,7 @@
       }
       const pool = track === "animation" && catalogAnimations.length
         ? catalogAnimations
-        : (track === "iso" && catalogIsoWorlds.length ? catalogIsoWorlds : catalogWorlds);
+        : (track === "iso" && catalogIsoWorlds.length ? isoSelectedPool() : catalogWorlds);
       if (!pool.length) return;
       const usedWorlds = new Set(draftSlots.map(s => s.worldId));
       while (draftSlots.length < n) {
@@ -3785,7 +3939,7 @@
       }
       const pool = track === "animation" && catalogAnimations.length
         ? catalogAnimations
-        : (track === "iso" && catalogIsoWorlds.length ? catalogIsoWorlds : catalogWorlds);
+        : (track === "iso" && catalogIsoWorlds.length ? isoSelectedPool() : catalogWorlds);
       for (let i = 0; i < n; i++) {
         const w = pool[i % Math.max(1, pool.length)];
         if (!w) break;
@@ -3819,7 +3973,7 @@
       if (track === "custom") return false;
       const pool = track === "animation" && catalogAnimations.length
         ? catalogAnimations
-        : (track === "iso" && catalogIsoWorlds.length ? catalogIsoWorlds : catalogWorlds);
+        : (track === "iso" && catalogIsoWorlds.length ? isoSelectedPool() : catalogWorlds);
       if (!pool.length) return true;
       for (let i = 0; i < draftSlots.length; i++) {
         const expected = pool[i % pool.length];
@@ -3926,7 +4080,7 @@
       const byId = new Map(combined.map(w => [w.id, w]));
       const fallbackPool = track === "animation" && catalogAnimations.length
         ? catalogAnimations
-        : (track === "iso" && catalogIsoWorlds.length ? catalogIsoWorlds : catalogWorlds);
+        : (track === "iso" && catalogIsoWorlds.length ? isoSelectedPool() : catalogWorlds);
       const counts = {};
       const bkCounts = {};
       draftSlots.forEach(s => {
@@ -4715,9 +4869,10 @@
               }
               if (catalogIsoWorlds.length) {
                 const isoGroup = document.createElement("optgroup");
-                isoGroup.label = "SimCity 2000 Iso Cities";
+                isoGroup.label = `SimCity 2000 Iso Cities (01–${String(catalogIsoWorlds.length).padStart(2, "0")})`;
                 catalogIsoWorlds.forEach(w => {
-                  isoGroup.appendChild(new Option(`🏙 ${w.index} · ${w.title}`, w.id));
+                  const cleanTitle = String(w.title || w.id).replace(/\s*\(SimCity 2000\)\s*$/i, "");
+                  isoGroup.appendChild(new Option(`🏙 ${w.index} · ${cleanTitle}`, w.id));
                 });
                 groups.push({ key: "iso", el: isoGroup });
               }
@@ -4807,6 +4962,7 @@
                 <button class="pane-view-btn stream-btn active" type="button">Stream</button>
                 <button class="pane-view-btn view3d-btn" type="button">3D</button>
                 <button class="pane-view-btn reload-btn" type="button" title="Reload 3D preview">↻</button>
+                <button class="pane-view-btn redo-btn hidden" type="button" title="Rebuild just this pane from scratch (keeps all other panes untouched)">⟳ Redo</button>
               </div>`
             : "";
           const previewWrapHtml = !isEngine
@@ -4841,6 +4997,7 @@
         const btnStreamEl = pane.querySelector(".stream-btn");
         const btn3DEl = pane.querySelector(".view3d-btn");
         const btnReloadEl = pane.querySelector(".reload-btn");
+        const btnRedoEl = pane.querySelector(".redo-btn");
         logStore[a.id].forEach(ln => streamEl.appendChild(makeLogEl(ln)));
         streamEl.scrollTop = streamEl.scrollHeight;
         if (previewWrapEl) {
@@ -4864,6 +5021,12 @@
             ev.stopPropagation();
             setPaneInlineMode(a.id, true, { reload: true });
           });
+          if (btnRedoEl) {
+            btnRedoEl.addEventListener("click", ev => {
+              ev.stopPropagation();
+              redoPane(a.id);
+            });
+          }
         }
         pane.addEventListener("click", () => openModal(a.id));
         grid.appendChild(pane);
@@ -4876,6 +5039,7 @@
           previewIframe: previewIframeEl,
           btnStream: btnStreamEl,
           btn3D: btn3DEl,
+          btnRedo: btnRedoEl,
           fill: pane.querySelector(".pane-bar-fill"),
         };
         if (!isDraft) {
@@ -4975,6 +5139,15 @@
       node.badge.className = `badge ${isPrefill ? "prefill" : (a.status || "queued")}`;
       node.badge.textContent = isPrefill ? "prefill" : (a.status || "queued");
       node.badge.title = a.error || "";
+      if (node.btnRedo) {
+        const canRedo = Boolean(
+          !isEngine &&
+          !(lastState && lastState.read_only) &&
+          (a.status === "done" || a.status === "error" || a.status === "stopped")
+        );
+        node.btnRedo.classList.toggle("hidden", !canRedo);
+        node.btnRedo.disabled = !canRedo;
+      }
       if (a.status === "coding") {
         const pct = isPrefill
           ? Math.min(100, Math.max(14, 14 + (a.live_prefill_s || 0) * 2.5))
@@ -5020,20 +5193,25 @@
     }
 
     runIdPill.addEventListener("click", () => copyRunIdToClipboard(runIdPill, runIdPill.dataset.runId));
+    if (topRunIdPill) topRunIdPill.addEventListener("click", () => copyRunIdToClipboard(topRunIdPill, topRunIdPill.dataset.runId));
     ppRunId.addEventListener("click", () => copyRunIdToClipboard(ppRunId, ppRunId.dataset.runId));
 
     function renderRunIdBadges(st) {
       const rid = String((st && st.run_id) || "").trim();
       const rdir = String((st && st.run_dir) || "").trim();
-      if (rid) {
-        runIdPill.classList.remove("hidden");
-        runIdPill.dataset.runId = rid;
-        if (!runIdPill.classList.contains("copied")) runIdVal.textContent = rid;
-        runIdPill.title = rdir ? `Click to copy Run ID · ${rdir}` : `Click to copy Run ID (${rid})`;
-      } else {
-        runIdPill.classList.add("hidden");
-        runIdPill.dataset.runId = "";
-        runIdVal.textContent = "";
+      const tip = rdir ? `Click to copy Run ID · ${rdir}` : `Click to copy Run ID (${rid})`;
+      for (const [pill, valEl] of [[runIdPill, runIdVal], [topRunIdPill, topRunIdVal]]) {
+        if (!pill || !valEl) continue;
+        if (rid) {
+          pill.classList.remove("hidden");
+          pill.dataset.runId = rid;
+          if (!pill.classList.contains("copied")) valEl.textContent = rid;
+          pill.title = tip;
+        } else {
+          pill.classList.add("hidden");
+          pill.dataset.runId = "";
+          valEl.textContent = "";
+        }
       }
     }
 
@@ -5269,6 +5447,8 @@
         backend: backendSelect.value,
         mode: modeSelect.value,
         track: trackSelect ? trackSelect.value : "art",
+        isoCity: isoCitySelect ? isoCitySelect.value : "__all__",
+        isoSize: isoSizeSelect ? isoSizeSelect.value : "72",
         customPrompt: customPromptInput ? customPromptInput.value : "",
         customTitle: customTitleInput ? customTitleInput.value : "",
         customKind: customKindSelect ? customKindSelect.value : "art",
@@ -5317,6 +5497,12 @@
         }
         if (saved.mode) modeSelect.value = saved.mode;
         if (trackSelect) trackSelect.value = saved.track || "art";
+        if (isoCitySelect && saved.isoCity && Array.from(isoCitySelect.options).some(o => o.value === saved.isoCity)) {
+          isoCitySelect.value = saved.isoCity;
+        }
+        if (isoSizeSelect && saved.isoSize && Array.from(isoSizeSelect.options).some(o => o.value === saved.isoSize)) {
+          isoSizeSelect.value = saved.isoSize;
+        }
         if (customPromptInput) customPromptInput.value = saved.customPrompt || "";
         if (customTitleInput) customTitleInput.value = saved.customTitle || "";
         if (customKindSelect) customKindSelect.value = saved.customKind || "art";
@@ -5399,6 +5585,9 @@
       }
       if (st.mode) modeSelect.value = st.mode;
       if (trackSelect) trackSelect.value = st.track || "art";
+      if (isoSizeSelect && st.iso_size && Array.from(isoSizeSelect.options).some(o => o.value === String(st.iso_size))) {
+        isoSizeSelect.value = String(st.iso_size);
+      }
       if (customPromptInput) customPromptInput.value = st.custom_prompt || "";
       if (customTitleInput) customTitleInput.value = st.custom_title || "";
       if (customKindSelect) customKindSelect.value = st.custom_kind || (st.track === "animation" ? "animation" : (st.track === "bitmap" ? "bitmap" : "art"));
@@ -5808,8 +5997,19 @@
       const st = agent ? (agent.status || "") : "";
       const canControl = Boolean(agent && running && (st === "coding" || st === "queued" || st === "paused"));
       const canRetry = Boolean(agent && (st === "error" || st === "stopped"));
+      const isEngine = Boolean(agent && agent.role === "engine");
+      const canRedo = Boolean(
+        agent &&
+        !isEngine &&
+        !(lastState && lastState.read_only) &&
+        (st === "done" || st === "error" || st === "stopped")
+      );
       modalRetryBtn.classList.toggle("hidden", !canRetry);
       modalRetryBtn.disabled = !canRetry;
+      if (modalRedoBtn) {
+        modalRedoBtn.classList.toggle("hidden", !canRedo);
+        modalRedoBtn.disabled = !canRedo;
+      }
       modalPauseBtn.classList.remove("hidden");
       modalStopBtn.disabled = !canControl;
       if (!canControl) {
@@ -6061,9 +6261,10 @@
         const worldTitle = String(item.title || activeModalId).trim();
         const modeName = String(st.mode || modeSelect.value || "fixed-engine").trim();
         const promptStyle = String(st.prompt_style || promptStyleSelect.value || "creative").trim();
-        const modelName = String(exportModelInput.value || st.export_model || st.model || modelInput.value || "").trim() || "Unknown Model";
+        const modelName = String(exportModelInput.value || st.export_model || (item && item.model) || st.model || modelInput.value || "").trim() || "Unknown Model";
         const effortVal = String(
-          st.thinking
+          (item && item.thinking)
+          || st.thinking
           || (st.sampling && (st.sampling.effort || st.sampling.thinking))
           || (backendSelect.value === "pi" ? piThinkingSelect.value : "")
           || ""
@@ -6183,7 +6384,7 @@
           (trackSelect && trackSelect.value === "bitmap") ||
           (trackSelect && trackSelect.value === "custom" && customKindSelect && customKindSelect.value === "bitmap")
         );
-        metaBits.push(isIsoShot ? "Isometric 2D Bitmap Benchmark" : (isBitmapShot ? "HD-2D Bitmap Benchmark" : "Voxel Art Benchmark"));
+        metaBits.push(isIsoShot ? "SimCity 2000 Isometric Benchmark" : (isBitmapShot ? "HD-2D Bitmap Benchmark" : "Voxel Art Benchmark"));
         if (metaBits.length) {
           c.font = `500 ${Math.round(13.5 * sc)}px ${monoFont}`;
           c.fillStyle = "#8a9bb8";
@@ -6606,12 +6807,19 @@
       if (customPromptBar) {
         customPromptBar.classList.toggle("open", track === "custom");
       }
+      if (isoCityField) {
+        isoCityField.classList.toggle("hidden", track !== "iso");
+      }
+      if (isoSizeField) {
+        const showSize = track === "iso" || (track === "custom" && customKindSelect && customKindSelect.value === "iso");
+        isoSizeField.classList.toggle("hidden", !showSize);
+      }
       if (agentCountLabel) {
         agentCountLabel.textContent = track === "animation" ? "Runs" : (track === "iso" ? "Cities" : (track === "custom" ? "Copies" : "Worlds"));
       }
       if (adjustCount) {
         const curN = Number(agentCountInput.value) || defaultAgents;
-        if ((track === "animation" || track === "iso" || track === "custom") && curN > 4) {
+        if ((track === "animation" || track === "custom") && curN > 4) {
           agentCountInput.value = "4";
           desiredParallel = Math.min(4, desiredParallel || 4);
           parallelInput.value = String(desiredParallel);
@@ -6663,8 +6871,12 @@
         promptHintBadge.textContent = ck === "animation" ? "custom animation" : (ck === "iso" ? "custom iso" : (ck === "bitmap" ? "custom bitmap" : "custom prompt"));
         promptHintText.textContent = "Your custom prompt runs across 1..N seeded copies using the full benchmark & verification pipeline.";
       } else if (track === "iso") {
-        promptHintBadge.textContent = `SimCity 2000 iso · ${p}`;
-        promptHintText.textContent = "New York City (and any world) in crisp SimCity 2000 2:1 isometric pixel-art style — with 90° rotation (Q/E), Day/Golden/Night (L) & animated traffic.";
+        const sz = isoSizeSelect ? isoSizeSelect.value : "72";
+        const cityLbl = (isoCitySelect && isoCitySelect.selectedOptions && isoCitySelect.selectedOptions[0])
+          ? isoCitySelect.selectedOptions[0].textContent
+          : "All 24 Cities (1 per pane)";
+        promptHintBadge.textContent = `SimCity 2000 · ${cityLbl} · ${sz}×${sz}`;
+        promptHintText.textContent = `Up to 24 iconic cities (1 per pane by default, or lock all panes to 1 city) on a spacious ${sz}×${sz} SimCity 2000 2:1 isometric map — 90° rotation (Q/E) & Day/Golden/Night (L).`;
       } else if (track === "bitmap") {
         promptHintBadge.textContent = `HD-2D bitmap · ${p}`;
         promptHintText.textContent = "Same 24 world themes reimagined as Octopath-style HD-2D pixel-art bitmap 3D worlds with nearest-neighbor textures & animated sprites.";
@@ -6677,7 +6889,66 @@
       }
     }
 
-    function syncBackendUI({ applyToSlots = false } = {}) {
+    function defaultModelForBackend(bk) {
+      if (bk === "multi" || bk === "demo") return "";
+      if (CLI_PROVIDER_ENGINES.includes(bk)) {
+        const entry = engineModelsCatalog[bk] || {};
+        const models = Array.isArray(entry.models) ? entry.models : [];
+        return entry.default_model || (models.find(m => m.is_default) || {}).id || "";
+      }
+      if (bk === "pi") {
+        const providers = piModelsData.providers || [];
+        const pid = cliBackendFromProviderVal(piProviderSelect.value)
+          ? (providers[0] ? providers[0].id : "")
+          : (piProviderSelect.value || (providers[0] ? providers[0].id : ""));
+        const chosen = providers.find(p => p.id === pid) || providers[0];
+        const models = (chosen && Array.isArray(chosen.models)) ? chosen.models : [];
+        return models.length ? (models[0].id || "") : "";
+      }
+      return "";
+    }
+
+    function syncModelPlaceholderForBackend(bk) {
+      if (!modelInput) return;
+      if (bk === "multi") {
+        modelInput.placeholder = "Per-pane models (set on each pane)";
+      } else if (bk === "demo") {
+        modelInput.placeholder = "Demo Simulator";
+      } else if (CLI_PROVIDER_ENGINES.includes(bk)) {
+        const defMod = defaultModelForBackend(bk);
+        modelInput.placeholder = defMod ? `Default: ${defMod}` : `${ENGINE_LABELS[bk] || bk} CLI default`;
+      } else {
+        modelInput.placeholder = "e.g. DeepSeek v4.1 Flash";
+      }
+    }
+
+    function syncModelInputForBackend(bk) {
+      if (!modelInput) return;
+      syncModelPlaceholderForBackend(bk);
+      if (bk === "multi" || bk === "demo") {
+        modelInput.value = "";
+        return;
+      }
+      if (CLI_PROVIDER_ENGINES.includes(bk)) {
+        const entry = engineModelsCatalog[bk] || {};
+        const models = Array.isArray(entry.models) ? entry.models : [];
+        const cur = modelInput.value.trim();
+        if (!cur || !models.some(m => m.id === cur)) {
+          modelInput.value = defaultModelForBackend(bk);
+        }
+        return;
+      }
+      if (bk === "pi") {
+        const providers = piModelsData.providers || [];
+        const allPiModels = providers.flatMap(p => p.models || []);
+        const cur = modelInput.value.trim();
+        if (!cur || !allPiModels.some(m => m.id === cur)) {
+          modelInput.value = defaultModelForBackend("pi");
+        }
+      }
+    }
+
+    function syncBackendUI({ applyToSlots = false, resetModel = false } = {}) {
       const b = backendSelect.value;
       if (applyToSlots && (!lastState || !lastState.running)) {
         if (b !== "multi") {
@@ -6711,11 +6982,15 @@
           });
           if (!draftLead.backend) draftLead.backend = list[0];
         }
-        if (previewingDraft) buildPanes([]);
       }
       const anyPi = b === "pi" || (b === "multi" && (draftSlots.some(s => s.backend === "pi") || (modeSelect.value === "studio" && draftLead.backend === "pi")));
       piBar.classList.toggle("open", shouldOpenProviderBar());
       syncEngineModelSuggestions();
+      if (resetModel) {
+        syncModelInputForBackend(b);
+      } else {
+        syncModelPlaceholderForBackend(b);
+      }
       if (CLI_PROVIDER_ENGINES.includes(b)) {
         const targetVal = CLI_PROVIDER_PREFIX + b;
         if (piProviderSelect.value !== targetVal) {
@@ -6730,9 +7005,12 @@
           piProviderSelect.value = piModelsData.providers[0].id;
           renderPiModelsForProvider(piProviderSelect.value);
         } else {
-          renderPiModelsForProvider(piProviderSelect.value, { autoSelect: false });
+          renderPiModelsForProvider(piProviderSelect.value, { autoSelect: resetModel });
           applyPiModelDefaults({ force: false });
         }
+      }
+      if (applyToSlots && previewingDraft && (!lastState || !lastState.running)) {
+        buildPanes([]);
       }
       if (advancedBar.classList.contains("open")) {
         applyGridLayout(currentGridCount, currentGridHasEngine);
@@ -6798,6 +7076,8 @@
         custom_prompt: track === "custom" ? customPrompt : "",
         custom_title: track === "custom" ? customTitle : "",
         custom_kind: track === "custom" ? customKind : (track === "animation" ? "animation" : (track === "iso" ? "iso" : (track === "bitmap" ? "bitmap" : "art"))),
+        iso_city: (track === "iso" && isoCitySelect) ? isoCitySelect.value : "",
+        iso_size: (track === "iso" || (track === "custom" && customKind === "iso")) && isoSizeSelect ? Number(isoSizeSelect.value) || 72 : null,
         prompt_style: promptStyleSelect.value,
         model: isMulti ? "" : modelInput.value.trim(),
         export_model: exportModelInput.value.trim(),
@@ -6867,6 +7147,56 @@
       const data = await res.json();
       if (!res.ok) {
         alert(data.error || "Failed to retry agent");
+        return;
+      }
+      sessionStates[targetSid] = data;
+      if (activeSessionId === targetSid) {
+        previewingDraft = false;
+        applyTick(data);
+        if (activeModalId) {
+          const ag = (data.agents || []).find(a => a.id === activeModalId);
+          if (ag) syncModalAgentControls(ag);
+        }
+      }
+    }
+
+    async function redoPane(worldId) {
+      if (!worldId) return;
+      if (lastState && lastState.read_only) {
+        alert("Curated examples/ runs are read-only and cannot be rebuilt.");
+        return;
+      }
+      const targetSid = activeSessionId;
+      const agent = (lastState && lastState.agents || []).find(a => a.id === worldId);
+      if (!agent) return;
+      if (agent.status === "done") {
+        const label = agent.title || worldId;
+        if (!confirm(`Rebuild "${label}" from scratch?\n\nOnly this pane's files will be cleared and re-generated. All other panes stay untouched.`)) {
+          return;
+        }
+      }
+      // Clear only this pane's cached logs & switch it back to Stream view so live progress shows
+      clearPanesUI(worldId, targetSid);
+      getSessionInlinePreviews(targetSid).delete(worldId);
+      if (activeSessionId === targetSid) {
+        setPaneInlineMode(worldId, false);
+        if (activeModalId === worldId && modalBox.classList.contains("preview-mode")) {
+          modalTabStream.click();
+        }
+      }
+      const res = await fetch("/api/retry", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          session_id: targetSid,
+          world_id: worldId,
+          fresh_session: true,
+          rebuild: true,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        alert(data.error || "Failed to rebuild pane");
         return;
       }
       sessionStates[targetSid] = data;
@@ -7160,6 +7490,7 @@
       catalogWorlds = cfg.worlds || [];
       catalogAnimations = cfg.animations || [];
       catalogIsoWorlds = cfg.iso_worlds || [];
+      populateIsoCitySelect();
       savedCustomPrompts = Array.isArray(cfg.custom_prompts) ? cfg.custom_prompts : [];
       engineModelsCatalog = cfg.engine_models || {};
       maxAgents = Number(cfg.max_agents) || 24;
@@ -7277,6 +7608,25 @@
           clearActiveSessionTestResults();
         });
       }
+      if (isoCitySelect) {
+        isoCitySelect.addEventListener("change", () => {
+          const n = Math.max(1, Math.min(maxAgents, Number(agentCountInput.value) || defaultAgents));
+          resetDraftToDefaults(n);
+          syncWorldsInputFromDraft();
+          syncModeAndPromptHints();
+          if (!lastState || !lastState.running) {
+            previewingDraft = true;
+            buildPanes([]);
+          }
+          clearActiveSessionTestResults();
+        });
+      }
+      if (isoSizeSelect) {
+        isoSizeSelect.addEventListener("change", () => {
+          syncModeAndPromptHints();
+          clearActiveSessionTestResults();
+        });
+      }
       if (customKindSelect) {
         customKindSelect.addEventListener("change", () => {
           syncTrackUI({ rebuild: true });
@@ -7378,7 +7728,7 @@
       promptStyleSelect.addEventListener("change", syncModeAndPromptHints);
       backendSelect.addEventListener("change", () => {
         clearStaleExportAlias();
-        syncBackendUI({ applyToSlots: true });
+        syncBackendUI({ applyToSlots: true, resetModel: true });
         clearActiveSessionTestResults();
       });
       piProviderSelect.addEventListener("change", () => {
@@ -7388,20 +7738,14 @@
         if (cliBk) {
           const prevBk = backendSelect.value;
           backendSelect.value = cliBk;
-          if (prevBk !== cliBk) {
-            // Clear stale Pi model name if it isn't part of the newly selected CLI's model catalog
-            const cliModels = ((engineModelsCatalog[cliBk] || {}).models) || [];
-            if (modelInput.value.trim() && !cliModels.some(m => m.id === modelInput.value.trim())) {
-              modelInput.value = "";
-            }
-          }
-          syncBackendUI({ applyToSlots: true });
+          syncBackendUI({ applyToSlots: true, resetModel: prevBk !== cliBk });
         } else {
-          if (backendSelect.value !== "pi" && backendSelect.value !== "multi") {
+          const switchedToPi = backendSelect.value !== "pi" && backendSelect.value !== "multi";
+          if (switchedToPi) {
             backendSelect.value = "pi";
-            syncBackendUI({ applyToSlots: true });
+            syncBackendUI({ applyToSlots: true, resetModel: true });
           }
-          renderPiModelsForProvider(piProviderSelect.value);
+          renderPiModelsForProvider(piProviderSelect.value, { autoSelect: true });
         }
         clearActiveSessionTestResults();
         if (previewingDraft && (!lastState || !lastState.running)) buildPanes([]);
@@ -7484,6 +7828,7 @@
       modalBackdrop.addEventListener("click", ev => { if (ev.target === modalBackdrop) closeModal(); });
       modalPauseBtn.addEventListener("click", () => { if (activeModalId) togglePauseAgent(activeModalId); });
       modalRetryBtn.addEventListener("click", () => { if (activeModalId) retryAgent(activeModalId, { freshSession: true }); });
+      if (modalRedoBtn) modalRedoBtn.addEventListener("click", () => { if (activeModalId) redoPane(activeModalId); });
       modalStopBtn.addEventListener("click", () => { if (activeModalId) stopRun(activeModalId); });
       modalTabStream.addEventListener("click", () => {
         if (document.fullscreenElement) {
@@ -8034,6 +8379,10 @@
         const sub = run
           ? `${run.run_id} · ${run.mode}${run.effort ? ` · ${run.effort}` : ""}`
           : (runPath ? runPath : "");
+        const slotTags = run ? getCmpRunTags(run) : [];
+        const slotTagsHtml = slotTags.length
+          ? `<div class="cmp-run-tags">${slotTags.slice(0, 3).map(t => `<span class="cmp-task-tag ${cmpTagClass(t)}">${escHtml(t)}</span>`).join("")}</div>`
+          : "";
         slot.innerHTML = `
           <div class="cmp-slot-top">
             <span class="cmp-pos-badge">${labels[i]}</span>
@@ -8044,7 +8393,7 @@
             </div>
           </div>
           ${runPath
-            ? `<div class="cmp-slot-model" title="${escHtml(title)}">${escHtml(title)}</div><div class="cmp-slot-sub" title="${escHtml(sub)}">${escHtml(sub)}</div>`
+            ? `<div class="cmp-slot-model" title="${escHtml(title)}">${escHtml(title)}</div><div class="cmp-slot-sub" title="${escHtml(sub)}">${escHtml(sub)}</div>${slotTagsHtml}`
             : `<div class="cmp-slot-empty">Click a run below to place in ${labels[i]}</div>`}
         `;
         slot.addEventListener("click", () => {
@@ -8089,16 +8438,81 @@
       cmpCancelBtn.classList.toggle("hidden", !isRunning);
     }
 
+    const CMP_TRACK_TAGS = new Set(["SimCity Iso", "HD-2D Bitmap", "Animation", "Voxel Art", "Custom"]);
+
+    function getCmpRunTags(r) {
+      if (!r) return [];
+      if (Array.isArray(r.tags) && r.tags.length) return r.tags;
+      const tags = [];
+      const tr = String(r.track || r.kind || "").toLowerCase();
+      if (tr === "iso") tags.push("SimCity Iso");
+      else if (tr === "bitmap") tags.push("HD-2D Bitmap");
+      else if (tr === "animation") tags.push("Animation");
+      else tags.push("Voxel Art");
+      if (r.world_count >= 4) tags.push(`${r.world_count} Worlds`);
+      return tags;
+    }
+
+    function cmpTagClass(tag) {
+      if (tag === "SimCity Iso") return "track-iso";
+      if (tag === "HD-2D Bitmap") return "track-bitmap";
+      if (tag === "Animation") return "track-animation";
+      if (tag === "Voxel Art") return "track-art";
+      if (tag === "Custom") return "track-custom";
+      return "";
+    }
+
+    function populateCmpTaskFilter(withReel) {
+      if (!cmpTaskFilter) return;
+      const prev = cmpTaskFilter.value || "";
+      const counts = new Map();
+      withReel.forEach(r => {
+        getCmpRunTags(r).forEach(tag => {
+          counts.set(tag, (counts.get(tag) || 0) + 1);
+        });
+      });
+      cmpTaskFilter.innerHTML = "";
+      cmpTaskFilter.add(new Option(`All Tasks (${withReel.length})`, ""));
+      const trackEntries = [...counts.entries()]
+        .filter(([t]) => CMP_TRACK_TAGS.has(t))
+        .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+      const taskEntries = [...counts.entries()]
+        .filter(([t]) => !CMP_TRACK_TAGS.has(t))
+        .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+      if (trackEntries.length) {
+        const og = document.createElement("optgroup");
+        og.label = "Tracks";
+        trackEntries.forEach(([tag, cnt]) => og.appendChild(new Option(`${tag} (${cnt})`, tag)));
+        cmpTaskFilter.appendChild(og);
+      }
+      if (taskEntries.length) {
+        const og = document.createElement("optgroup");
+        og.label = "Tasks";
+        taskEntries.forEach(([tag, cnt]) => og.appendChild(new Option(`${tag} (${cnt})`, tag)));
+        cmpTaskFilter.appendChild(og);
+      }
+      if (prev && counts.has(prev)) {
+        cmpTaskFilter.value = prev;
+      } else {
+        cmpTaskFilter.value = "";
+      }
+    }
+
     function renderCmpRunPicker() {
-      const q = (cmpRunSearch.value || "").trim().toLowerCase();
       const withReel = localRunsCache.filter(r => r.artifacts && r.artifacts.highlight_reel);
+      populateCmpTaskFilter(withReel);
+      const activeTag = cmpTaskFilter ? (cmpTaskFilter.value || "") : "";
+      const q = (cmpRunSearch.value || "").trim().toLowerCase();
       const withoutReelCount = localRunsCache.filter(r => (r.built_count || 0) > 0 && !(r.artifacts && r.artifacts.highlight_reel)).length;
       const filtered = withReel.filter(r => {
+        const tags = getCmpRunTags(r);
+        if (activeTag && !tags.includes(activeTag)) return false;
         if (!q) return true;
-        const hay = `${r.run_id} ${r.path} ${r.model} ${r.hardware} ${r.mode} ${r.effort || ""}`.toLowerCase();
+        const hay = `${r.run_id} ${r.path} ${r.display_model || ""} ${r.model} ${r.hardware} ${r.mode} ${r.effort || ""} ${tags.join(" ")}`.toLowerCase();
         return hay.includes(q);
       });
-      cmpAvailCount.textContent = `${withReel.length} ready${withoutReelCount ? ` · ${withoutReelCount} need Finalize` : ""}`;
+      const shownSuffix = activeTag || q ? ` · ${filtered.length} shown` : "";
+      cmpAvailCount.textContent = `${withReel.length} ready${shownSuffix}${withoutReelCount ? ` · ${withoutReelCount} need Finalize` : ""}`;
       if (!filtered.length) {
         cmpRunPicker.innerHTML = `<div class="runs-empty" style="padding:18px 10px;">${withReel.length ? "No runs match that filter." : "No runs have highlight-reel.mp4 yet. Run Finalize on a run first."}</div>`;
         return;
@@ -8114,13 +8528,28 @@
           ? assignedIndices.map(idx => `<span class="cmp-pos-badge">${labels[idx]}</span>`).join(" ")
           : `<span class="cmp-mini-btn">+ Slot ${cmpTargetSlot + 1}</span>`;
         const displayLabel = r.display_model || r.model;
+        const tags = getCmpRunTags(r);
+        const tagsHtml = tags.length
+          ? `<div class="cmp-run-tags">${tags.map(t => `<button type="button" class="cmp-task-tag ${cmpTagClass(t)}${activeTag === t ? " active" : ""}" data-tag="${escHtml(t)}" title="${activeTag === t ? `Clear &quot;${escHtml(t)}&quot; filter` : `Filter by &quot;${escHtml(t)}&quot;`}">${escHtml(t)}</button>`).join("")}</div>`
+          : "";
         item.innerHTML = `
           <div class="cmp-run-item-main">
             <div class="cmp-run-item-title">${escHtml(displayLabel)}${r.effort ? ` <span class="run-tag">${escHtml(r.effort)}</span>` : ""}</div>
             <div class="cmp-run-item-sub">${escHtml(r.run_id)} · ${escHtml(r.mode)} · ${r.built_count}/${r.world_count}w${r.rendered_voxels ? ` · ${Number(r.rendered_voxels).toLocaleString()} ${(r.kind === "bitmap" || r.track === "bitmap" || r.kind === "iso" || r.track === "iso") ? "px" : "vox"}` : ""}</div>
+            ${tagsHtml}
           </div>
           <div class="run-card-actions">${badgeHtml}</div>
         `;
+        item.querySelectorAll(".cmp-task-tag").forEach(btn => {
+          btn.addEventListener("click", (e) => {
+            e.stopPropagation();
+            const clickedTag = btn.dataset.tag || "";
+            if (cmpTaskFilter) {
+              cmpTaskFilter.value = cmpTaskFilter.value === clickedTag ? "" : clickedTag;
+            }
+            renderCmpRunPicker();
+          });
+        });
         item.addEventListener("click", () => assignRunToCmpSlot(r.path));
         cmpRunPicker.appendChild(item);
       });
@@ -8328,6 +8757,7 @@
     cmpLayout2Btn.addEventListener("click", () => setCmpLayout(2));
     cmpLayout4Btn.addEventListener("click", () => setCmpLayout(4));
     cmpPresetSelect.addEventListener("change", updateCmpPresetNote);
+    if (cmpTaskFilter) cmpTaskFilter.addEventListener("change", renderCmpRunPicker);
     cmpRunSearch.addEventListener("input", renderCmpRunPicker);
     cmpSwapBtn.addEventListener("click", () => {
       if (cmpSlotCount === 2) {

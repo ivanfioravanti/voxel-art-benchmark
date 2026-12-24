@@ -172,17 +172,21 @@ def scene_opts(scene, stats, mode="scene", seg=0, timing=None, root=ROOT):
     run_mode, prompt_style, effort = _run_meta(stats)
     track, run_kind = _run_track_kind(stats, root=root)
     is_iso = run_kind == "iso"
-    is_bitmap = run_kind in ("bitmap", "iso")
+    is_bitmap = run_kind == "bitmap"
     default_tag = "SIMCITY 2000 ISO" if is_iso else ("HD-2D BITMAP" if is_bitmap else "VOXEL STUDY")
     raw_tag = tags.get(scene["id"], default_tag)
-    if is_bitmap and raw_tag.upper() == "VOXEL STUDY":
+    if (is_iso or is_bitmap) and raw_tag.upper() == "VOXEL STUDY":
         raw_tag = default_tag
+    bench_title = stats.get("benchmark") or catalog.benchmark_title(total_worlds, track=track, kind=run_kind)
+    if is_iso:
+        bench_title = bench_title.replace("Isometric 2D Bitmap Benchmark", "SimCity 2000 Isometric Benchmark")
     return {
         "mode": mode,
         "seg": seg,
         "index": scene["index"],
         "totalWorlds": total_worlds,
-        "benchmarkTitle": stats.get("benchmark") or catalog.benchmark_title(total_worlds, track=track, kind=run_kind),
+        "benchmarkTitle": bench_title,
+        "isIso": is_iso,
         "isBitmap": is_bitmap,
         "track": track,
         "kind": run_kind,
@@ -371,7 +375,11 @@ def render_reel(stats, root=ROOT):
     timing = reel_timing(n)
     run_mode, prompt_style, effort = _run_meta(stats)
     track, run_kind = _run_track_kind(stats, root=root)
-    is_bitmap = run_kind in ("bitmap", "iso")
+    is_iso = run_kind == "iso"
+    is_bitmap = run_kind == "bitmap"
+    bench_title = stats.get("benchmark") or catalog.benchmark_title(n, track=track, kind=run_kind)
+    if is_iso:
+        bench_title = bench_title.replace("Isometric 2D Bitmap Benchmark", "SimCity 2000 Isometric Benchmark")
     base_opts = {
         "model": catalog.resolve_export_model(stats, fallback=stats.get("model", "")),
         "runMode": run_mode,
@@ -380,7 +388,8 @@ def render_reel(stats, root=ROOT):
         "run": stats["run"],
         "totals": stats["totals"],
         "totalWorlds": n,
-        "benchmarkTitle": stats.get("benchmark") or catalog.benchmark_title(n, track=track, kind=run_kind),
+        "benchmarkTitle": bench_title,
+        "isIso": is_iso,
         "isBitmap": is_bitmap,
         "track": track,
         "kind": run_kind,

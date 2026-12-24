@@ -38,18 +38,20 @@ All 24 standalone interactive 3D worlds from a full **24-parallel-agent** run (`
 
 ## Benchmark Tracks & Modes
 
-Every run combines a **Track** (`--track art | animation | custom`), an **Execution Mode** (`--mode fixed-engine | studio | scratch`), and (for canonical worlds) a **Prompt Style** (`--prompt-style creative` by default vs. `standard`):
+Every run combines a **Track** (`--track art | bitmap | iso | animation | custom`), an **Execution Mode** (`--mode fixed-engine | studio | scratch`), and (for canonical worlds) a **Prompt Style** (`--prompt-style creative` by default vs. `standard`):
 
 ### Tracks
-- **`art` (Worlds 1–24, default):** The 24 canonical voxel diorama worlds in [`worlds.json`](./worlds.json) using `src/` in `fixed-engine` mode.
+- **`art` (Worlds 1–24, default):** The 24 canonical voxel diorama worlds in [`worlds.json`](./worlds.json) using [`src/`](./src/) in `fixed-engine` mode.
+- **`bitmap` (HD-2D Bitmap Worlds, 1–24):** The 24 world themes reimagined as Octopath-style 2.5D pixel-art dioramas using the dedicated WebGL 2 HD-2D renderer in [`src-bitmap/`](./src-bitmap/) ([`docs/BITMAP_SCENE_GUIDE.md`](./docs/BITMAP_SCENE_GUIDE.md)) — nearest-neighbor procedural pixel textures, half-res tilt-shift bokeh DOF, 9-tap PCF shadows, micro-relief pixel bump shading, water reflections/caustics, animated billboards, and up to 32 flickering point lights.
+- **`iso` (SimCity 2000 Isometric Cities, 1–24):** 24 iconic cities across 3 tiers (`New York City`, `Tokyo`, `San Francisco`, `Paris`, `London`, `Venice`, `Rome`, `Hong Kong`, `Chicago`, `Dubai`, `Amsterdam`, `Rio de Janeiro`, `Sydney`, `Singapore`, `Istanbul`, `Barcelona`, `Kyoto`, `Seattle`, `Cairo`, `Prague`, `Seoul`, `Miami`, `Athens`, `Toronto`) in classic SimCity 2000 2:1 isometric pixel-art style using [`src-iso/`](./src-iso/) ([`docs/ISO_SCENE_GUIDE.md`](./docs/ISO_SCENE_GUIDE.md)). Defaults to 1 unique city per pane (1–24), or lock all panes to a single city to compare models; supports configurable map sizes (`48×48`–`128×128`), 90° rotation (`Q/E`), Day / Golden Hour / Night (`L`), animated traffic/boats/clouds, and SimCity 2000 video overlays.
 - **`animation` (Voxel Animation Scenarios):** Motion-first animated scenes (e.g. `soccer-super-goal`) using the dedicated animation renderer in [`src-anim/`](./src-anim/) ([`docs/ANIMATION_SCENE_GUIDE.md`](./docs/ANIMATION_SCENE_GUIDE.md)), continuous multi-frame motion verification in `tools/verify.py`, and 4-beat storyboard captures.
-- **`custom` (Custom Prompts + Optional Local Library):** Test any ad-hoc Voxel Art or Voxel Animation prompt across 1–24 seeded copies or competing engines. Saving is optional — save immediately or after reviewing the test (stored locally in gitignored `custom-prompts.json`) to reuse in future runs, any pane's world picker (`★ Saved Custom Prompts`), or via CLI (`--select <saved-id>`).
+- **`custom` (Custom Prompts + Optional Local Library):** Test any ad-hoc Voxel Art, HD-2D Bitmap, SimCity 2000 Iso, or Voxel Animation prompt across 1–24 seeded copies or competing engines. Saving is optional — save immediately or after reviewing the test (stored locally in gitignored `custom-prompts.json`) to reuse in future runs, any pane's world picker (`★ Saved Custom Prompts`), or via CLI (`--select <saved-id>`).
 
 ### Execution Modes
 
 | Mode | How the Renderer & Scenes Are Built | Parallelism Profile | What It Evaluates |
 |---|---|---|---|
-| **`fixed-engine`** | Uses the pre-supplied, locked reference WebGL 2 renderer (`src/engine.js` for art; `src-anim/engine.js` for animation, with back-face culling, hardware PCF shadows + `polygonOffset`, and 4× MSAA). Agents author scene JS (`src/<world>.js`) only. | All `K` parallel agents start at `t = 0` (zero warm-up). | Pure spatial artistry, voxel craft, scene composition, animation, and parallel hardware throughput. |
+| **`fixed-engine`** | Uses the pre-supplied, locked reference renderer (`src/` for Voxel Art, `src-bitmap/` for HD-2D Bitmap, `src-iso/` for SimCity 2000 Iso, `src-anim/` for Voxel Animation). Agents author scene JS (`src/<world>.js`) only. | All `K` parallel agents start at `t = 0` (zero warm-up). | Pure spatial artistry, voxel/pixel craft, scene composition, animation, and parallel hardware throughput. |
 | **`studio`** | **Two-phase pipeline:** in **Phase 0**, a dedicated **Lead Engine Architect** (`00`) designs and builds a custom shared renderer from scratch (`src/engine.js`, `src/controls.js`, `src/frame.html`, `docs/SCENE_GUIDE.md`). Once verified, **Phase 1** fans out `K` parallel workers to build all `N` worlds on top of it. | Serial Phase 0 engine build (time & tokens amortized in stats) followed by full `K`-way parallel Phase 1 wave. | System architecture, reusable API design, multi-agent coordination, and cohesive cross-world art direction. |
 | **`scratch`** | No shared engine. Every agent starts from an empty folder and builds a fully self-contained single-file `<world>/index.html` (renderer, shaders, lighting, animation, controls, and voxel art) using any web graphics stack (WebGL 2, Three.js, WebGPU, Canvas). | All `K` parallel agents start at `t = 0` (zero warm-up). | Full-stack end-to-end coding, custom shader & engine engineering, and maximum artistic freedom. |
 
@@ -67,21 +69,21 @@ Every run combines a **Track** (`--track art | animation | custom`), an **Execut
 
 Launch `./start.sh` to run, monitor, and throttle parallel agent runs live from your browser (`http://127.0.0.1:8765`, with live auto-reload enabled by default when tools/UI change without interrupting active runs; pass `--port 8766` to run an independent instance or `--no-reload` to disable auto-reload):
 
-- **Multi-Engine & Per-Pane Model Arena:** Run **Pi CLI**, **Codex CLI**, **Agy CLI**, **Gemini CLI**, **Claude Code**, or **`multi (per-pane)`** head-to-head in the same session, with per-pane engine/model/effort selectors, a unified **`Provider`** selector in **`Options ▾`** (covering both CLI engines and `~/.pi/agent/models.json` providers), and 1-click **`⚡ Test`** pre-launch connection pings.
-- **Multi-Session Tabs (up to 12 concurrent sessions) & Parallel Finalize:** Compare different models, providers, or modes side-by-side (`+ New Session`, double-click tab name to rename, per-session status pills, global aggregated `tok/s` + output tokens), and finalize multiple runs in parallel across separate session tabs.
-- **Per-Session & Per-Agent Pause / Resume + Auto-Recovery:** Pause an entire session (via the header **`⏸ Pause`** button or 1-click **`⏸` / `▶`** directly on any session tab) or pause a single agent inside its detail modal (**`⏸ Pause Agent` / `▶ Resume Agent`**). Includes automatic length-truncation continuation and transient timeout auto-retry (plus manual **`↻ Retry Errors`**).
+- **Multi-Engine & Per-Pane Model Arena:** Run **Pi CLI**, **Codex CLI**, **Agy CLI**, **Gemini CLI**, **Claude Code**, or **`multi (per-pane)`** head-to-head in the same session, with per-pane engine/model/effort selectors, automatic Agent → Model textbox sync, a unified **`Provider`** selector in **`Options ▾`** (covering both CLI engines and `~/.pi/agent/models.json` providers), accurate per-pane model attribution across stats/PNGs/videos, and 1-click **`⚡ Test`** pre-launch connection pings.
+- **Multi-Session Tabs (up to 12 concurrent sessions), Run ID Pill & Parallel Finalize:** Compare different models, providers, or modes side-by-side (`+ New Session`, double-click tab name to rename, always-visible click-to-copy **`RUN <id>`** pill, per-session status pills, global aggregated `tok/s` + output tokens), and finalize multiple runs in parallel across separate session tabs (with automatic byte-level refresh of post-production scripts).
+- **Per-Session & Per-Agent Pause / Resume, Single-Pane Rebuild (`⟳ Redo`) & Auto-Recovery:** Pause an entire session (via the header **`⏸ Pause`** button or 1-click **`⏸` / `▶`** directly on any session tab) or pause a single agent inside its detail modal (**`⏸ Pause Agent` / `▶ Resume Agent`**). Rebuild any finished, errored, or stopped pane from scratch via **`⟳ Redo`** (in the pane header or modal) without touching sibling panes — works on both live runs and reopened local `runs/`. Includes automatic length-truncation continuation and transient timeout auto-retry (plus manual **`↻ Retry Errors`**).
   - Backed by per-world Pi CLI sessions (`--session-dir` / `--session-id`): pausing stops active inference calls immediately to free GPU/KV-cache slots, preserves in-flight output tokens monotonically, freezes elapsed wall time, and resumes right where each agent left off.
   - Pausing an individual active agent **holds its concurrency slot** so no queued world backfills it — immediately reducing active load on your inference server.
-- **Bounded & Live-Adjustable Concurrency:** Configure total **Worlds** (`1–24`, default `24`) independently of **Concurrent** (`1..Worlds`, default `4`), and change **Concurrent** live mid-run — raising launches queued worlds immediately; lowering lets active workers drain gracefully without aborting in-flight turns.
+- **Bounded & Live-Adjustable Concurrency:** Configure total **Worlds / Cities** (`1–24`, default `24`) independently of **Concurrent** (`1..Worlds`, default `4`), and change **Concurrent** live mid-run — raising launches queued worlds immediately; lowering lets active workers drain gracefully without aborting in-flight turns.
 - **Two-Phase Studio Visualization:** In `studio` mode, a dedicated gold-accented **`00 Lead Engine Architect`** pane spans the top of the mosaic during Phase 0 while Phase 1 world panes wait in `QUEUED`, automatically fanning out once all four shared engine files are verified.
-- **Tracks & Savable Custom Prompts:** Switch **`Track`** between `Worlds (24)`, `Animation`, and `Custom Prompt`. In Custom Prompt mode, choose `Voxel Art` or `Voxel Animation`, optionally save prompts locally (`custom-prompts.json`, gitignored) either immediately or after testing (from the composer, post-run toolbar, or 3D preview modal), and reuse saved prompts in any pane's world picker.
+- **Tracks, SimCity Map Sizing & Savable Custom Prompts:** Switch **`Track`** between `Worlds (24)`, `HD-2D Bitmap (24)`, `SimCity 2000 Iso (24 Cities)` (with `All 24 Cities (1 per pane)` default, single-city lock option, and `48×48`–`128×128` map sizes), `Animation`, and `Custom Prompt`. In Custom Prompt mode, choose Voxel Art, HD-2D Bitmap, SimCity 2000 Iso, or Voxel Animation, optionally save prompts locally (`custom-prompts.json`, gitignored), and reuse saved prompts in any pane's world picker.
 - **Decode & Prefill Telemetry + Stealth Alias (`Export As`):** Live aggregated decode `tok/s` + sparkline, steady-state peak `tok/s`, **Prefill throughput (`tok/s`) & mean/live TTFT**, uncached input tokens, KV-cache hit rate, per-pane `PREFILL` / `CODING` / `PAUSED` / `DONE` badges, and an optional **`Export As`** display alias for exported PNGs, contact sheets, and MP4s.
 - **Collapsible `Options ▾` Panel:** Keeps Provider (CLI engines + Pi `models.json`), Model, Effort/Thinking, model-aware sampling defaults (`Temp`, `Top-P`, `Top-K`, `↺ Defaults`), `Worlds` override, `Hardware`, `Run ID`, `Max Passes` (default `3`), and `Auto Sheet + MP4s` collapsed by default so all 24 panes fit on screen.
-- **Per-Pane World Picker & Seeded Duplicates:** Click any pane header before launch to swap worlds, animation scenarios, or `★ Saved Custom Prompts` — or duplicate the same world across multiple panes with unique auto-assigned seeds (`↻ Reroll Seeds`) or competing engines.
+- **Per-Pane World Picker & Flexible Seeds:** Click any pane header before launch to swap worlds, SimCity cities, animation scenarios, or `★ Saved Custom Prompts` — or duplicate the same world across multiple panes with auto-assigned unique seeds (`↻ Reroll Seeds`) or identical explicit seeds to compare reasoning levels/models apples-to-apples.
 - **In-Modal Live 3D Preview & First-Person Walk Mode (`🚶 Walk Inside`):** Click any pane to inspect live streaming logs, toggle inline **▶ 3D Preview All** on the grid, or open the modal **3D Preview** (with on-the-fly HTML assembly, **`🚶 Walk Inside`**, **📷 Save PNG**, **▶ Showcase MP4**, **🥽 Enter VR**, **⛶ Fullscreen**, and **↗ New Tab**).
   - **First-Person Walk Mode (`tools/walk.js`):** Drop directly inside any Voxel Forge, Voxel Animation, or Three.js world (including archived runs & `examples/`, injected in-memory without touching disk) with grounded voxel collision, stair/ledge step-up, wall sliding, jumping (`Space`), water wading, **Walk ↔ Fly** (`F` or double-tap `Space`), Pointer Lock or click-drag look, explorer scales (`1:1` / `Tiny` / `Giant` via `Tab`), and animation pause (`P`).
-- **Comparison Video Builder (`🎬 Compare Videos`):** Stack 2 (top/bottom) or 4 (2×2) highlight reels from archived runs into a single compressed H.264 comparison MP4 with run labels and live progress streaming.
-- **Local Past Runs Reviewer & Built-in Gallery (`📂 Past Runs` / `Gallery ↗`):** Browse, search, filter, or delete locally stored runs in `runs/` (and inspect `examples/`) directly inside Mission Control, load any archived run into a session tab to explore all 3D worlds, telemetry, contact sheets, and scrubbable MP4 showcases (or click **Finalize** on incomplete runs), and open the side-by-side / Blind A-B gallery right at `/gallery/` without starting a separate HTTP server.
+- **Comparison Video Studio (`🎬 Compare Videos`):** Stack 2 (top/bottom) or 4 (2×2) highlight reels from archived runs into a single compressed H.264 comparison MP4 with run labels, **clickable task tag pills**, a **Task filter dropdown**, and live progress streaming.
+- **Local Past Runs Reviewer & Built-in Side-by-Side Gallery (`📂 Past Runs` / `Gallery ↗`):** Browse, search, filter, or delete locally stored runs in `runs/` (and inspect `examples/`) directly inside Mission Control, load any archived run into a session tab to explore all scenes, telemetry, contact sheets, and scrubbable MP4 showcases (or redo single panes / click **Finalize**), and open the **Side-by-Side / Blind A-B Gallery** right at `/gallery/` — ordered newest-first by date with task tag pills and a `Task:` filter dropdown.
 
 ---
 
@@ -127,6 +129,12 @@ Every **Voxel Forge / Lumina** world (`fixed-engine` / `studio` runs, including 
 
    # Custom concurrency or world subset
    python3 tools/prepare_run.py custom-01 --model "My Model" --worlds 12 --parallel 4 --mode studio
+
+   # HD-2D Bitmap track (uses src-bitmap/ Octopath-style pixel-art WebGL 2 renderer)
+   python3 tools/prepare_run.py hd2d-4w --model "My Model" --track bitmap --worlds 4 --parallel 4 --mode fixed-engine
+
+   # SimCity 2000 Isometric track (up to 24 iconic cities, 1 per pane, using src-iso/)
+   python3 tools/prepare_run.py simcity-24c --model "My Model" --track iso --worlds 24 --parallel 4 --mode fixed-engine
 
    # Animation track (uses src-anim/ locked animation engine & motion verification)
    python3 tools/prepare_run.py anim-soccer-4 --model "My Model" --track animation --worlds 4 --parallel 4 --mode fixed-engine
@@ -197,21 +205,31 @@ Every **Voxel Forge / Lumina** world (`fixed-engine` / `studio` runs, including 
 ├── README.md                       # Benchmark overview & quick start
 ├── AGENTS.md                       # Autonomous agent instructions & deliverables spec
 ├── LICENSE                         # MIT + NO CLAUDE License (MITNC-1.0)
-├── worlds.json                     # Canonical 24-world art catalog (Tiers 1–3) + animation scenarios
+├── worlds.json                     # Canonical 24-world art catalog (Tiers 1–3), 24 SimCity 2000 iso cities & animation scenarios
 ├── start.sh                        # One-command Mission Control launcher (auto-reload & CLI PATH setup)
-├── index.html                      # Interactive multi-run gallery & split-screen / blind A-B comparator
+├── index.html                      # Interactive multi-run gallery (date-desc, task tags & filter) & split-screen / blind A-B comparator
 ├── custom-prompts.json             # Optional local saved custom prompt library (gitignored)
 ├── benchmark-stats.json            # Generated: model, mode, concurrency, throughput, tokens & timings
 ├── contact-sheet.png               # Generated: high-res N-world overview grid
 ├── highlight-reel.mp4              # Generated (optional): combined montage for X
 ├── docs/
 │   ├── SCENE_GUIDE.md              # Voxel Forge scene authoring guide (art track)
+│   ├── BITMAP_SCENE_GUIDE.md       # HD-2D Pixel Forge scene authoring guide (bitmap track)
+│   ├── ISO_SCENE_GUIDE.md          # IsoForge 2000 SimCity isometric authoring guide (iso track)
 │   ├── ANIMATION_SCENE_GUIDE.md    # Voxel Animation scene authoring guide (animation track)
 │   └── images/                     # README preview thumbnails
 ├── src/                            # Locked Voxel Forge WebGL 2 renderer (art fixed-engine mode)
 │   ├── engine.js                   # Instanced cuboids, PCF shadows, water reflections, bloom, WebXR & walk hooks
 │   ├── controls.js                 # Orbit/pan/zoom controls, viewpoints & HUD
 │   └── frame.html                  # Standalone HTML shell template
+├── src-bitmap/                     # Locked HD-2D Pixel Forge WebGL 2 renderer (bitmap fixed-engine mode)
+│   ├── engine.js                   # Procedural pixel bitmaps, 9-tap PCF shadows, tilt-shift DOF, bump & billboards
+│   ├── controls.js                 # Orbit/pan/zoom controls, viewpoints & HUD
+│   └── frame.html                  # Standalone HD-2D HTML shell template
+├── src-iso/                        # Locked IsoForge 2000 2:1 isometric renderer (iso fixed-engine mode)
+│   ├── engine.js                   # Up to 160×160 isometric city grid, 90° rotation, Day/Sunset/Night, districts & traffic
+│   ├── controls.js                 # Pan/zoom/rotate controls, lighting toggle & HUD
+│   └── frame.html                  # Standalone SimCity 2000 HTML shell template
 ├── src-anim/                       # Locked Voxel Animation WebGL 2 renderer (animation fixed-engine mode)
 │   ├── engine.js                   # Hierarchical joints, timeline playback, MSAA, bloom, AO & walk hooks
 │   ├── controls.js                 # Playback transport, scrubber, camera presets & orbit controls

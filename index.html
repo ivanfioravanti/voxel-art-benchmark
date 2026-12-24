@@ -135,7 +135,69 @@
       font-size: 11.5px;
       font-weight: 500;
       cursor: pointer;
-      max-width: 210px;
+      max-width: 260px;
+    }
+    #taskFilterSelect {
+      max-width: 190px;
+    }
+    .run-tags {
+      display: none;
+      align-items: center;
+      gap: 5px;
+      flex-wrap: wrap;
+    }
+    .run-tags.visible {
+      display: inline-flex;
+    }
+    .task-tag {
+      appearance: none;
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 2px 8px;
+      border-radius: 999px;
+      font-size: 10px;
+      font-weight: 600;
+      letter-spacing: 0.02em;
+      border: 1px solid rgba(148, 163, 184, 0.28);
+      background: rgba(148, 163, 184, 0.1);
+      color: #cbd5e1;
+      cursor: pointer;
+      transition: background 0.14s, border-color 0.14s, color 0.14s;
+    }
+    .task-tag:hover {
+      background: rgba(148, 163, 184, 0.2);
+      border-color: rgba(203, 213, 225, 0.45);
+      color: #f8fafc;
+    }
+    .task-tag.track-iso {
+      border-color: rgba(251, 191, 36, 0.42);
+      background: rgba(251, 191, 36, 0.12);
+      color: #fde68a;
+    }
+    .task-tag.track-bitmap {
+      border-color: rgba(56, 189, 248, 0.42);
+      background: rgba(56, 189, 248, 0.12);
+      color: #bae6fd;
+    }
+    .task-tag.track-animation {
+      border-color: rgba(52, 211, 153, 0.42);
+      background: rgba(52, 211, 153, 0.12);
+      color: #a7f3d0;
+    }
+    .task-tag.track-art {
+      border-color: rgba(167, 139, 250, 0.42);
+      background: rgba(167, 139, 250, 0.12);
+      color: #ddd6fe;
+    }
+    .task-tag.track-custom {
+      border-color: rgba(244, 114, 182, 0.42);
+      background: rgba(244, 114, 182, 0.12);
+      color: #fbcfe8;
+    }
+    .task-tag.active {
+      box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.55);
+      filter: brightness(1.18);
     }
     select:hover {
       background: var(--panel-hover);
@@ -548,10 +610,15 @@
         <h1 id="benchTitle">Voxel Art Benchmark</h1>
         <span id="modelPill" class="model-pill"><span class="model-dot"></span><span id="modelName"></span></span>
         <span id="modePill" class="mode-pill"></span>
+        <div id="runTagsRow" class="run-tags" aria-label="Task tags for selected run"></div>
       </div>
       <p id="headerSub">Interactive N-world gallery — auto-loads active worlds and compares runs side-by-side</p>
     </div>
     <div class="header-actions">
+      <label id="taskFilterWrap" class="select-wrap">
+        <span>Task:</span>
+        <select id="taskFilterSelect" aria-label="Filter runs by task tag"></select>
+      </label>
       <label id="runSelectWrap" class="select-wrap">
         <span>Run:</span>
         <select id="runSelect" aria-label="Select primary run"></select>
@@ -685,7 +752,10 @@
     const modelPill = document.getElementById("modelPill");
     const modelName = document.getElementById("modelName");
     const modePill = document.getElementById("modePill");
+    const runTagsRow = document.getElementById("runTagsRow");
     const headerSub = document.getElementById("headerSub");
+    const taskFilterWrap = document.getElementById("taskFilterWrap");
+    const taskFilterSelect = document.getElementById("taskFilterSelect");
     const runSelectWrap = document.getElementById("runSelectWrap");
     const runSelect = document.getElementById("runSelect");
     const compareSelectWrap = document.getElementById("compareSelectWrap");
@@ -702,6 +772,8 @@
     let catalogWorlds = FALLBACK_SCENES;
     let activeScenes = FALLBACK_SCENES;
     let runsIndex = [];
+    let filteredRuns = [];
+    let activeTaskFilter = "";
     let primaryRun = { id: "current", label: "Current Run", path: "." };
     let compareRun = null;
     let compareMode = false;
@@ -992,10 +1064,16 @@
     }
 
     async function syncCompareUI() {
+      const avail = filteredRuns.length ? filteredRuns : runsIndex;
+      if (avail.length <= 1) {
+        compareMode = false;
+        blindMode = false;
+      }
       compareBtn.classList.toggle("active", compareMode && !blindMode);
       blindBtn.classList.toggle("active", blindMode);
-      compareSelectWrap.classList.toggle("visible", compareMode && runsIndex.length > 1);
+      compareSelectWrap.classList.toggle("visible", compareMode && avail.length > 1);
       blindBar.classList.toggle("visible", blindMode);
+      renderRunTags(primaryRun);
       await loadRunStats(primaryRun);
       renderCards();
       updateBlindStatus();
@@ -1003,10 +1081,174 @@
       if (target) await selectScene(target);
     }
 
+    const TRACK_TAGS = new Set(["SimCity Iso", "HD-2D Bitmap", "Animation", "Voxel Art", "Custom"]);
+
+    function getRunTags(r) {
+      if (!r) return [];
+      if (Array.isArray(r.tags) && r.tags.length) return r.tags;
+      const tags = [];
+      const tr = String(r.track || "").toLowerCase();
+      if (tr === "iso") tags.push("SimCity Iso");
+      else if (tr === "bitmap") tags.push("HD-2D Bitmap");
+      else if (tr === "animation") tags.push("Animation");
+      else tags.push("Voxel Art");
+      if (r.world_count >= 4) tags.push(`${r.world_count} Worlds`);
+      return tags;
+    }
+
+    function tagClassFor(tag) {
+      if (tag === "SimCity Iso") return "track-iso";
+      if (tag === "HD-2D Bitmap") return "track-bitmap";
+      if (tag === "Animation") return "track-animation";
+      if (tag === "Voxel Art") return "track-art";
+      if (tag === "Custom") return "track-custom";
+      return "";
+    }
+
+    function renderRunTags(run) {
+      if (!runTagsRow) return;
+      runTagsRow.innerHTML = "";
+      const tags = getRunTags(run);
+      if (!tags.length) {
+        runTagsRow.classList.remove("visible");
+        return;
+      }
+      tags.forEach(tag => {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        const cls = tagClassFor(tag);
+        const isActive = activeTaskFilter === tag;
+        btn.className = `task-tag${cls ? " " + cls : ""}${isActive ? " active" : ""}`;
+        btn.textContent = tag;
+        btn.title = isActive ? `Clear "${tag}" filter` : `Filter runs by "${tag}"`;
+        btn.addEventListener("click", () => {
+          const next = activeTaskFilter === tag ? "" : tag;
+          if (taskFilterSelect) taskFilterSelect.value = next;
+          applyTaskFilter(next);
+        });
+        runTagsRow.appendChild(btn);
+      });
+      runTagsRow.classList.add("visible");
+    }
+
+    function populateTaskFilterDropdown() {
+      if (!taskFilterSelect || !taskFilterWrap) return;
+      const counts = new Map();
+      runsIndex.forEach(r => {
+        getRunTags(r).forEach(tag => {
+          counts.set(tag, (counts.get(tag) || 0) + 1);
+        });
+      });
+      taskFilterSelect.innerHTML = "";
+      taskFilterSelect.add(new Option(`All Tasks (${runsIndex.length})`, ""));
+      const trackEntries = [...counts.entries()]
+        .filter(([t]) => TRACK_TAGS.has(t))
+        .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+      const taskEntries = [...counts.entries()]
+        .filter(([t]) => !TRACK_TAGS.has(t))
+        .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+
+      if (trackEntries.length) {
+        const og = document.createElement("optgroup");
+        og.label = "Tracks";
+        trackEntries.forEach(([tag, cnt]) => og.appendChild(new Option(`${tag} (${cnt})`, tag)));
+        taskFilterSelect.appendChild(og);
+      }
+      if (taskEntries.length) {
+        const og = document.createElement("optgroup");
+        og.label = "Tasks";
+        taskEntries.forEach(([tag, cnt]) => og.appendChild(new Option(`${tag} (${cnt})`, tag)));
+        taskFilterSelect.appendChild(og);
+      }
+      taskFilterSelect.value = activeTaskFilter;
+      taskFilterWrap.classList.toggle("visible", counts.size > 0 && runsIndex.length > 1);
+    }
+
+    function populateRunDropdowns() {
+      runSelect.innerHTML = "";
+      compareSelect.innerHTML = "";
+      filteredRuns.forEach((r, i) => {
+        const tag = r.is_root ? " · active" : (r.is_example ? " · example" : "");
+        const dateTag = formatRunDateTag(r);
+        const datePrefix = dateTag ? `${dateTag} · ` : "";
+        const rTags = getRunTags(r);
+        const tagPreview = rTags.length
+          ? ` [${rTags.slice(0, 2).join(", ")}${rTags.length > 2 ? ` +${rTags.length - 2}` : ""}]`
+          : "";
+        const label = `${datePrefix}${r.label}${tagPreview} (${r.world_count}W${tag})`;
+        runSelect.add(new Option(label, String(i)));
+        compareSelect.add(new Option(label, String(i)));
+      });
+      runSelectWrap.classList.toggle("visible", runsIndex.length > 1);
+      compareBtn.classList.toggle("hidden", filteredRuns.length <= 1);
+      blindBtn.classList.toggle("hidden", filteredRuns.length <= 1);
+      const pIdx = Math.max(0, filteredRuns.findIndex(r => primaryRun && r.path === primaryRun.path));
+      primaryRun = filteredRuns[pIdx] || runsIndex[0];
+      runSelect.value = String(pIdx);
+      if (filteredRuns.length > 1) {
+        let cIdx = filteredRuns.findIndex(r => compareRun && r.path === compareRun.path);
+        if (cIdx < 0 || cIdx === pIdx) cIdx = pIdx === 0 ? 1 : 0;
+        compareRun = filteredRuns[cIdx];
+        compareSelect.value = String(cIdx);
+      } else {
+        compareRun = null;
+      }
+    }
+
+    async function applyTaskFilter(tag) {
+      activeTaskFilter = tag || "";
+      filteredRuns = activeTaskFilter
+        ? runsIndex.filter(r => getRunTags(r).includes(activeTaskFilter))
+        : runsIndex.slice();
+      if (!filteredRuns.length) filteredRuns = runsIndex.slice();
+      populateRunDropdowns();
+      blindRevealed = false;
+      blindVotes = {};
+      await syncCompareUI();
+    }
+
+    function runSortTimestamp(r) {
+      if (!r) return 0;
+      const iso = r.generated_at || r.updated_at || r.created_at;
+      if (iso) {
+        const parsed = Date.parse(iso);
+        if (Number.isFinite(parsed) && parsed > 0) return parsed;
+      }
+      if (typeof r.mtime === "number" && Number.isFinite(r.mtime) && r.mtime > 0) {
+        return r.mtime > 1e12 ? r.mtime : r.mtime * 1000;
+      }
+      const raw = String(r.id || r.path || "");
+      const m = raw.match(/(\d{4})(\d{2})(\d{2})-(\d{2})(\d{2})(\d{2})/);
+      if (m) {
+        const parsed = Date.UTC(
+          Number(m[1]), Number(m[2]) - 1, Number(m[3]),
+          Number(m[4]), Number(m[5]), Number(m[6])
+        );
+        if (Number.isFinite(parsed)) return parsed;
+      }
+      return 0;
+    }
+
+    function formatRunDateTag(r) {
+      const ts = runSortTimestamp(r);
+      if (!ts) return "";
+      const d = new Date(ts);
+      const y = d.getFullYear();
+      const mo = String(d.getMonth() + 1).padStart(2, "0");
+      const da = String(d.getDate()).padStart(2, "0");
+      const hh = String(d.getHours()).padStart(2, "0");
+      const mm = String(d.getMinutes()).padStart(2, "0");
+      return `${y}-${mo}-${da} ${hh}:${mm}`;
+    }
+
     async function init() {
       const cat = await fetchJson("./worlds.json");
       if (cat && Array.isArray(cat.worlds) && cat.worlds.length) {
-        catalogWorlds = cat.worlds;
+        catalogWorlds = [
+          ...cat.worlds,
+          ...(Array.isArray(cat.animation_worlds) ? cat.animation_worlds : []),
+          ...(Array.isArray(cat.iso_worlds) ? cat.iso_worlds : []),
+        ];
       }
 
       const [runsIdxData, examplesIdxData] = await Promise.all([
@@ -1024,43 +1266,43 @@
           }
         }
       }
+      mergedRuns.sort((a, b) => {
+        const diff = runSortTimestamp(b) - runSortTimestamp(a);
+        if (diff !== 0) return diff;
+        return String(b.id || "").localeCompare(String(a.id || ""));
+      });
       if (mergedRuns.length) {
         runsIndex = mergedRuns;
-        primaryRun = runsIndex[0];
-        compareRun = runsIndex[1] || null;
-
-        if (runsIndex.length >= 1) {
-          runSelectWrap.classList.toggle("visible", runsIndex.length > 1);
-          compareBtn.classList.toggle("hidden", runsIndex.length <= 1);
-          blindBtn.classList.toggle("hidden", runsIndex.length <= 1);
-          runsIndex.forEach((r, i) => {
-            const tag = r.is_root ? " · active" : (r.is_example ? " · example" : "");
-            const label = `${r.label} (${r.world_count}W${tag})`;
-            runSelect.add(new Option(label, String(i)));
-            compareSelect.add(new Option(label, String(i)));
-          });
-          if (runsIndex.length > 1) compareSelect.value = "1";
-        }
+        filteredRuns = mergedRuns.slice();
+        primaryRun = filteredRuns[0];
+        compareRun = filteredRuns[1] || null;
+        populateTaskFilterDropdown();
+        populateRunDropdowns();
       }
 
+      if (taskFilterSelect) {
+        taskFilterSelect.addEventListener("change", async () => {
+          await applyTaskFilter(taskFilterSelect.value);
+        });
+      }
       runSelect.addEventListener("change", async () => {
-        primaryRun = runsIndex[Number(runSelect.value)];
+        primaryRun = filteredRuns[Number(runSelect.value)] || runsIndex[0];
         await syncCompareUI();
       });
       compareSelect.addEventListener("change", async () => {
-        compareRun = runsIndex[Number(compareSelect.value)];
+        compareRun = filteredRuns[Number(compareSelect.value)] || null;
         blindRevealed = false;
         blindVotes = {};
         await syncCompareUI();
       });
       compareBtn.addEventListener("click", async () => {
-        if (!compareRun && runsIndex.length > 1) compareRun = runsIndex[1];
+        if (!compareRun && filteredRuns.length > 1) compareRun = filteredRuns[1];
         if (blindMode) { blindMode = false; compareMode = true; }
         else { compareMode = !compareMode; }
         await syncCompareUI();
       });
       blindBtn.addEventListener("click", async () => {
-        if (!compareRun && runsIndex.length > 1) compareRun = runsIndex[1];
+        if (!compareRun && filteredRuns.length > 1) compareRun = filteredRuns[1];
         blindMode = !blindMode;
         compareMode = blindMode;
         blindRevealed = false;

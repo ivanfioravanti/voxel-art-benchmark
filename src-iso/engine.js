@@ -203,8 +203,8 @@ class PixelDraw {
 
 /* ----------------------------------------------------- STAGE STATE */
 const DEFAULTS = {
-  gridW: 36,
-  gridD: 36,
+  gridW: 72,
+  gridD: 72,
   tileW: 32,
   tileH: 16,
   elevPx: 10,
@@ -218,21 +218,23 @@ const stage = {
   cfg: null,
   meta: {},
   settings: structuredClone(DEFAULTS),
-  hero: [18, 0, 18, 42, 0, 30, 42],
+  hero: [36, 0, 36, 68, 0, 30, 42],
   shots: [],
   update: null,
-  gridW: 36,
-  gridD: 36,
+  gridW: 72,
+  gridD: 72,
   tiles: [],     // flat gridW * gridD array of { h, type, color, opts }
+  tileOrders: [null, null, null, null], // cached per-rotation painter's-order arrays
   boxes: [],     // building blocks
   pyramids: [],  // tapered roofs / Art Deco crowns
+  domes: [],     // architectural domes & rotundas
   spires: [],    // spires / antennas / beacons
   bridges: [],   // suspension bridges
   props: [],     // pixel sprites placed in world
   vehicles: [],  // moving traffic (taxis, ferries, trains, helicopters)
   clouds: [],    // drifting pixel clouds
   sprites: new Map(), // name -> { frames: [PixelDraw], w, h, fps }
-  bounds: { min: [0, 0, 0], max: [36, 12, 36], center: [18, 2, 18], radius: 28 },
+  bounds: { min: [0, 0, 0], max: [72, 14, 72], center: [36, 2, 36], radius: 52 },
 };
 
 const rig = {
@@ -278,8 +280,9 @@ const I = {
 
   terrain(w, d, fn) {
     requireBuilding('terrain');
-    stage.gridW = clamp(w | 0, 8, 96);
-    stage.gridD = clamp(d | 0, 8, 96);
+    stage.gridW = clamp(w | 0, 8, 160);
+    stage.gridD = clamp(d | 0, 8, 160);
+    stage.tileOrders = [null, null, null, null];
     stage.tiles = new Array(stage.gridW * stage.gridD);
     for (let z = 0; z < stage.gridD; z++) {
       for (let x = 0; x < stage.gridW; x++) {
@@ -452,6 +455,96 @@ const I = {
     return p;
   },
 
+  dome(gx, gz, gw, gd, hPx, style = '#8ea89c', opts = {}) {
+    requireBuilding('dome');
+    const st = typeof style === 'string' ? { base: style } : Object.assign({}, style);
+    const baseHex = st.base || st.top || '#8ea89c';
+    const dm = {
+      gx: Number(gx) || 0,
+      gz: Number(gz) || 0,
+      gw: Math.max(0.4, Number(gw) || 2),
+      gd: Math.max(0.4, Number(gd) || 2),
+      hPx: Math.max(4, Number(hPx) || 14),
+      yBase: Number(opts.yBase) || 0,
+      base: baseHex,
+      ribs: Boolean(st.ribs ?? opts.ribs ?? true),
+      lantern: Boolean(st.lantern ?? opts.lantern ?? true),
+    };
+    stage.domes.push(dm);
+    return dm;
+  },
+
+  park(x0, z0, x1, z1, opts = {}) {
+    requireBuilding('park');
+    const xa = Math.min(x0, x1) | 0, xb = Math.max(x0, x1) | 0;
+    const za = Math.min(z0, z1) | 0, zb = Math.max(z0, z1) | 0;
+    const elev = opts.h ?? 1;
+    const hasLake = opts.lake !== false && (xb - xa >= 4) && (zb - za >= 4);
+    const lx0 = Math.floor(lerp(xa, xb, 0.35)), lx1 = Math.floor(lerp(xa, xb, 0.65));
+    const lz0 = Math.floor(lerp(za, zb, 0.35)), lz1 = Math.floor(lerp(za, zb, 0.65));
+    for (let z = za; z <= zb; z++) {
+      for (let x = xa; x <= xb; x++) {
+        const inLake = hasLake && x >= lx0 && x <= lx1 && z >= lz0 && z <= lz1;
+        I.tile(x, z, inLake ? 'water' : 'park', { h: inLake ? 0 : elev });
+      }
+    }
+    if (opts.fountain !== false && xb - xa >= 3 && zb - za >= 3) {
+      I.tile(xa + 1, za + 1, 'fountain', { h: elev });
+    }
+    if (opts.baseball && xb - xa >= 4 && zb - za >= 4) {
+      I.tile(xb - 1, zb - 1, 'baseball', { h: elev });
+    }
+    const treeSprite = opts.treeSprite || (stage.sprites.has('tree') ? 'tree' : null);
+    if (treeSprite) {
+      const count = opts.trees ?? Math.min(90, Math.max(8, Math.floor((xb - xa + 1) * (zb - za + 1) * 0.45)));
+      for (let i = 0; i < count; i++) {
+        const tx = rrange(xa + 0.25, xb + 0.75);
+        const tz = rrange(za + 0.25, zb + 0.75);
+        const t = getTile(tx, tz);
+        if (!t || t.type !== 'park') continue;
+        I.prop(tx, tz, treeSprite, { scale: rrange(1.1, 1.65), sway: 0.55 });
+      }
+    }
+  },
+
+  district(x0, z0, x1, z1, opts = {}) {
+    requireBuilding('district');
+    const xa = Math.min(x0, x1) | 0, xb = Math.max(x0, x1) | 0;
+    const za = Math.min(z0, z1) | 0, zb = Math.max(z0, z1) | 0;
+    const palettes = opts.palette || ['#b89f86', '#9ca8b8', '#c47d64', '#7c9ab5', '#b8b2a2', '#8a7262', '#6b889e'];
+    const minH = opts.minH ?? 12;
+    const maxH = opts.maxH ?? 48;
+    const density = opts.density ?? 0.92;
+    const skipFn = typeof opts.skipFn === 'function' ? opts.skipFn : null;
+    const heightFn = typeof opts.heightFn === 'function' ? opts.heightFn : null;
+    const glassRate = opts.glassRate ?? 0.35;
+    const waterTowerRate = opts.waterTowerRate ?? 0.35;
+    const allowedGround = new Set(opts.groundTypes || ['concrete', 'grass', 'plaza', 'sand']);
+    for (let z = za; z <= zb; z++) {
+      for (let x = xa; x <= xb; x++) {
+        const t = getTile(x, z);
+        if (!t || !allowedGround.has(t.type) || t.h <= 0) continue;
+        if (skipFn && skipFn(x, z)) continue;
+        if (rand() > density) continue;
+        const hPx = Math.max(6, Math.round(heightFn ? heightFn(x, z) : rrange(minH, maxH)));
+        const col = pick(palettes);
+        const isGlass = hPx > 34 && rand() < glassRate;
+        I.box(x + 0.08, z + 0.08, 0.84, 0.84, hPx, {
+          base: col,
+          trim: hPx > 26 ? '#7a828e' : null,
+          roofDetail: hPx < 34 && rand() < waterTowerRate ? 'watertower' : (hPx > 34 && rand() < 0.32 ? 'hvac' : null),
+          beacon: hPx > 56,
+          windows: {
+            cols: hPx > 40 ? 4 : 3,
+            rows: Math.max(3, Math.min(24, Math.floor(hPx / 5))),
+            style: isGlass ? 'strip' : 'grid',
+            lit: opts.lit ?? 0.5,
+          },
+        });
+      }
+    }
+  },
+
   spire(gx, gz, yBase, hPx, color = '#d6dde6', opts = {}) {
     requireBuilding('spire');
     const sp = {
@@ -573,13 +666,14 @@ const I = {
     }
 
     const cx = stage.gridW * 0.5, cz = stage.gridD * 0.5;
+    const defaultDist = clamp(Math.max(stage.gridW, stage.gridD) * 0.98, 34, 150);
     const normCam = (c) => {
-      if (!c) return [cx, 0, cz, 38, 0, 30, 42];
+      if (!c) return [cx, 0, cz, defaultDist, 0, 30, 42];
       return [
         c[0] ?? cx,
         c[1] ?? 0,
         c[2] ?? cz,
-        c[3] ?? 38,
+        c[3] ?? defaultDist,
         c[4] ?? 0,
         c[5] ?? 30,
         c[6] ?? 42,
@@ -608,7 +702,7 @@ function makeProjector() {
   const hw = tw * 0.5, hh = th * 0.5;
   const elevPx = stage.settings.elevPx || 10;
   const c = rig.cam;
-  const zoom = clamp(52 / Math.max(8, c[3] || 38), 0.38, 4.5);
+  const zoom = clamp(52 / Math.max(8, c[3] || 56), 0.20, 4.8);
   // Subtle cinematic pan drift from yaw (used smoothly by film_overlay.js drift!)
   const yawOffsetX = ((c[4] || 0) - (stage.hero[4] || 0)) * 2.2;
   const pitchOffsetY = ((c[5] || 30) - (stage.hero[5] || 30)) * 1.4;
@@ -648,6 +742,9 @@ function drawTileBase(t, proj, mood, time) {
   const isWater = type === 'water' || type === 'deepwater';
   const yTop = isWater ? 0 : Math.max(0, h) * proj.elevPx;
   const pN = proj.project(gx, gz, yTop);
+  const padX = proj.tw * proj.zoom + 16;
+  const padY = (proj.th + yTop + 16) * proj.zoom + 24;
+  if (pN[0] < -padX || pN[0] > W + padX || pN[1] < -padY || pN[1] > H + padY) return;
   const pE = proj.project(gx + 1, gz, yTop);
   const pS = proj.project(gx + 1, gz + 1, yTop);
   const pW = proj.project(gx, gz + 1, yTop);
@@ -782,8 +879,13 @@ function drawTileBase(t, proj, mood, time) {
 /* Draw sheared isometric pixel windows onto a face (pTL, pTR, pBR, pBL) */
 function drawIsoWindows(pTL, pTR, pBR, pBL, win, seed, mood, isRightFace) {
   if (!win) return;
-  const cols = clamp(win.cols || 3, 1, 16);
-  const rows = clamp(win.rows || 4, 1, 32);
+  const faceW = Math.hypot(pTR[0] - pTL[0], pTR[1] - pTL[1]);
+  const faceH = Math.hypot(pBL[0] - pTL[0], pBL[1] - pTL[1]);
+  if (faceW < 5 || faceH < 5) return;
+  const maxCols = Math.max(1, Math.floor(faceW / 2.6));
+  const maxRows = Math.max(1, Math.floor(faceH / 2.6));
+  const cols = clamp(Math.min(win.cols || 3, maxCols), 1, 16);
+  const rows = clamp(Math.min(win.rows || 4, maxRows), 1, 32);
   const style = win.style || 'grid';
   const litRate = win.lit ?? 0.45;
   const darkCol = win.color || (isRightFace ? '#1e2c40' : '#2a3e59');
@@ -960,6 +1062,50 @@ function drawPyramid(p, proj, mood) {
       ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(m[0], m[1]); ctx.lineTo(b[0], b[1]); ctx.stroke();
     }
   }
+}
+
+function drawDome(dm, proj, mood) {
+  const groundH = tileElevAt(dm.gx + dm.gw * 0.5, dm.gz + dm.gd * 0.5) * proj.elevPx;
+  const y0 = groundH + dm.yBase;
+  const center = proj.project(dm.gx + dm.gw * 0.5, dm.gz + dm.gd * 0.5, y0);
+  const rx = Math.max(4, (dm.gw + dm.gd) * 0.25 * proj.tw * 0.5 * proj.zoom);
+  const ry = Math.max(4, dm.hPx * proj.zoom);
+  if (center[0] + rx < -24 || center[0] - rx > W + 24 || center[1] < -ry - 24 || center[1] - ry > H + 24) return;
+
+  // Dome silhouette (upper semi-ellipse) with crisp SC2K sunlit left / shaded right
+  ctx.save();
+  ctx.beginPath();
+  ctx.ellipse(center[0], center[1], rx, ry, 0, PI, TAU);
+  ctx.ellipse(center[0], center[1], rx, rx * 0.38, 0, 0, PI);
+  ctx.closePath();
+  const grad = ctx.createLinearGradient(center[0] - rx, center[1] - ry, center[0] + rx, center[1]);
+  grad.addColorStop(0, shadeHex(dm.base, mood.topMul * 1.12, mood.ambientTint, mood.ambientAmt));
+  grad.addColorStop(0.52, shadeHex(dm.base, mood.leftMul, mood.ambientTint, mood.ambientAmt));
+  grad.addColorStop(1, shadeHex(dm.base, mood.rightMul, mood.rightTint, mood.rightTintAmt));
+  ctx.fillStyle = grad;
+  ctx.fill();
+  ctx.strokeStyle = mood.outline;
+  ctx.lineWidth = 0.9;
+  ctx.stroke();
+
+  if (dm.ribs) {
+    ctx.strokeStyle = 'rgba(20,26,38,0.28)';
+    ctx.lineWidth = Math.max(0.8, 0.9 * proj.zoom);
+    for (const f of [-0.55, 0, 0.55]) {
+      ctx.beginPath();
+      ctx.moveTo(center[0], center[1] - ry);
+      ctx.quadraticCurveTo(center[0] + rx * f * 1.15, center[1] - ry * 0.45, center[0] + rx * f, center[1] + rx * 0.22);
+      ctx.stroke();
+    }
+  }
+  if (dm.lantern) {
+    const lw = Math.max(2, rx * 0.22), lh = Math.max(3, ry * 0.26);
+    ctx.fillStyle = shadeHex('#e8e4d8', mood.topMul);
+    ctx.fillRect(Math.round(center[0] - lw * 0.5), Math.round(center[1] - ry - lh), Math.round(lw), Math.round(lh));
+    ctx.strokeStyle = mood.outline;
+    ctx.strokeRect(Math.round(center[0] - lw * 0.5), Math.round(center[1] - ry - lh), Math.round(lw), Math.round(lh));
+  }
+  ctx.restore();
 }
 
 function drawSpire(sp, proj, mood, time) {
@@ -1218,24 +1364,41 @@ function renderNow() {
     }
   }
 
-  // 2. Painter's-order isometric terrain grid (back-to-front by rotated depth rx + rz)
-  const tileOrder = stage.tiles.slice().sort((a, b) => proj.depth(a.gx, a.gz) - proj.depth(b.gx, b.gz));
-  for (const t of tileOrder) {
-    drawTileBase(t, proj, mood, rig.time);
+  // 2. Cached painter's-order isometric terrain grid (back-to-front by rotated depth rx + rz)
+  const rIdx = ((rig.rot % 4) + 4) % 4;
+  let tileOrder = stage.tileOrders[rIdx];
+  if (!tileOrder) {
+    tileOrder = stage.tiles.slice().sort((a, b) => proj.depth(a.gx, a.gz) - proj.depth(b.gx, b.gz));
+    stage.tileOrders[rIdx] = tileOrder;
+  }
+  for (let i = 0; i < tileOrder.length; i++) {
+    drawTileBase(tileOrder[i], proj, mood, rig.time);
   }
 
-  // 3. Depth-sorted draw list: buildings, crowns, spires, bridges, sprites & vehicles
+  // 3. Depth-sorted draw list with fast viewport culling for large 64x64..128x128 cities
   const drawables = [];
+  const cullPadX = 160 * proj.zoom + 96;
+  const cullPadY = 260 * proj.zoom + 128;
   for (const b of stage.boxes) {
+    const cp = proj.project(b.gx + b.gw * 0.5, b.gz + b.gd * 0.5, b.yBase);
+    if (cp[0] < -cullPadX || cp[0] > W + cullPadX || cp[1] < -cullPadY || cp[1] > H + cullPadY) continue;
     drawables.push({
       key: proj.depth(b.gx + b.gw * 0.5, b.gz + b.gd * 0.5) * 1000 + b.yBase * 0.5 + b.zBias,
       draw: () => drawBox(b, proj, mood, rig.time),
     });
   }
   for (const p of stage.pyramids) {
+    const cp = proj.project(p.gx + p.gw * 0.5, p.gz + p.gd * 0.5, p.yBase);
+    if (cp[0] < -cullPadX || cp[0] > W + cullPadX || cp[1] < -cullPadY || cp[1] > H + cullPadY) continue;
     drawables.push({
       key: proj.depth(p.gx + p.gw * 0.5, p.gz + p.gd * 0.5) * 1000 + p.yBase * 0.5 + 12,
       draw: () => drawPyramid(p, proj, mood),
+    });
+  }
+  for (const dm of stage.domes) {
+    drawables.push({
+      key: proj.depth(dm.gx + dm.gw * 0.5, dm.gz + dm.gd * 0.5) * 1000 + dm.yBase * 0.5 + 14,
+      draw: () => drawDome(dm, proj, mood),
     });
   }
   for (const sp of stage.spires) {
@@ -1251,6 +1414,8 @@ function renderNow() {
     });
   }
   for (const pr of stage.props) {
+    const cp = proj.project(pr.gx, pr.gz, pr.yBase);
+    if (cp[0] < -96 || cp[0] > W + 96 || cp[1] < -120 || cp[1] > H + 120) continue;
     drawables.push({
       key: proj.depth(pr.gx, pr.gz) * 1000 + pr.yBase * 0.5 + 15,
       draw: () => drawProp(pr, proj, mood, rig.time),
@@ -1377,7 +1542,7 @@ function initRenderer() {
     },
     zoom(factor) {
       rig.autoOrbit = false;
-      rig.goal[3] = clamp((rig.goal[3] || 38) * factor, 10, 130);
+      rig.goal[3] = clamp((rig.goal[3] || 56) * factor, 8, 240);
     },
     pan(dx, dy) {
       rig.autoOrbit = false;
