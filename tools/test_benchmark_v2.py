@@ -4327,6 +4327,163 @@ class MultiSessionArenaTests(unittest.TestCase):
         self.assertIn("function syncModelInputForBackend(", html_txt)
         self.assertIn("syncBackendUI({ applyToSlots: true, resetModel: true })", html_txt)
 
+    def test_hybrid_mode_coordinator_plan_workers_review_and_telemetry(self):
+        import time
+        from unittest import mock
+        import stats as stats_mod
+        import sheet
+        from PIL import Image
+
+        self.assertIn("hybrid", catalog.VALID_MODES)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "worlds.json").write_text((catalog.ROOT / "worlds.json").read_text(encoding="utf-8"))
+            run_dir = prepare_run.prepare(
+                "hybrid-2w",
+                "LocalWorker",
+                worlds_count=2,
+                parallel=2,
+                mode="hybrid",
+                coordinator_model="FrontierCoord",
+                dest_root=root / "runs",
+            )
+            self.assertTrue((run_dir / "plan").is_dir())
+            self.assertTrue((run_dir / "src" / "engine.js").is_file())
+            cfg = json.loads((run_dir / "tools" / "run.json").read_text(encoding="utf-8"))
+            self.assertEqual(cfg["mode"], "hybrid")
+            self.assertEqual(cfg["coordinator_model"], "FrontierCoord")
+            self.assertEqual(catalog.resolve_effective_run_model(cfg), "FrontierCoord -> LocalWorker")
+
+            # Prompt builders for Phase 0, Phase 1, Phase 2, and Phase 2b
+            cat = catalog.load_catalog(catalog.ROOT)
+            w2 = cat["worlds"][:2]
+            p0 = arena.build_hybrid_coordinator_plan_prompt(w2)
+            self.assertIn("plan/manifest.json", p0)
+            self.assertIn("plan/<world-id>.md", p0)
+            p1 = arena.build_worker_prompt(w2[0], "hybrid", max_passes=3)
+            self.assertIn("plan/manifest.json", p1)
+            self.assertIn(f"plan/{w2[0]['id']}.md", p1)
+            p2 = arena.build_hybrid_coordinator_review_prompt(w2)
+            self.assertIn("plan/review.json", p2)
+            p2b = arena.build_worker_prompt(w2[0], "hybrid", max_passes=3, review_feedback="Raise the central keep tower by 6 voxels")
+            self.assertIn("Phase 2b Coordinator QA Revision", p2b)
+            self.assertIn("Raise the central keep tower by 6 voxels", p2b)
+
+            # Simulate full 3-phase Hybrid execution with 1 targeted revision in Phase 2b
+            mgr = arena.ArenaManager(root=root)
+            calls_seen = []
+            try:
+                def fake_run_slot(slot, slot_idx, trigger_finish_check=True):
+                    now_iso = arena.utc_now()
+                    calls_seen.append((slot.id, slot.role, slot.coordinator_stage, slot.revision_round))
+                    with slot.lock:
+                        slot.status = "coding"
+                        slot.started_at = slot.started_at or now_iso
+                        slot.started_mono = slot.started_mono or time.monotonic() - 1.0
+                    if slot.role == "coordinator":
+                        plan_dir = Path(mgr.run_dir) / "plan"
+                        plan_dir.mkdir(parents=True, exist_ok=True)
+                        if slot.coordinator_stage == "plan":
+                            (plan_dir / "manifest.json").write_text(json.dumps({"art_direction": "bold silhouettes"}), encoding="utf-8")
+                            for s in mgr.slots:
+                                if s.role != "coordinator":
+                                    (plan_dir / f"{s.id}.md").write_text(f"# Plan for {s.id}\n", encoding="utf-8")
+                            with slot.lock:
+                                slot.output_tokens += 400
+                                slot.committed_output_tokens = slot.output_tokens
+                                slot.calls += 1
+                        else:
+                            # Mark first world revise, second world approve
+                            wids = [s.id for s in mgr.slots if s.role != "coordinator"]
+                            (plan_dir / "review.json").write_text(json.dumps({
+                                "summary": "Good work, polish castle tower",
+                                "worlds": {
+                                    wids[0]: {"score": 6, "status": "revise", "feedback": "Add banners and warmer torch glow"},
+                                    wids[1]: {"score": 9, "status": "approve", "feedback": "Great harbor composition"},
+                                },
+                            }), encoding="utf-8")
+                            with slot.lock:
+                                slot.output_tokens += 200
+                                slot.committed_output_tokens = slot.output_tokens
+                                slot.calls += 1
+                    else:
+                        (Path(mgr.run_dir) / "src" / f"{slot.id}.js").write_text("// hybrid scene", encoding="utf-8")
+                        (Path(mgr.run_dir) / slot.id).mkdir(parents=True, exist_ok=True)
+                        (Path(mgr.run_dir) / slot.id / "index.html").write_text("<html></html>", encoding="utf-8")
+                        with slot.lock:
+                            slot.output_tokens += 1500
+                            slot.committed_output_tokens = slot.output_tokens
+                            slot.calls += 2
+                            slot.passes += 1
+                    with slot.lock:
+                        slot.status = "done"
+                        slot.exit_code = 0
+                        slot.finished_at = now_iso
+                        slot.finished_mono = time.monotonic()
+                    if trigger_finish_check:
+                        mgr._check_run_finished()
+
+                with mock.patch.object(mgr, "_run_slot", side_effect=fake_run_slot):
+                    mgr.start_run({
+                        "count": 2,
+                        "parallel": 2,
+                        "mode": "hybrid",
+                        "backend": "pi",
+                        "model": "LocalWorker",
+                        "auto_finalize": False,
+                        "lead": {"backend": "codex", "model": "FrontierCoord"},
+                    })
+                    deadline = time.time() + 10.0
+                    while mgr.running and time.time() < deadline:
+                        time.sleep(0.05)
+
+                self.assertFalse(mgr.running)
+                self.assertEqual(mgr.phase, "done")
+                self.assertEqual(mgr.hybrid_revisions_requested, 1)
+                # Coordinator ran plan then review
+                coord_calls = [c for c in calls_seen if c[1] == "coordinator"]
+                self.assertEqual([c[2] for c in coord_calls], ["plan", "review"])
+                # First world ran twice (Phase 1 + Phase 2b revision), second world ran once
+                w0_calls = [c for c in calls_seen if c[0] == "medieval-castle"]
+                w1_calls = [c for c in calls_seen if c[0] == "mediterranean-harbor"]
+                self.assertEqual(len(w0_calls), 2)
+                self.assertEqual(w0_calls[1][3], 1)
+                self.assertEqual(len(w1_calls), 1)
+
+                # Verify stats.py + sheet.py compile hybrid telemetry cleanly
+                hyb_dir = mgr.run_dir
+                ver_dir = hyb_dir / ".captures" / "run" / "verified"
+                hero_dir = hyb_dir / ".captures" / "heroes"
+                ver_dir.mkdir(parents=True, exist_ok=True)
+                hero_dir.mkdir(parents=True, exist_ok=True)
+                for wid in ("medieval-castle", "mediterranean-harbor"):
+                    (ver_dir / f"{wid}.json").write_text(json.dumps({"count": 12000, "browser_errors": 0}), encoding="utf-8")
+                    Image.new("RGB", (320, 180), (40, 80, 120)).save(hero_dir / f"{wid}.png")
+                st = stats_mod.compile_stats(hyb_dir)
+                self.assertEqual(st["mode"], "hybrid")
+                self.assertEqual(st["model"], "FrontierCoord -> LocalWorker")
+                self.assertEqual(st["hybrid"]["coordinator_model"], "FrontierCoord")
+                self.assertEqual(st["hybrid"]["coordinator_tokens"], 600)
+                self.assertEqual(st["hybrid"]["revisions_requested"], 1)
+                self.assertGreater(st["hybrid"]["coordinator_share_pct"], 0.0)
+                out_sheet = sheet.render_sheet(
+                    stats_path=hyb_dir / "benchmark-stats.json",
+                    heroes_dir=hero_dir,
+                    out_path=hyb_dir / "contact-sheet.png",
+                )
+                self.assertTrue(out_sheet.is_file())
+            finally:
+                mgr.stop_all()
+
+        html_txt = arena.ARENA_HTML.read_text(encoding="utf-8")
+        self.assertIn('value="hybrid">hybrid (coordinator + workers)</option>', html_txt)
+        self.assertIn("Hybrid Coordinator", html_txt)
+        self.assertIn("coordinator-pane", html_txt)
+        readme_txt = (catalog.ROOT / "README.md").read_text(encoding="utf-8")
+        self.assertIn("Dejan Marjanović", readme_txt)
+        self.assertIn("@djnmrjnvc", readme_txt)
+
 
 if __name__ == "__main__":
     unittest.main()

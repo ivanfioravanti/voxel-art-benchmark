@@ -14,7 +14,7 @@ CUSTOM_PROMPTS_FILENAME = "custom-prompts.json"
 DEFAULT_WORLDS = 24
 DEFAULT_PARALLEL = 4
 DEFAULT_MAX_PASSES = 3
-VALID_MODES = ("scratch", "studio", "fixed-engine")
+VALID_MODES = ("scratch", "studio", "fixed-engine", "hybrid")
 VALID_PROMPT_STYLES = ("creative", "standard")
 DEFAULT_PROMPT_STYLE = "creative"
 VALID_TRACKS = ("art", "animation", "bitmap", "iso", "custom")
@@ -921,24 +921,44 @@ def resolve_effective_run_model(run_cfg=None, stats_obj=None, fallback=""):
     When every pane in `world_specs` explicitly specifies its own `model`
     (for example, per-pane overrides or multi-model battles), derive the run's
     model name from those actual pane models instead of an unused top-bar default.
+    For `hybrid` mode with a distinct coordinator model, format as `<coordinator> -> <worker>`.
     """
     cfg = run_cfg if isinstance(run_cfg, dict) else {}
     st = stats_obj if isinstance(stats_obj, dict) else {}
+    worker_label = ""
     specs = cfg.get("world_specs") or cfg.get("scenario_specs") or []
     if isinstance(specs, list) and specs:
         spec_models = [str(sp.get("model") or "").strip() for sp in specs if isinstance(sp, dict)]
         if len(spec_models) == len(specs) and all(spec_models):
             uniq = list(dict.fromkeys(spec_models))
             if len(uniq) == 1:
-                return uniq[0]
-            if len(uniq) <= 3:
-                return " vs ".join(uniq)
-            return f"{uniq[0]} vs {uniq[1]} (+{len(uniq) - 2})"
-    for d in (cfg, st):
-        val = str(d.get("model") or "").strip()
-        if val:
-            return val
-    return str(fallback or "").strip()
+                worker_label = uniq[0]
+            elif len(uniq) <= 3:
+                worker_label = " vs ".join(uniq)
+            else:
+                worker_label = f"{uniq[0]} vs {uniq[1]} (+{len(uniq) - 2})"
+    if not worker_label:
+        for d in (cfg, st):
+            val = str(d.get("model") or "").strip()
+            if val:
+                worker_label = val
+                break
+    if not worker_label:
+        worker_label = str(fallback or "").strip()
+
+    run_mode = str(cfg.get("mode") or st.get("mode") or "").strip().lower()
+    if run_mode == "hybrid":
+        lead = cfg.get("lead_spec") if isinstance(cfg.get("lead_spec"), dict) else {}
+        hyb = st.get("hybrid") if isinstance(st.get("hybrid"), dict) else {}
+        coord_model = str(
+            cfg.get("coordinator_model")
+            or lead.get("model")
+            or hyb.get("coordinator_model")
+            or ""
+        ).strip()
+        if coord_model and worker_label and coord_model != worker_label and "->" not in worker_label:
+            return f"{coord_model} -> {worker_label}"
+    return worker_label
 
 
 def resolve_export_model(cfg=None, fallback=""):

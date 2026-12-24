@@ -1987,6 +1987,26 @@
       min-height: 120px;
       max-height: 175px;
     }
+    .pane.coordinator-pane {
+      grid-column: 1 / -1;
+      background: linear-gradient(180deg, rgba(24, 18, 42, 0.94), rgba(14, 17, 26, 0.96));
+      border-color: rgba(167, 139, 250, 0.44);
+    }
+    .pane.coordinator-pane.coding {
+      border-color: rgba(196, 181, 253, 0.78);
+      box-shadow: inset 0 1px 0 rgba(221, 214, 254, 0.24);
+    }
+    .pane.coordinator-pane.done {
+      border-color: rgba(52, 211, 153, 0.48);
+    }
+    .pane.coordinator-pane .pane-idx {
+      color: #ddd6fe;
+      background: rgba(167, 139, 250, 0.22);
+    }
+    #grid.scrollable .pane.coordinator-pane {
+      min-height: 120px;
+      max-height: 175px;
+    }
 
     .pane-head {
       flex-shrink: 0;
@@ -2826,6 +2846,7 @@
           <label for="modeSelect">Mode</label>
           <select id="modeSelect">
             <option value="fixed-engine">fixed-engine</option>
+            <option value="hybrid">hybrid (coordinator + workers)</option>
             <option value="scratch">scratch</option>
             <option value="studio">studio</option>
           </select>
@@ -3395,10 +3416,22 @@
       if (!piModelSelect) return "";
       return cliBackendFromProviderVal(piProviderSelect ? piProviderSelect.value : "") ? "" : piModelSelect.value.trim();
     }
+    function isLeadRole(role) {
+      return role === "engine" || role === "coordinator";
+    }
+    function isLeadMode(mode) {
+      return mode === "studio" || mode === "hybrid";
+    }
+    function leadPaneIdForMode(mode) {
+      return mode === "hybrid" ? "__hybrid_coordinator__" : "__studio_engine__";
+    }
+    function isLeadPaneId(id) {
+      return id === "__studio_engine__" || id === "__hybrid_coordinator__";
+    }
     function shouldOpenProviderBar() {
       const b = backendSelect ? backendSelect.value : "pi";
       if (b !== "demo") return true;
-      return draftSlots.some(s => s.backend && s.backend !== "demo") || (modeSelect.value === "studio" && draftLead.backend && draftLead.backend !== "demo");
+      return draftSlots.some(s => s.backend && s.backend !== "demo") || (isLeadMode(modeSelect.value) && draftLead.backend && draftLead.backend !== "demo");
     }
     let draftSlots = [];  // [{ worldId, seed, backend, model, provider, thinking, customModel, testResult }]
     let draftLead = { backend: "", model: "", provider: "", thinking: "", customModel: false, testResult: null };
@@ -3668,7 +3701,7 @@
     function syncModalSavePromptButton(agent = null) {
       if (!modalSavePromptBtn) return;
       const ag = agent || (activeModalId && lastState && lastState.agents ? lastState.agents.find(a => a.id === activeModalId) : null);
-      const isEngine = Boolean(ag && ag.role === "engine") || activeModalId === "__studio_engine__";
+      const isEngine = Boolean(ag && isLeadRole(ag.role)) || isLeadPaneId(activeModalId);
       const meta = isEngine ? null : getModalCustomPromptMeta(ag);
       if (!meta) {
         modalSavePromptBtn.classList.add("hidden");
@@ -3963,7 +3996,7 @@
         const bk = obj.backend || defaultEngineForSlot(0);
         sigs.add(`${bk}|${obj.provider || ""}|${obj.model || ""}|${obj.thinking || ""}`);
       };
-      if (modeSelect.value === "studio") addSig(draftLead);
+      if (isLeadMode(modeSelect.value)) addSig(draftLead);
       draftSlots.forEach(addSig);
       return sigs.size > 1;
     }
@@ -3985,7 +4018,7 @@
     function effectiveDraftModelNote(slot, bk) {
       if (slot.model) return ` · model: ${slot.provider ? `${slot.provider}/` : ""}${slot.model}`;
       if (bk === "pi") {
-        const sessMod = (getEffectivePiModel() || modelInput.value || "").trim();
+        const sessMod = (modelInput.value || getEffectivePiModel() || "").trim();
         if (sessMod) return ` · model: ${sessMod} (session default)`;
       } else if (backendSelect.value === bk && modelInput.value.trim()) {
         return ` · model: ${modelInput.value.trim()} (session default)`;
@@ -4264,8 +4297,17 @@
         } else if (lastState.mode === "studio" && lastState.phase === "engine") {
           worldsHintBadge.textContent = "phase 0 · shared engine";
           worldsHintText.textContent = "Lead Engine Architect is building src/engine.js, src/controls.js, src/frame.html & docs/SCENE_GUIDE.md before launching world workers.";
+        } else if (lastState.mode === "hybrid" && lastState.phase === "plan") {
+          worldsHintBadge.textContent = "phase 0 · coordinator plan";
+          worldsHintText.textContent = "Hybrid Coordinator is writing plan/manifest.json and per-world spatial blueprints (plan/<world>.md) before launching worker models.";
+        } else if (lastState.mode === "hybrid" && lastState.phase === "review") {
+          worldsHintBadge.textContent = "phase 2 · coordinator QA";
+          worldsHintText.textContent = "Hybrid Coordinator is reviewing worker renders & writing plan/review.json to score scenes and trigger targeted revisions.";
+        } else if (lastState.mode === "hybrid" && lastState.phase === "revisions") {
+          worldsHintBadge.textContent = "phase 2b · worker revisions";
+          worldsHintText.textContent = "Worker models are executing targeted visual fixes requested by the Hybrid Coordinator in plan/review.json.";
         } else {
-          const activeDups = (lastState.agents || []).filter(a => a.role !== "engine" && a.variant != null).length;
+          const activeDups = (lastState.agents || []).filter(a => !isLeadRole(a.role) && a.variant != null).length;
           worldsHintBadge.textContent = activeDups ? `${activeDups} seeded variants` : "worlds locked";
           worldsHintText.textContent = activeDups
             ? "Running duplicated worlds with distinct per-agent seeds. You can adjust Concurrent or Pause live."
@@ -4388,7 +4430,7 @@
       const distinctMode = isDraftView && hasDistinctPaneConfigs();
       const tr = sessionTestResults[activeSessionId] || null;
       const anySlotTesting = !running && (
-        (modeSelect.value === "studio" && draftLead.testResult && draftLead.testResult.status === "testing")
+        (isLeadMode(modeSelect.value) && draftLead.testResult && draftLead.testResult.status === "testing")
         || draftSlots.some(s => s && s.testResult && s.testResult.status === "testing")
       );
       if ((tr && tr.status === "testing") || anySlotTesting) {
@@ -4435,7 +4477,7 @@
       if (!lastState || !lastState.running) {
         Object.entries(paneNodes).forEach(([pid, node]) => {
           if (node && node.pane && node.pane.querySelector(".pane-test-btn")) {
-            applyDraftTestBadge(node.pane, null, pid === "__studio_engine__");
+            applyDraftTestBadge(node.pane, null, isLeadPaneId(pid));
           }
         });
       }
@@ -4448,7 +4490,7 @@
       const isPi = bk === "pi";
       const supportsEffort = isPi || bk === "codex" || bk === "agy";
       const sessDefaultModel = isPi
-        ? (getEffectivePiModel() || modelInput.value.trim())
+        ? (modelInput.value.trim() || getEffectivePiModel())
         : (backendSelect.value === bk ? modelInput.value.trim() : "");
       const model = ((targetObj && targetObj.model) || sessDefaultModel || "").trim();
       const provider = ((targetObj && targetObj.provider) || (isPi ? getEffectivePiProvider() : "")).trim();
@@ -4536,7 +4578,7 @@
 
     async function runConnectionTest({ slotIndex = null, paneId = null, isEngine = false } = {}) {
       if (isEngine) {
-        return testDraftTarget(draftLead, "__studio_engine__", { isEngine: true, updateSessionBadge: false });
+        return testDraftTarget(draftLead, leadPaneIdForMode(modeSelect.value), { isEngine: true, updateSessionBadge: false });
       }
       if (slotIndex != null && draftSlots[slotIndex]) {
         return testDraftTarget(draftSlots[slotIndex], paneId, {
@@ -4547,8 +4589,8 @@
       const isDraftView = Boolean(!lastState || !lastState.running) && (previewingDraft || !lastState || !(lastState.agents && lastState.agents.length));
       if (isDraftView && hasDistinctPaneConfigs()) {
         const jobs = [];
-        if (modeSelect.value === "studio") {
-          jobs.push(testDraftTarget(draftLead, "__studio_engine__", { isEngine: true, updateSessionBadge: false }));
+        if (isLeadMode(modeSelect.value)) {
+          jobs.push(testDraftTarget(draftLead, leadPaneIdForMode(modeSelect.value), { isEngine: true, updateSessionBadge: false }));
         }
         const preview = resolveDraftPreview();
         preview.forEach(item => {
@@ -4625,10 +4667,11 @@
 
     function buildPanes(agents) {
       const isDraft = !agents.length;
-      const isDraftStudio = isDraft && modeSelect.value === "studio";
+      const isDraftLead = isDraft && isLeadMode(modeSelect.value);
+      const isDraftHybrid = isDraft && modeSelect.value === "hybrid";
       const sceneList = isDraft ? resolveDraftPreview() : agents;
       let list = sceneList;
-      if (isDraftStudio) {
+      if (isDraftLead) {
         if (!draftLead.backend) draftLead.backend = defaultEngineForSlot(0);
         const lbk = draftLead.backend;
         const lLabel = ENGINE_LABELS[lbk] || lbk;
@@ -4636,11 +4679,11 @@
         const lEffPart = draftLead.thinking ? ` · effort: ${draftLead.thinking}` : "";
         list = [
           {
-            id: "__studio_engine__",
-            base_id: "__studio_engine__",
+            id: leadPaneIdForMode(modeSelect.value),
+            base_id: leadPaneIdForMode(modeSelect.value),
             index: "00",
-            title: `Lead Engine Architect · ${lLabel}`,
-            role: "engine",
+            title: isDraftHybrid ? `Hybrid Coordinator · ${lLabel}` : `Lead Engine Architect · ${lLabel}`,
+            role: isDraftHybrid ? "coordinator" : "engine",
             backend: lbk,
             engine_label: lLabel,
             model: draftLead.model || "",
@@ -4651,18 +4694,25 @@
             status: "queued",
             tok_s: 0,
             output_tokens: 0,
-            logs: [
-              `// Phase 0 (Studio) — ${lLabel} CLI${lModNote}${lEffPart}`,
-              "// Builds shared src/engine.js, src/controls.js, src/frame.html & docs/SCENE_GUIDE.md",
-              "// Phase 1 scene-author lanes launch automatically once Phase 0 finishes",
-              ...formatConnectionTestLogs(draftLead.testResult),
-            ],
+            logs: isDraftHybrid
+              ? [
+                  `// Phase 0 (Hybrid Coordinator) — ${lLabel} CLI${lModNote}${lEffPart}`,
+                  "// Plans cohesive art direction (plan/manifest.json) + per-world spatial briefs (plan/<world>.md)",
+                  "// Phase 1 dispatches worker model(s) in parallel; Phase 2 reviews renders (plan/review.json) & runs targeted revisions",
+                  ...formatConnectionTestLogs(draftLead.testResult),
+                ]
+              : [
+                  `// Phase 0 (Studio) — ${lLabel} CLI${lModNote}${lEffPart}`,
+                  "// Builds shared src/engine.js, src/controls.js, src/frame.html & docs/SCENE_GUIDE.md",
+                  "// Phase 1 scene-author lanes launch automatically once Phase 0 finishes",
+                  ...formatConnectionTestLogs(draftLead.testResult),
+                ],
           },
           ...sceneList,
         ];
       }
-      const hasEngine = list.some(a => a.role === "engine");
-      const sceneCount = list.filter(a => a.role !== "engine").length || Number(agentCountInput.value) || defaultAgents;
+      const hasEngine = list.some(a => isLeadRole(a.role));
+      const sceneCount = list.filter(a => !isLeadRole(a.role)).length || Number(agentCountInput.value) || defaultAgents;
       applyGridLayout(sceneCount, hasEngine);
       grid.innerHTML = "";
       paneNodes = {};
@@ -4674,9 +4724,10 @@
         } else if (!Array.isArray(logStore[a.id])) {
           logStore[a.id] = [];
         }
-        const isEngine = a.role === "engine";
+        const isEngine = isLeadRole(a.role);
+        const leadCls = a.role === "coordinator" ? " coordinator-pane" : (a.role === "engine" ? " engine-pane" : "");
         const pane = document.createElement("section");
-        pane.className = `pane ${a.status || "queued"}${isEngine ? " engine-pane" : ""}`;
+        pane.className = `pane ${a.status || "queued"}${leadCls}`;
         pane.dataset.id = a.id;
         pane.dataset.role = a.role || "scene";
 
@@ -4750,7 +4801,10 @@
             targetObj.testResult = null;
             if (!isEngine) {
               const distinct = new Set(draftSlots.map(s => s.backend));
-              if (distinct.size > 1) backendSelect.value = "multi";
+              if (distinct.size > 1) {
+                backendSelect.value = "multi";
+                syncModelInputForBackend("multi");
+              }
             }
             piBar.classList.toggle("open", shouldOpenProviderBar());
             updateLaunchButtonLabel();
@@ -4765,7 +4819,7 @@
             ? "Loading CLI models…"
             : (engEntry.default_model ? `CLI default (${engEntry.default_model})` : "CLI default");
           if (bk === "pi") {
-            const sessMod = (getEffectivePiModel() || modelInput.value || "").trim();
+            const sessMod = (modelInput.value || getEffectivePiModel() || "").trim();
             if (sessMod) defLabel = `Session (${sessMod})`;
           } else if (backendSelect.value === bk && modelInput.value.trim()) {
             defLabel = `Session (${modelInput.value.trim()})`;
@@ -5107,10 +5161,12 @@
     function updateAgentCard(a) {
       const node = paneNodes[a.id];
       if (!node) return;
-      const isEngine = a.role === "engine" || node.pane.dataset.role === "engine";
+      const role = a.role || node.pane.dataset.role || "scene";
+      const isEngine = isLeadRole(role);
+      const leadCls = role === "coordinator" ? " coordinator-pane" : (role === "engine" ? " engine-pane" : "");
       const isPrefill = Boolean(a.prefilling && a.status === "coding");
       const isInline3D = !isEngine && getSessionInlinePreviews(activeSessionId).has(a.id);
-      node.pane.className = `pane ${a.status || "queued"}${isPrefill ? " prefill" : ""}${isEngine ? " engine-pane" : ""}${isInline3D ? " inline-preview" : ""}`;
+      node.pane.className = `pane ${a.status || "queued"}${isPrefill ? " prefill" : ""}${leadCls}${isInline3D ? " inline-preview" : ""}`;
       if (node.rate) {
         node.rate.className = `pane-rate${isPrefill ? " prefill" : ""}`;
         if (isPrefill) {
@@ -5486,6 +5542,7 @@
         },
         sessionTestResult: sessionTestResults[sid] || null,
         previewingDraft,
+        hadAgents: Boolean(lastState && Array.isArray(lastState.agents) && lastState.agents.length),
       };
     }
 
@@ -5620,7 +5677,7 @@
       if (samp.top_k != null) piTopKInput.value = String(samp.top_k);
       if (!st.model) applyPiModelDefaults({ force: false });
 
-      const engineAgent = Array.isArray(st.agents) ? st.agents.find(a => a.role === "engine") : null;
+      const engineAgent = Array.isArray(st.agents) ? st.agents.find(a => isLeadRole(a.role)) : null;
       draftLead = engineAgent
         ? {
             backend: engineAgent.backend || "",
@@ -5631,7 +5688,7 @@
             testResult: null,
           }
         : { backend: "", model: "", provider: "", thinking: "", customModel: false, testResult: null };
-      const sceneAgents = Array.isArray(st.agents) ? st.agents.filter(a => a.role !== "engine") : [];
+      const sceneAgents = Array.isArray(st.agents) ? st.agents.filter(a => !isLeadRole(a.role)) : [];
       if (sceneAgents.length) {
         const usedSeeds = new Set();
         draftSlots = sceneAgents.map((a, idx) => ({
@@ -5707,7 +5764,9 @@
           statCls += " running";
           statText = s.mode === "studio" && s.phase === "engine"
             ? `engine · ${Number(s.agg_tok_s || 0).toFixed(1)} t/s`
-            : `${Number(s.agg_tok_s || 0).toFixed(1)} t/s · ${s.done_agents || 0}/${s.world_count || 0}`;
+            : (s.mode === "hybrid" && (s.phase === "plan" || s.phase === "review" || s.phase === "revisions")
+              ? `${s.phase} · ${Number(s.agg_tok_s || 0).toFixed(1)} t/s`
+              : `${Number(s.agg_tok_s || 0).toFixed(1)} t/s · ${s.done_agents || 0}/${s.world_count || 0}`);
         } else if (s.world_count > 0) {
           if (s.error_agents > 0) {
             dotCls += " error";
@@ -5833,8 +5892,11 @@
         history.replaceState(null, "", `#${encodeURIComponent(sid)}`);
       } catch (_) {}
 
+      const savedWantedDraft = Boolean(
+        sessionDrafts[sid] && sessionDrafts[sid].previewingDraft && sessionDrafts[sid].hadAgents
+      );
       restoreSessionForm(sid, lastState);
-      if (lastState && Array.isArray(lastState.agents) && lastState.agents.length && (!previewingDraft || lastState.running)) {
+      if (lastState && Array.isArray(lastState.agents) && lastState.agents.length && (!savedWantedDraft || lastState.running)) {
         previewingDraft = false;
         buildPanes(lastState.agents);
         renderHeroMetrics(lastState);
@@ -5857,7 +5919,7 @@
           if (!sessionDrafts[sid]) {
             restoreSessionForm(sid, st);
           }
-          if (st.running || (Array.isArray(st.agents) && st.agents.length && !previewingDraft)) {
+          if (st.running || (Array.isArray(st.agents) && st.agents.length && !savedWantedDraft)) {
             previewingDraft = false;
             buildPanes(st.agents || []);
             applyTick(st);
@@ -5997,7 +6059,7 @@
       const st = agent ? (agent.status || "") : "";
       const canControl = Boolean(agent && running && (st === "coding" || st === "queued" || st === "paused"));
       const canRetry = Boolean(agent && (st === "error" || st === "stopped"));
-      const isEngine = Boolean(agent && agent.role === "engine");
+      const isEngine = Boolean(agent && isLeadRole(agent.role));
       const canRedo = Boolean(
         agent &&
         !isEngine &&
@@ -6089,7 +6151,7 @@
       modalBackdrop.classList.remove("maximized");
       modalTabStream.classList.add("active");
       modalTabPreview.classList.remove("active");
-      const isEngineModal = Boolean(agent && agent.role === "engine") || id === "__studio_engine__";
+      const isEngineModal = Boolean(agent && isLeadRole(agent.role)) || isLeadPaneId(id);
       modalTabPreview.style.display = isEngineModal ? "none" : "";
       if (modalWalkBtn) modalWalkBtn.style.display = isEngineModal ? "none" : "";
       modalFullscreenBtn.style.display = isEngineModal ? "none" : "";
@@ -6349,9 +6411,11 @@
 
         const modeStyle = modeName === "studio"
           ? { fg: "#fde68a", bg: "rgba(245,205,126,0.14)", bd: "rgba(245,205,126,0.42)" }
-          : modeName === "scratch"
-            ? { fg: "#ddd6fe", bg: "rgba(167,139,250,0.16)", bd: "rgba(167,139,250,0.45)" }
-            : { fg: "#7dd3fc", bg: "rgba(56,189,248,0.14)", bd: "rgba(56,189,248,0.42)" };
+          : modeName === "hybrid"
+            ? { fg: "#e9d5ff", bg: "rgba(192,132,252,0.18)", bd: "rgba(192,132,252,0.52)" }
+            : modeName === "scratch"
+              ? { fg: "#ddd6fe", bg: "rgba(167,139,250,0.16)", bd: "rgba(167,139,250,0.45)" }
+              : { fg: "#7dd3fc", bg: "rgba(56,189,248,0.14)", bd: "rgba(56,189,248,0.42)" };
         curX += drawPill(curX, row1Y, modeName.toUpperCase(), modeStyle.fg, modeStyle.bg, modeStyle.bd) + Math.round(8 * sc);
         curX += drawPill(curX, row1Y, promptStyle.toUpperCase(), "#f5cd7e", "rgba(245,205,126,0.10)", "rgba(245,205,126,0.30)") + Math.round(8 * sc);
         if (seedVal != null) {
@@ -6683,9 +6747,14 @@
       if (autoSelect) {
         if (prevModel && models.some(m => m.id === prevModel)) {
           piModelSelect.value = prevModel;
+          if (backendSelect.value === "pi" && !modelInput.value.trim()) {
+            modelInput.value = prevModel;
+          }
         } else if (chosen && models.length) {
           piModelSelect.value = models[0].id;
-          modelInput.value = models[0].id;
+          if (backendSelect.value === "pi") {
+            modelInput.value = models[0].id;
+          }
         }
         applyPiModelDefaults({ force: false });
       }
@@ -6781,6 +6850,7 @@
 
     const MODE_DESCRIPTIONS = {
       "fixed-engine": "Locked reference renderer (src/engine.js); all agents start at t=0 authoring scene JS only.",
+      "hybrid": "Hybrid AI mode: Coordinator model (00) authors spatial blueprints, parallel Worker models (01..N) build scenes, then Coordinator runs visual QA & targeted revisions.",
       "scratch": "No shared engine; each agent builds a self-contained single-file HTML renderer + scene from zero at t=0.",
       "studio": "Lead agent builds a shared renderer first, then parallel agents author worlds on top of it.",
     };
@@ -6983,7 +7053,7 @@
           if (!draftLead.backend) draftLead.backend = list[0];
         }
       }
-      const anyPi = b === "pi" || (b === "multi" && (draftSlots.some(s => s.backend === "pi") || (modeSelect.value === "studio" && draftLead.backend === "pi")));
+      const anyPi = b === "pi" || (b === "multi" && (draftSlots.some(s => s.backend === "pi") || (isLeadMode(modeSelect.value) && draftLead.backend === "pi")));
       piBar.classList.toggle("open", shouldOpenProviderBar());
       syncEngineModelSuggestions();
       if (resetModel) {
@@ -6998,15 +7068,16 @@
         }
         renderPiModelsForProvider(piProviderSelect.value, { autoSelect: false });
       } else if (anyPi) {
+        const allowPiAutoModel = b === "pi";
         if (cliBackendFromProviderVal(piProviderSelect.value)) {
           piProviderSelect.value = (piModelsData.providers && piModelsData.providers.length) ? piModelsData.providers[0].id : "";
-          renderPiModelsForProvider(piProviderSelect.value, { autoSelect: true });
+          renderPiModelsForProvider(piProviderSelect.value, { autoSelect: allowPiAutoModel });
         } else if (piModelsData.providers && piModelsData.providers.length && !piProviderSelect.value) {
           piProviderSelect.value = piModelsData.providers[0].id;
-          renderPiModelsForProvider(piProviderSelect.value);
+          renderPiModelsForProvider(piProviderSelect.value, { autoSelect: allowPiAutoModel });
         } else {
-          renderPiModelsForProvider(piProviderSelect.value, { autoSelect: resetModel });
-          applyPiModelDefaults({ force: false });
+          renderPiModelsForProvider(piProviderSelect.value, { autoSelect: allowPiAutoModel && resetModel });
+          if (allowPiAutoModel) applyPiModelDefaults({ force: false });
         }
       }
       if (applyToSlots && previewingDraft && (!lastState || !lastState.running)) {
@@ -7030,7 +7101,7 @@
       const count = Math.max(1, Math.min(maxAgents, Number(agentCountInput.value) || defaultAgents));
       const resolvedDraft = resolveDraftPreview();
       const distinctEngines = new Set(resolvedDraft.map(d => d.backend));
-      if (modeSelect.value === "studio" && draftLead.backend) distinctEngines.add(draftLead.backend);
+      if (isLeadMode(modeSelect.value) && draftLead.backend) distinctEngines.add(draftLead.backend);
       const isMulti = backendSelect.value === "multi" || distinctEngines.size > 1;
       const hasPerPaneOverride = isMulti || resolvedDraft.some(d => Boolean(d.model || d.provider || d.thinking || (d.backend && d.backend !== backendSelect.value)));
 
@@ -7065,7 +7136,7 @@
       }
       const totalWorlds = worldsPayload && Array.isArray(worldsPayload) ? worldsPayload.length : count;
       const effBackend = isMulti ? "multi" : (resolvedDraft[0] && resolvedDraft[0].backend) || backendSelect.value;
-      const anyPi = effBackend === "pi" || resolvedDraft.some(d => d.backend === "pi") || (modeSelect.value === "studio" && draftLead.backend === "pi");
+      const anyPi = effBackend === "pi" || resolvedDraft.some(d => d.backend === "pi") || (isLeadMode(modeSelect.value) && draftLead.backend === "pi");
       const payload = {
         session_id: activeSessionId,
         count: totalWorlds,
@@ -7087,7 +7158,7 @@
         top_p: anyPi && piTopPInput.value.trim() !== "" ? Number(piTopPInput.value) : null,
         top_k: anyPi && piTopKInput.value.trim() !== "" ? Number(piTopKInput.value) : null,
         worlds: worldsPayload,
-        ...(modeSelect.value === "studio" ? {
+        ...(isLeadMode(modeSelect.value) ? {
           lead: {
             backend: draftLead.backend || (resolvedDraft[0] && resolvedDraft[0].backend) || (backendSelect.value !== "multi" ? backendSelect.value : "pi"),
             ...(draftLead.model ? { model: draftLead.model } : {}),
@@ -7304,8 +7375,19 @@
       return Object.values(sessionStates).some(s => s && s.running);
     }
 
+    function isAnySessionProtectedFromReload() {
+      if (isAnySessionRunning()) return true;
+      if (lastState && ((lastState.postproc && lastState.postproc.status === "running") || (Array.isArray(lastState.agents) && lastState.agents.length > 0))) {
+        return true;
+      }
+      if (Array.isArray(sessionsList) && sessionsList.some(s => s && (s.running || s.postproc_status === "running" || Number(s.world_count || 0) > 0))) {
+        return true;
+      }
+      return Object.values(sessionStates).some(s => s && ((s.postproc && s.postproc.status === "running") || (Array.isArray(s.agents) && s.agents.length > 0)));
+    }
+
     function maybeAutoReload() {
-      if (isAnySessionRunning()) {
+      if (isAnySessionProtectedFromReload()) {
         pendingAutoReload = true;
         return;
       }
@@ -7346,7 +7428,7 @@
       es.addEventListener("sessions", ev => {
         const payload = JSON.parse(ev.data);
         applySessionsPayload(payload);
-        if (pendingAutoReload && Number((payload.totals && payload.totals.running_sessions) || 0) === 0) {
+        if (pendingAutoReload && !isAnySessionProtectedFromReload()) {
           window.location.reload();
         }
       });
@@ -7556,7 +7638,7 @@
       editWorldsBtn.addEventListener("click", () => {
         if (lastState && lastState.running) return;
         const sceneAgents = lastState && Array.isArray(lastState.agents)
-          ? lastState.agents.filter(a => a.role !== "engine")
+          ? lastState.agents.filter(a => !isLeadRole(a.role))
           : [];
         if (sceneAgents.length) {
           const usedSeeds = new Set();
@@ -7718,8 +7800,31 @@
           syncTrackUI({ rebuild: true });
         });
       });
+      function syncPiDropdownsFromModelInput() {
+        const v = modelInput.value.trim();
+        if (backendSelect.value === "pi") {
+          const providers = piModelsData.providers || [];
+          const curProv = providers.find(p => p.id === piProviderSelect.value);
+          if (curProv && (curProv.models || []).some(m => m.id === v)) {
+            piModelSelect.value = v;
+          } else {
+            const matchProv = v ? providers.find(p => (p.models || []).some(m => m.id === v)) : null;
+            if (matchProv) {
+              piProviderSelect.value = matchProv.id;
+              renderPiModelsForProvider(matchProv.id, { autoSelect: false });
+              piModelSelect.value = v;
+            } else {
+              piModelSelect.value = "";
+            }
+          }
+          applyPiModelDefaults({ force: false });
+        } else if (cliBackendFromProviderVal(piProviderSelect.value)) {
+          piModelSelect.value = Array.from(piModelSelect.options).some(o => o.value === v) ? v : "";
+        }
+      }
       modeSelect.addEventListener("change", () => {
         syncModeAndPromptHints();
+        syncModelPlaceholderForBackend(backendSelect.value);
         if (!lastState || !lastState.running) {
           previewingDraft = true;
           buildPanes([]);
@@ -7745,7 +7850,7 @@
             backendSelect.value = "pi";
             syncBackendUI({ applyToSlots: true, resetModel: true });
           }
-          renderPiModelsForProvider(piProviderSelect.value, { autoSelect: true });
+          renderPiModelsForProvider(piProviderSelect.value, { autoSelect: backendSelect.value === "pi" });
         }
         clearActiveSessionTestResults();
         if (previewingDraft && (!lastState || !lastState.running)) buildPanes([]);
@@ -7763,15 +7868,14 @@
         clearActiveSessionTestResults();
         if (previewingDraft && (!lastState || !lastState.running)) buildPanes([]);
       });
-      modelInput.addEventListener("input", () => clearActiveSessionTestResults());
+      modelInput.addEventListener("input", () => {
+        clearActiveSessionTestResults();
+        syncPiDropdownsFromModelInput();
+        if (previewingDraft && (!lastState || !lastState.running)) buildPanes([]);
+      });
       modelInput.addEventListener("change", () => {
         clearStaleExportAlias();
-        if (backendSelect.value === "pi") {
-          applyPiModelDefaults({ force: false });
-        } else if (cliBackendFromProviderVal(piProviderSelect.value)) {
-          const v = modelInput.value.trim();
-          piModelSelect.value = Array.from(piModelSelect.options).some(o => o.value === v) ? v : "";
-        }
+        syncPiDropdownsFromModelInput();
         clearActiveSessionTestResults();
         if (previewingDraft && (!lastState || !lastState.running)) buildPanes([]);
       });
@@ -7935,7 +8039,7 @@
       syncCustomPromptSaveUI();
       syncRunSavePromptButton();
       const initEngineAgent = cfg.state && Array.isArray(cfg.state.agents)
-        ? cfg.state.agents.find(a => a.role === "engine")
+        ? cfg.state.agents.find(a => isLeadRole(a.role))
         : null;
       if (initEngineAgent) {
         draftLead = {
@@ -7948,7 +8052,7 @@
         };
       }
       const initSceneAgents = cfg.state && Array.isArray(cfg.state.agents)
-        ? cfg.state.agents.filter(a => a.role !== "engine")
+        ? cfg.state.agents.filter(a => !isLeadRole(a.role))
         : [];
       if (initSceneAgents.length) {
         const usedSeeds = new Set();

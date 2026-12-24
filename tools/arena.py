@@ -50,7 +50,12 @@ DEFAULT_PARALLEL = 4
 DEFAULT_MAX_PASSES = catalog.DEFAULT_MAX_PASSES
 MAX_SESSIONS = 12
 STUDIO_ENGINE_ID = "__studio_engine__"
+HYBRID_COORDINATOR_ID = "__hybrid_coordinator__"
 STUDIO_ENGINE_FILES = ("src/engine.js", "src/controls.js", "src/frame.html", "docs/SCENE_GUIDE.md")
+
+
+def _is_lead_role(role):
+    return role in ("engine", "coordinator")
 ARENA_HTML = Path(__file__).resolve().parent / "arena.html"
 XR_JS = Path(__file__).resolve().parent / "xr.js"
 WALK_JS = Path(__file__).resolve().parent / "walk.js"
@@ -186,6 +191,21 @@ DEMO_STUDIO_SNIPPETS = [
     "// Documenting shared scene API & anti-flickering guidelines for parallel workers",
     "[tool] write_file docs/SCENE_GUIDE.md (7,840 bytes)",
     "[done] Shared Studio engine verified · spawning parallel scene-author workers",
+]
+
+DEMO_HYBRID_PLAN_SNIPPETS = [
+    "// Phase 0 (Hybrid Coordinator): Reading engine guide & all world prompts to coordinate workers",
+    "// Designing cohesive art direction, coordinate budgets, landmark hierarchies & color palettes",
+    "[tool] write_file plan/manifest.json (shared art direction & worker assignments)",
+    "[tool] write_file plan/{world}.md (detailed spatial blueprint & palette brief for workers)",
+    "[done] Coordinator plan ready · dispatching parallel worker models",
+]
+
+DEMO_HYBRID_REVIEW_SNIPPETS = [
+    "// Phase 2 (Hybrid Coordinator): Inspecting rendered hero.jpg previews & verify.json across workers",
+    "// Scoring silhouette, lighting harmony, prompt fidelity, and visual craft",
+    "[tool] write_file plan/review.json (all scenes reviewed & scored)",
+    "[done] Coordinator QA review complete",
 ]
 
 
@@ -1076,6 +1096,81 @@ def build_studio_engine_prompt(
     )
 
 
+def build_hybrid_coordinator_plan_prompt(
+    worlds,
+    prompt_style=catalog.DEFAULT_PROMPT_STYLE,
+    model="",
+    effort="",
+    kind="art",
+    iso_size=None,
+):
+    wlist = worlds or []
+    world_lines = "\n".join(f"- `{w['id']}` — {w['title']}" for w in wlist)
+    kind_l = str(kind or "art").strip().lower()
+    if kind_l == "iso":
+        grid_n = int(iso_size) if iso_size else 72
+        kind_desc = f"SimCity 2000 2:1 isometric 2D pixel-art cities (target {grid_n}×{grid_n} grid via `docs/SCENE_GUIDE.md`)"
+    elif kind_l == "bitmap":
+        kind_desc = "HD-2D pixel-art bitmap 3D worlds (via `docs/SCENE_GUIDE.md`)"
+    elif kind_l == "animation":
+        kind_desc = "Voxel Animation scenarios (via `docs/SCENE_GUIDE.md`)"
+    else:
+        kind_desc = "Voxel Art 3D diorama worlds (via `docs/SCENE_GUIDE.md`)"
+    creative_note = (
+        " This run uses Creative prompt mode: give each worker a bold, original artistic vision and memorable focal storytelling."
+        if prompt_style == "creative"
+        else " Ensure every checklist element in each world's `prompt.md` is explicitly mapped in its blueprint."
+    )
+    return (
+        f"You are the **Phase 0 Hybrid AI Coordinator** leading a team of parallel worker models to build {len(wlist)} {kind_desc}.\n"
+        f"Your job is ONLY high-level architecture, spatial planning, art direction, and task coordination — you do NOT write any `src/<world-id>.js` scene code yourself.{creative_note}\n\n"
+        f"Assigned worlds:\n{world_lines}\n\n"
+        f"Instructions:\n"
+        f"1. Read `docs/SCENE_GUIDE.md` (to know the exact engine API & coordinate conventions) and each `<world-id>/prompt.md`.\n"
+        f"2. Write `plan/manifest.json` containing:\n"
+        f"   - `art_direction`: concise shared quality standards & anti-flicker rules\n"
+        f"   - `worlds`: array of `{{\"id\", \"brief\", \"focal_landmark\", \"palette\", \"mood\"}}` for all {len(wlist)} worlds\n"
+        f"3. For EVERY world ID above, write a concrete, worker-ready blueprint at `plan/<world-id>.md` covering:\n"
+        f"   - Exact spatial layout & coordinate/zone map (hero centerpiece, secondary structures, terrain/water bounds)\n"
+        f"   - Curated color palette (exact hex codes for primary, accent, shadow, emissive/lighting)\n"
+        f"   - Detailed architectural & environmental craft checklist + animated living details\n"
+        f"   - Recommended camera framing & 4 named viewpoints (`hero`, `detail`, `aerial`, `mood`)\n"
+        f"   - Common pitfalls to avoid (no z-fighting, no floating/clipped geometry, clean bounds)\n"
+        f"4. Do NOT write `src/<world-id>.js` or edit `src/engine.js`, `src/controls.js`, `src/frame.html`, `tools/*`, `worlds.json`, or any `prompt.md`.\n"
+        f"5. Keep each brief crisp, actionable, and high-signal so smaller/faster worker models can execute it in 1–2 passes. Confirm `plan/manifest.json` and all {len(wlist)} `plan/<world-id>.md` files exist before finishing."
+    )
+
+
+def build_hybrid_coordinator_review_prompt(worlds, kind="art"):
+    wlist = worlds or []
+    world_lines = "\n".join(
+        f"- `{w['id']}` ({w['title']}): preview `.captures/agents/{w['id']}/hero.jpg` (or `strip.jpg`), verify `.captures/run/verified/{w['id']}.json`, code `src/{w['id']}.js`"
+        for w in wlist
+    )
+    return (
+        f"You are the **Phase 2 Hybrid AI Coordinator** performing final visual QA review of {len(wlist)} worker-built scenes.\n\n"
+        f"Completed worker scenes:\n{world_lines}\n\n"
+        f"Instructions:\n"
+        f"1. Inspect the compact `.captures/agents/<world-id>/hero.jpg` (never read large `hero.png`) and `.captures/run/verified/<world-id>.json` for each world above.\n"
+        f"2. Score each world (1–10) on composition, prompt fidelity, lighting/palette harmony, craft detail, and cleanliness.\n"
+        f"3. Write `plan/review.json` with this exact JSON structure:\n"
+        f"   ```json\n"
+        f"   {{\n"
+        f"     \"summary\": \"concise overall team QA assessment\",\n"
+        f"     \"worlds\": {{\n"
+        f"       \"<world-id>\": {{\n"
+        f"         \"score\": 8,\n"
+        f"         \"status\": \"approve\",\n"
+        f"         \"feedback\": \"brief praise or concrete code-level fix instructions if status is revise\"\n"
+        f"       }}\n"
+        f"     }}\n"
+        f"   }}\n"
+        f"   ```\n"
+        f"4. Set `\"status\": \"approve\"` for solid, clean scenes (score >= 7 and 0 browser errors). Set `\"status\": \"revise\"` ONLY when a scene has a clear visual flaw, missing landmark, poor framing, or error — and provide specific, concrete `feedback` the worker model can apply immediately in one focused edit.\n"
+        f"5. Do NOT edit any `src/<world-id>.js` files yourself; workers will execute any requested revisions in Phase 2b. Finish immediately after writing valid `plan/review.json`."
+    )
+
+
 def build_worker_prompt(
     world,
     mode,
@@ -1084,6 +1179,7 @@ def build_worker_prompt(
     model="",
     effort="",
     iso_size=None,
+    review_feedback="",
 ):
     wid = world["id"]
     base_id = world.get("base_id") or wid
@@ -1169,13 +1265,28 @@ def build_worker_prompt(
             )
     else:
         eng_kind_lbl = "animation " if is_anim else ("SimCity 2000 isometric 2D bitmap " if is_iso else ("HD-2D bitmap " if is_bmp else ""))
+        if mode == "hybrid" and review_feedback:
+            return (
+                f"You are the worker model assigned to `{wid}` ({world['title']}) executing a **Phase 2b Coordinator QA Revision** in Hybrid mode. "
+                f"The Hybrid Coordinator inspected your Phase 1 render and requested this targeted fix:\n"
+                f"Coordinator Feedback: {review_feedback}\n\n"
+                f"Read `plan/{wid}.md`, `plan/review.json`, and your existing `{target_file}`. "
+                f"Apply the Coordinator's feedback cleanly in 1 consolidated edit to `{target_file}`, run `python3 tools/preview.py {wid}` "
+                f"(if pass budget allows; inspect compact `hero.jpg`/`strip.jpg`), verify with `python3 tools/verify.py {wid}` until zero browser errors, "
+                f"and update `.captures/agents/{wid}/timing.json`. Do NOT edit any other world's files, `plan/*`, or shared engine files."
+            )
+        hybrid_brief = (
+            f" First read the Coordinator's shared brief `plan/manifest.json` and your dedicated spatial blueprint `plan/{wid}.md` — follow the Coordinator's layout, landmarks, palette, and framing faithfully while bringing rich detail."
+            if mode == "hybrid"
+            else ""
+        )
         extra = (
-            f"Read `docs/SCENE_GUIDE.md` and author `{target_file}` for the shared {eng_kind_lbl}engine. "
+            f"Read `docs/SCENE_GUIDE.md` and author `{target_file}` for the shared {eng_kind_lbl}engine.{hybrid_brief} "
             f"Build and preview via `python3 tools/preview.py {wid}` (inspect compact `.captures/agents/{wid}/strip.jpg` and `hero.jpg` rather than lossless `hero.png` to keep vision requests fast)."
         )
     model_str = str(model or "").strip()
     effort_str = str(effort or "").strip()
-    if mode in ("fixed-engine", "studio"):
+    if mode in ("fixed-engine", "studio", "hybrid"):
         if model_str and effort_str:
             badge_note = (
                 f" The shared `src/frame.html` template automatically displays a small visible badge with the model name (`{model_str}`) "
@@ -2083,7 +2194,10 @@ class AgentSlot:
         self.model = str(world.get("model") or "").strip()
         self.provider = str(world.get("provider") or "").strip()
         self.thinking = str(world.get("thinking") or "").strip().lower()
-        self.role = world.get("role") or "scene"  # scene | engine
+        self.role = world.get("role") or "scene"  # scene | engine | coordinator
+        self.coordinator_stage = "plan"  # plan | review (used when role == "coordinator")
+        self.review_feedback = ""
+        self.revision_round = 0
         self.status = "queued"  # queued | coding | paused | done | error | stopped
         self.started_at = None
         self.finished_at = None
@@ -2531,7 +2645,10 @@ class ArenaManager:
         self.retry_fresh_session_bytes = RETRY_FRESH_SESSION_BYTES
         self.parallel_agents = DEFAULT_PARALLEL
         self.auto_finalize = True
-        self.phase = "idle"  # idle | engine | scenes | done
+        self.phase = "idle"  # idle | engine | plan | scenes | review | revisions | done
+        self._hybrid_pipeline_active = False
+        self.hybrid_revisions_requested = 0
+        self.coordinator_model = ""
         self.running = False
         self.paused = False
         self.paused_total_s = 0.0
@@ -2706,7 +2823,7 @@ class ArenaManager:
                 prefill_tok_s = round(float(ap["prefill_tok_s"]), 1)
             if ap.get("mean_ttft_s") and mean_ttft_s == 0.0:
                 mean_ttft_s = round(float(ap["mean_ttft_s"]), 2)
-        scene_dicts = [a for a in agent_dicts if a.get("role") != "engine"]
+        scene_dicts = [a for a in agent_dicts if not _is_lead_role(a.get("role"))]
         active = sum(1 for a in agent_dicts if a["status"] == "coding")
         paused_agents = sum(1 for a in agent_dicts if a["status"] == "paused")
         queued = sum(1 for a in agent_dicts if a["status"] == "queued")
@@ -2735,6 +2852,8 @@ class ArenaManager:
             "custom_kind": self.custom_kind,
             "iso_size": self.iso_size,
             "phase": self.phase,
+            "hybrid_revisions_requested": self.hybrid_revisions_requested,
+            "coordinator_model": self.coordinator_model,
             "prompt_style": prompt_style,
             "sampling": sampling,
             "max_passes": self.max_passes,
@@ -2959,14 +3078,15 @@ class ArenaManager:
             or params.get("lead_backend")
             or default_lead_bk
         ).strip().lower()
-        if mode == "studio" and lead_backend not in SUPPORTED_BACKENDS:
-            raise ValueError(f"Unsupported studio lead backend: {lead_backend!r} (supported: {', '.join(SUPPORTED_BACKENDS)})")
+        has_lead = mode in ("studio", "hybrid")
+        if has_lead and lead_backend not in SUPPORTED_BACKENDS:
+            raise ValueError(f"Unsupported {mode} lead backend: {lead_backend!r} (supported: {', '.join(SUPPORTED_BACKENDS)})")
         lead_model = str(lead_param.get("model") or params.get("lead_model") or "").strip()
         lead_provider = str(lead_param.get("provider") or params.get("lead_provider") or "").strip()
         lead_thinking = str(lead_param.get("thinking") or lead_param.get("effort") or params.get("lead_thinking") or "").strip().lower()
 
-        all_demo = all(lbk == "demo" for lbk in lane_backends) and (mode != "studio" or lead_backend == "demo")
-        distinct_engines = sorted(set(lane_backends) | ({lead_backend} if mode == "studio" else set()))
+        all_demo = all(lbk == "demo" for lbk in lane_backends) and (not has_lead or lead_backend == "demo")
+        distinct_engines = sorted(set(lane_backends) | ({lead_backend} if has_lead else set()))
         is_multi_engine = (backend == "multi") or (len(distinct_engines) > 1)
         slot_models = [str(w.get("model") or "").strip() for w in selected]
         slot_providers = [str(w.get("provider") or "").strip() for w in selected]
@@ -2986,6 +3106,7 @@ class ArenaManager:
                 model = non_empty_models[0]
         if selected and all(slot_providers) and len(set(slot_providers)) == 1:
             sampling_cfg["provider"] = slot_providers[0]
+        coord_display_model = lead_model or (ENGINE_LABELS.get(lead_backend, lead_backend) if mode == "hybrid" else "")
 
         raw_parallel = params.get("parallel")
         if raw_parallel in (None, ""):
@@ -3037,6 +3158,9 @@ class ArenaManager:
                     custom_prompt=custom_prompt,
                     custom_title=custom_title,
                     custom_kind=custom_kind,
+                    coordinator_model=coord_display_model if mode == "hybrid" else "",
+                    coordinator_backend=lead_backend if mode == "hybrid" else "",
+                    coordinator_thinking=lead_thinking if mode == "hybrid" else "",
                 )
             run_name = candidate
             tl_dir = run_dir / ".captures" / "run"
@@ -3049,7 +3173,7 @@ class ArenaManager:
                     "shared_engine_ready_at": None,
                     "scene_agents_spawned_at": None,
                 }
-                if mode == "studio"
+                if mode in ("studio", "hybrid")
                 else {
                     "benchmark_started_at": now_iso,
                     "shared_engine_started_at": now_iso,
@@ -3085,6 +3209,23 @@ class ArenaManager:
                 }
             )
             slots = [lead_slot] + scene_slots
+        elif mode == "hybrid":
+            lead_eng_label = ENGINE_LABELS.get(lead_backend, lead_backend)
+            lead_slot = AgentSlot(
+                {
+                    "id": HYBRID_COORDINATOR_ID,
+                    "base_id": HYBRID_COORDINATOR_ID,
+                    "index": "00",
+                    "title": f"Hybrid Coordinator · {lead_eng_label}" if lead_eng_label else "Hybrid Coordinator",
+                    "tag": "Coordinator · Plan & QA",
+                    "role": "coordinator",
+                    "backend": lead_backend,
+                    "model": lead_model,
+                    "provider": lead_provider,
+                    "thinking": lead_thinking,
+                }
+            )
+            slots = [lead_slot] + scene_slots
         else:
             slots = scene_slots
         with self.lock:
@@ -3105,7 +3246,10 @@ class ArenaManager:
             self.custom_title = custom_title
             self.custom_kind = custom_kind
             self.iso_size = iso_size
-            self.phase = "engine" if mode == "studio" else "scenes"
+            self.phase = "engine" if mode == "studio" else ("plan" if mode == "hybrid" else "scenes")
+            self._hybrid_pipeline_active = mode == "hybrid"
+            self.hybrid_revisions_requested = 0
+            self.coordinator_model = coord_display_model if mode == "hybrid" else ""
             self.prompt_style = prompt_style
             self.sampling = sampling_cfg
             self.max_passes = max_passes
@@ -3146,6 +3290,15 @@ class ArenaManager:
                 daemon=True,
             )
             t.start()
+        elif mode == "hybrid" and lead_slot is not None:
+            for sc in scene_slots:
+                self._append_log(sc, f"// Waiting for Phase 0 Hybrid Coordinator to author plan/manifest.json & plan/{sc.id}.md…")
+            t = threading.Thread(
+                target=self._run_hybrid_pipeline,
+                args=(lead_slot, scene_slots, run_seq, run_stop_event),
+                daemon=True,
+            )
+            t.start()
         else:
             self._spawn_scene_workers(scene_slots, run_seq, run_stop_event)
 
@@ -3155,7 +3308,7 @@ class ArenaManager:
         held = sum(
             1
             for s in self.slots
-            if s.role != "engine" and s.status == "paused" and s.manually_paused and s.holds_slot
+            if not _is_lead_role(s.role) and s.status == "paused" and s.manually_paused and s.holds_slot
         )
         return max(0, self.parallel_agents - held)
 
@@ -3165,7 +3318,7 @@ class ArenaManager:
         pending_paused = sum(
             1
             for s in self.slots
-            if s.role != "engine" and s.status == "paused" and not s.manually_paused
+            if not _is_lead_role(s.role) and s.status == "paused" and not s.manually_paused
         )
         cap = self._effective_parallel_locked()
         needed = min(cap, len(self._work_queue) + self._coding_scene_workers + pending_paused)
@@ -3244,6 +3397,164 @@ class ArenaManager:
         self.broadcast("tick", self.aggregate_snapshot(include_logs=False))
         self._spawn_scene_workers(scene_slots, run_seq, run_stop_event)
 
+    def _wait_for_scene_wave(self, target_slots, run_seq, run_stop_event):
+        """Block until all target worker slots finish or the run is stopped/superseded."""
+        while not run_stop_event.is_set():
+            with self._work_cond:
+                if run_seq != self._run_seq:
+                    return False
+                pending = any(s.status in ("queued", "coding", "paused") or s.in_flight for s in target_slots)
+                if not pending:
+                    return True
+                self._work_cond.wait(timeout=0.2)
+        return False
+
+    def _parse_hybrid_review_revisions(self, done_scenes):
+        """Read plan/review.json and return [(slot, feedback_str), ...] for scenes marked revise."""
+        if not self.run_dir:
+            return []
+        rev_path = Path(self.run_dir) / "plan" / "review.json"
+        if not rev_path.is_file():
+            return []
+        try:
+            data = json.loads(rev_path.read_text(encoding="utf-8"))
+        except Exception:
+            return []
+        worlds_map = data.get("worlds") if isinstance(data, dict) else None
+        if not isinstance(worlds_map, dict):
+            return []
+        to_revise = []
+        for sc in done_scenes:
+            entry = worlds_map.get(sc.id)
+            if not isinstance(entry, dict):
+                continue
+            status = str(entry.get("status") or "").strip().lower()
+            feedback = str(entry.get("feedback") or "").strip()
+            if status == "revise" and feedback:
+                to_revise.append((sc, feedback))
+        return to_revise
+
+    def _run_hybrid_pipeline(self, lead_slot, scene_slots, run_seq, run_stop_event):
+        """Three-phase Hybrid AI runner: Phase 0 Coordinator Plan -> Phase 1 Workers -> Phase 2 Visual QA & Revisions."""
+        try:
+            # Phase 0: Coordinator authors plan/manifest.json & plan/<world-id>.md
+            with lead_slot.lock:
+                lead_slot.coordinator_stage = "plan"
+            while not run_stop_event.is_set():
+                with self._work_cond:
+                    while (self.paused or lead_slot.manually_paused) and not run_stop_event.is_set() and run_seq == self._run_seq:
+                        self._work_cond.wait(timeout=0.25)
+                    if run_stop_event.is_set() or run_seq != self._run_seq:
+                        return
+                self._run_slot(lead_slot, 0, trigger_finish_check=False)
+                if lead_slot.status != "paused":
+                    break
+
+            lead_ok = (lead_slot.status == "done") and not run_stop_event.is_set()
+            if not lead_ok:
+                now_iso = utc_now()
+                now_mono = time.monotonic()
+                reason = (
+                    f"Hybrid Coordinator failed during planning ({lead_slot.error})"
+                    if lead_slot.status == "error"
+                    else "Hybrid Coordinator stopped before blueprints completed"
+                )
+                target_status = "error" if lead_slot.status == "error" else "stopped"
+                for sc in scene_slots:
+                    with sc.lock:
+                        if sc.status in ("queued", "paused"):
+                            sc.status = target_status
+                            sc.error = reason if target_status == "error" else ""
+                            sc.finished_at = now_iso
+                            sc.finished_mono = now_mono
+                    self._append_log(sc, f"[{target_status}] {reason}")
+                    self.broadcast("agent", sc.to_dict(include_logs=False))
+                return
+
+            # Phase 1: Fan out parallel worker models using Coordinator briefs
+            ready_iso = utc_now()
+            self._update_studio_timeline_ready(ready_iso)
+            with self.lock:
+                self.phase = "scenes"
+            self.broadcast("tick", self.aggregate_snapshot(include_logs=False))
+            self._spawn_scene_workers(scene_slots, run_seq, run_stop_event)
+
+            if not self._wait_for_scene_wave(scene_slots, run_seq, run_stop_event):
+                return
+
+            done_scenes = [s for s in scene_slots if s.status == "done"]
+            if not done_scenes or run_stop_event.is_set():
+                return
+
+            # Phase 2: Coordinator wakes up for Visual QA Review (plan/review.json)
+            with self.lock:
+                self.phase = "review"
+            with lead_slot.lock:
+                lead_slot.coordinator_stage = "review"
+                lead_slot.status = "queued"
+                lead_slot.error = ""
+                lead_slot.last_assistant_error = ""
+                lead_slot.last_stop_reason = ""
+                lead_slot.exit_code = None
+                lead_slot.finished_at = None
+                lead_slot.finished_mono = None
+                lead_slot.session_gen += 1
+                lead_slot.resume_count = 0
+                lead_slot.retry_count = 0
+                lead_slot.demo_step = 0
+                lead_slot.demo_total_steps = 0
+            self._append_log(lead_slot, f"[hybrid-qa] Phase 2: Reviewing {len(done_scenes)} completed worker scene(s) -> plan/review.json…")
+            self.broadcast("agent", lead_slot.to_dict(include_logs=False))
+            self.broadcast("tick", self.aggregate_snapshot(include_logs=False))
+
+            while not run_stop_event.is_set():
+                with self._work_cond:
+                    while (self.paused or lead_slot.manually_paused) and not run_stop_event.is_set() and run_seq == self._run_seq:
+                        self._work_cond.wait(timeout=0.25)
+                    if run_stop_event.is_set() or run_seq != self._run_seq:
+                        return
+                self._run_slot(lead_slot, 0, trigger_finish_check=False)
+                if lead_slot.status != "paused":
+                    break
+
+            if run_stop_event.is_set() or lead_slot.status != "done":
+                return
+
+            # Phase 2b: Bounded targeted revision pass for any scene marked "revise"
+            to_revise = self._parse_hybrid_review_revisions(done_scenes)
+            if to_revise and not run_stop_event.is_set():
+                with self.lock:
+                    self.phase = "revisions"
+                    self.hybrid_revisions_requested = len(to_revise)
+                rev_slots = []
+                for sc, fb in to_revise:
+                    with sc.lock:
+                        sc.review_feedback = fb
+                        sc.revision_round = 1
+                        sc.status = "queued"
+                        sc.error = ""
+                        sc.exit_code = None
+                        sc.finished_at = None
+                        sc.finished_mono = None
+                        sc.session_gen += 1
+                        sc.resume_count = 0
+                        sc.retry_count = 0
+                        sc.demo_step = 0
+                        sc.demo_total_steps = 0
+                    self._append_log(sc, f"[hybrid-review] Phase 2b revision requested by Coordinator: {fb[:220]}")
+                    self.broadcast("agent", sc.to_dict(include_logs=False))
+                    rev_slots.append(sc)
+                self._append_log(lead_slot, f"[hybrid-qa] Dispatched {len(rev_slots)} targeted worker revision(s) for Phase 2b")
+                self.broadcast("tick", self.aggregate_snapshot(include_logs=False))
+                self._spawn_scene_workers(rev_slots, run_seq, run_stop_event)
+                self._wait_for_scene_wave(rev_slots, run_seq, run_stop_event)
+        finally:
+            with self.lock:
+                if run_seq == self._run_seq:
+                    self._hybrid_pipeline_active = False
+            self._persist_run_telemetry()
+            self._check_run_finished()
+
     def _worker_loop(self, run_seq, run_stop_event):
         try:
             while True:
@@ -3258,7 +3569,7 @@ class ArenaManager:
                             return
                         if not self._work_queue:
                             if any(
-                                s.role != "engine" and s.status == "paused" and not s.manually_paused
+                                not _is_lead_role(s.role) and s.status == "paused" and not s.manually_paused
                                 for s in self.slots
                             ):
                                 self._work_cond.wait(timeout=0.1)
@@ -3385,12 +3696,12 @@ class ArenaManager:
                         return self.aggregate_snapshot(include_logs=False)
                     slot.manually_paused = False
                     slot.holds_slot = False
-                    is_engine = slot.role == "engine"
+                    is_lead = _is_lead_role(slot.role)
                     in_flight = slot.in_flight
-                if not is_engine and not in_flight:
+                if not is_lead and not in_flight:
                     if not any(q_slot.id == slot.id for _, q_slot in self._work_queue):
                         self._work_queue.appendleft((slot.slot_idx, slot))
-                if not self.paused and self.phase == "scenes":
+                if not self.paused and self.phase in ("scenes", "revisions"):
                     self._ensure_workers_locked(self._run_seq, self.stop_event)
                 self._work_cond.notify_all()
             else:
@@ -3408,12 +3719,12 @@ class ArenaManager:
                         if slot.status == "paused":
                             slot.manually_paused = False
                             slot.holds_slot = False
-                            requeue = slot.role != "engine" and not slot.in_flight
+                            requeue = (not _is_lead_role(slot.role)) and not slot.in_flight
                         else:
                             requeue = False
                     if requeue and not any(q_slot.id == slot.id for _, q_slot in self._work_queue):
                         self._work_queue.appendleft((slot.slot_idx, slot))
-                if self.phase == "scenes":
+                if self.phase in ("scenes", "revisions"):
                     self._ensure_workers_locked(self._run_seq, self.stop_event)
                 self._work_cond.notify_all()
         snap = self.aggregate_snapshot(include_logs=False)
@@ -3427,11 +3738,11 @@ class ArenaManager:
         except (TypeError, ValueError) as exc:
             raise ValueError(f"Invalid parallel count: {parallel!r}") from exc
         with self._work_cond:
-            scene_count = sum(1 for s in self.slots if s.role != "engine")
+            scene_count = sum(1 for s in self.slots if not _is_lead_role(s.role))
             upper = min(MAX_AGENTS, scene_count) if scene_count else MAX_AGENTS
             clamped = max(1, min(upper, val))
             self.parallel_agents = clamped
-            if self.running and self.phase == "scenes" and not self.paused:
+            if self.running and self.phase in ("scenes", "revisions") and not self.paused:
                 self._ensure_workers_locked(self._run_seq, self.stop_event)
             self._work_cond.notify_all()
         snap = self.aggregate_snapshot(include_logs=False)
@@ -3449,7 +3760,7 @@ class ArenaManager:
 
     def _clean_slot_artifacts(self, slot):
         """Remove prior build/preview/verify artifacts for a single world slot (keeps prompt.md and all other worlds)."""
-        if not self.run_dir or slot.role == "engine":
+        if not self.run_dir or _is_lead_role(slot.role):
             return
         rdir = Path(self.run_dir)
         files_to_remove = [
@@ -3542,7 +3853,7 @@ class ArenaManager:
                     slot.retry_count = 0
                     slot.manually_paused = False
                     slot.holds_slot = False
-                    if slot.role == "engine":
+                    if _is_lead_role(slot.role):
                         engine_retry = slot
                     else:
                         requeued.append(slot)
@@ -3562,10 +3873,16 @@ class ArenaManager:
             stop_ev = self.stop_event
 
             if engine_retry is not None:
-                self.phase = "engine"
-                scene_slots = [s for s in self.slots if s.role != "engine"]
+                scene_slots = [s for s in self.slots if not _is_lead_role(s.role)]
+                if engine_retry.role == "coordinator":
+                    self.phase = "plan"
+                    self._hybrid_pipeline_active = True
+                    target_fn = self._run_hybrid_pipeline
+                else:
+                    self.phase = "engine"
+                    target_fn = self._run_studio_pipeline
                 t = threading.Thread(
-                    target=self._run_studio_pipeline,
+                    target=target_fn,
                     args=(engine_retry, scene_slots, run_seq, stop_ev),
                     daemon=True,
                 )
@@ -3784,23 +4101,35 @@ class ArenaManager:
         demo_seed = slot.seed if slot.seed is not None else (1000 + slot_idx * 97)
         rng = random.Random(demo_seed + slot.resume_count * 13)
         is_engine = slot.role == "engine"
-        base_rate = rng.uniform(28.0, 42.0) if is_engine else rng.uniform(24.0, 38.0)
-        snippets = DEMO_STUDIO_SNIPPETS if is_engine else DEMO_SNIPPETS
+        is_coord = slot.role == "coordinator"
+        is_lead = is_engine or is_coord
+        base_rate = rng.uniform(28.0, 42.0) if is_lead else rng.uniform(24.0, 38.0)
+        if is_coord:
+            snippets = DEMO_HYBRID_REVIEW_SNIPPETS if slot.coordinator_stage == "review" else DEMO_HYBRID_PLAN_SNIPPETS
+        elif is_engine:
+            snippets = DEMO_STUDIO_SNIPPETS
+        else:
+            snippets = DEMO_SNIPPETS
         with slot.lock:
             if slot.demo_total_steps <= 0:
-                slot.demo_total_steps = len(DEMO_STUDIO_SNIPPETS) if is_engine else rng.randint(24, 34)
+                slot.demo_total_steps = len(snippets) if is_lead else rng.randint(24, 34)
             total_steps = slot.demo_total_steps
             start_step = slot.demo_step
             resumed = slot.resume_count > 0
         seed_flag = f" --seed {slot.seed}" if slot.seed is not None else ""
         slot_bk = slot.backend or self.backend
         model_flag = f" --model {slot.model}" if slot.model else ""
-        role_flag = " --phase engine" if is_engine else f" --world {slot.id}"
+        if is_coord:
+            role_flag = f" --phase {slot.coordinator_stage}"
+        elif is_engine:
+            role_flag = " --phase engine"
+        else:
+            role_flag = f" --world {slot.id}"
         if resumed:
             self._append_log(slot, f"[resume] Resuming demo agent at step {start_step + 1}/{total_steps} (resume #{slot.resume_count})…")
         else:
             self._append_log(slot, f"$ {slot_bk}{role_flag}{model_flag} --mode {self.mode} --prompt-style {self.prompt_style}{seed_flag}")
-        offset = 0 if is_engine else (slot_idx % len(snippets))
+        offset = 0 if is_lead else (slot_idx % len(snippets))
         for step in range(start_step, total_steps):
             if self.stop_event.is_set() or slot.status in ("stopped", "paused"):
                 return
@@ -3811,7 +4140,7 @@ class ArenaManager:
                 with slot.lock:
                     slot.passes += 1
             # Stream sub-chunks to make rolling tok/s smooth
-            sub_ticks = 2 if is_engine else 4
+            sub_ticks = 2 if is_lead else 4
             prefill_in = rng.randint(180, 620) if step > 0 else rng.randint(2400, 4800)
             prefill_dt = rng.uniform(0.06, 0.14)
             with slot.lock:
@@ -3840,7 +4169,7 @@ class ArenaManager:
             for st in range(sub_ticks):
                 if self.stop_event.is_set() or slot.status in ("stopped", "paused"):
                     return
-                dt = rng.uniform(0.10, 0.16) if is_engine else rng.uniform(0.16, 0.28)
+                dt = rng.uniform(0.10, 0.16) if is_lead else rng.uniform(0.16, 0.28)
                 time.sleep(dt)
                 toks = max(3, int(round(base_rate * dt * rng.uniform(0.75, 1.25))))
                 now_m = time.monotonic()
@@ -3868,11 +4197,16 @@ class ArenaManager:
             slot.exit_code = 0
             slot.finished_at = utc_now()
             slot.finished_mono = time.monotonic()
-        done_msg = (
-            f"[done] Shared Studio engine ready · {slot.output_tokens:,} output tokens"
-            if is_engine
-            else f"[done] {slot.id} verified · {slot.output_tokens:,} output tokens"
-        )
+        if is_coord:
+            done_msg = (
+                f"[done] Hybrid Coordinator QA review complete · {slot.output_tokens:,} output tokens"
+                if slot.coordinator_stage == "review"
+                else f"[done] Hybrid Coordinator plan ready · {slot.output_tokens:,} output tokens"
+            )
+        elif is_engine:
+            done_msg = f"[done] Shared Studio engine ready · {slot.output_tokens:,} output tokens"
+        else:
+            done_msg = f"[done] {slot.id} verified · {slot.output_tokens:,} output tokens"
         self._append_log(slot, done_msg)
 
     def _missing_deliverable(self, slot):
@@ -3886,6 +4220,17 @@ class ArenaManager:
                 rel
                 for rel in STUDIO_ENGINE_FILES
                 if not ((base / rel).is_file() and (base / rel).stat().st_size > 0)
+            ]
+            return ", ".join(missing) if missing else None
+        if slot.role == "coordinator":
+            if slot.coordinator_stage == "review":
+                rev = base / "plan" / "review.json"
+                return None if (rev.is_file() and rev.stat().st_size > 0) else "plan/review.json"
+            expected = ["plan/manifest.json"] + [
+                f"plan/{s.id}.md" for s in self.slots if not _is_lead_role(s.role)
+            ]
+            missing = [
+                rel for rel in expected if not ((base / rel).is_file() and (base / rel).stat().st_size > 0)
             ]
             return ", ".join(missing) if missing else None
         html_path = base / slot.id / "index.html"
@@ -3990,10 +4335,17 @@ class ArenaManager:
                     (Path(self.run_dir) / target_file).is_file()
                     or (Path(self.run_dir) / slot.id / "index.html").is_file()
                     or (slot.role == "engine" and (Path(self.run_dir) / "src" / "engine.js").is_file())
+                    or (slot.role == "coordinator" and (Path(self.run_dir) / "plan" / "manifest.json").is_file())
                 )
             )
             if last_retry_kind == "length":
-                if slot.role == "engine":
+                if slot.role == "coordinator":
+                    target_desc = "plan/review.json" if slot.coordinator_stage == "review" else "plan/manifest.json and all plan/<world-id>.md files"
+                    prompt = (
+                        f"Your previous turn hit the per-turn max_tokens limit (stopReason=length) before finishing {target_desc}. "
+                        "Keep reasoning brief and immediately write the remaining plan file(s) cleanly now."
+                    )
+                elif slot.role == "engine":
                     prompt = (
                         f"Your previous turn hit the per-turn max_tokens limit (stopReason=length) mid-thought before finishing "
                         f"all shared engine files ({last_retry_reason or 'src/engine.js, src/controls.js, src/frame.html, docs/SCENE_GUIDE.md'}). "
@@ -4008,9 +4360,20 @@ class ArenaManager:
                     )
                 rotated_fresh = False
                 last_retry_kind = ""
-            elif rotated_fresh or (session_gen > 0 and not has_saved_session and existing_work):
+            elif rotated_fresh or (
+                session_gen > 0
+                and not has_saved_session
+                and existing_work
+                and not (slot.role == "coordinator" and slot.coordinator_stage == "review")
+                and not slot.review_feedback
+            ):
                 reason_txt = f" ({last_retry_reason[:120]})" if last_retry_reason else ""
-                if slot.role == "engine":
+                if slot.role == "coordinator":
+                    prompt = (
+                        f"Previous planning attempt timed out or stopped{reason_txt}. "
+                        "Inspect existing files in `plan/` and finish writing `plan/manifest.json` and any remaining `plan/<world-id>.md` blueprints cleanly."
+                    )
+                elif slot.role == "engine":
                     prompt = (
                         f"Previous attempt timed out or stopped{reason_txt}. "
                         "Inspect existing files in `src/` and `docs/` on disk and continue right where it left off "
@@ -4028,7 +4391,10 @@ class ArenaManager:
                 rotated_fresh = False
             elif has_saved_session:
                 if retry_count > 0 and last_retry_reason:
-                    if slot.role == "engine":
+                    if slot.role == "coordinator":
+                        target_desc = "`plan/review.json`" if slot.coordinator_stage == "review" else "`plan/manifest.json` and all `plan/<world-id>.md` files"
+                        prompt = f"Previous API request hit a transient error ({last_retry_reason[:120]}). Continue right where you left off to finish {target_desc}."
+                    elif slot.role == "engine":
                         prompt = (
                             f"Previous API request hit a transient error ({last_retry_reason[:120]}). "
                             "Continue right where you left off to finish `src/engine.js`, `src/controls.js`, `src/frame.html`, and `docs/SCENE_GUIDE.md`."
@@ -4039,6 +4405,9 @@ class ArenaManager:
                             f"Continue right where you left off for world `{slot.id}`, inspect only compact `strip.jpg`/`hero.jpg` if needed, "
                             f"verify with `python3 tools/verify.py {slot.id}` until zero browser errors, and save `.captures/agents/{slot.id}/timing.json`."
                         )
+                elif slot.role == "coordinator":
+                    target_desc = "`plan/review.json`" if slot.coordinator_stage == "review" else "`plan/manifest.json` and all `plan/<world-id>.md` files"
+                    prompt = f"Session resumed after pause. Inspect `plan/` and continue right where you left off to complete {target_desc}."
                 elif slot.role == "engine":
                     prompt = (
                         "Session resumed after pause. Inspect existing files in `src/` and `docs/`, continue right where you left off "
@@ -4051,8 +4420,24 @@ class ArenaManager:
                     )
                 if retry_count == 0:
                     self._append_log(slot, f"[resume] Resuming saved Pi session (resume #{resume_count})…")
+            elif slot.role == "coordinator":
+                scene_worlds = [s.world for s in self.slots if not _is_lead_role(s.role)]
+                display_model = eff_model or self.export_model or ENGINE_LABELS.get(eff_backend, eff_backend)
+                eff_kind = self.custom_kind if self.track in ("animation", "bitmap", "iso", "custom") else "art"
+                if slot.coordinator_stage == "review":
+                    done_worlds = [s.world for s in self.slots if not _is_lead_role(s.role) and s.status == "done"]
+                    prompt = build_hybrid_coordinator_review_prompt(done_worlds or scene_worlds, kind=eff_kind)
+                else:
+                    prompt = build_hybrid_coordinator_plan_prompt(
+                        scene_worlds,
+                        prompt_style=self.prompt_style,
+                        model=display_model,
+                        effort=effort,
+                        kind=eff_kind,
+                        iso_size=self.iso_size if (self.track == "iso" or self.custom_kind == "iso") else None,
+                    )
             elif slot.role == "engine":
-                scene_worlds = [s.world for s in self.slots if s.role != "engine"]
+                scene_worlds = [s.world for s in self.slots if not _is_lead_role(s.role)]
                 display_model = self.export_model or eff_model or ENGINE_LABELS.get(eff_backend, eff_backend)
                 prompt = build_studio_engine_prompt(
                     scene_worlds,
@@ -4071,6 +4456,7 @@ class ArenaManager:
                     model=display_model,
                     effort=effort,
                     iso_size=self.iso_size if (self.track == "iso" or self.custom_kind == "iso") else None,
+                    review_feedback=slot.review_feedback,
                 )
 
             cmd = build_command(
@@ -4324,7 +4710,7 @@ class ArenaManager:
                 pf_s = s.prefill_seconds
                 pf_in = s.prefill_input_tokens
                 ttft_samples = list(s.ttft_samples)
-                if s.role != "engine":
+                if not _is_lead_role(s.role):
                     scene_pf_intervals.extend(s.prefill_intervals)
                     scene_pf_in += pf_in
                     scene_pf_s += pf_s
@@ -4360,7 +4746,10 @@ class ArenaManager:
                 "finished": d["finished_at"],
                 "iterations": max(1, d["passes"]),
             }
-            if s.role == "engine":
+            if _is_lead_role(s.role):
+                entry["role"] = s.role
+                entry["backend"] = s.backend or self.backend
+                entry["model"] = s.model or self.coordinator_model or ""
                 lead_engine = entry
             else:
                 agents.append(entry)
@@ -4381,6 +4770,21 @@ class ArenaManager:
         }
         if lead_engine is not None:
             payload["lead_engine"] = lead_engine
+            if self.mode == "hybrid" or lead_engine.get("role") == "coordinator":
+                payload["coordinator"] = lead_engine
+                worker_tok = sum(int(a.get("output") or 0) for a in agents)
+                coord_tok = int(lead_engine.get("output") or 0)
+                tot_tok = worker_tok + coord_tok
+                payload["hybrid"] = {
+                    "coordinator_model": self.coordinator_model or lead_engine.get("model") or "",
+                    "coordinator_backend": lead_engine.get("backend") or "",
+                    "coordinator_tokens": coord_tok,
+                    "worker_tokens": worker_tok,
+                    "coordinator_share_pct": round(100.0 * coord_tok / tot_tok, 1) if tot_tok > 0 else 0.0,
+                    "coordinator_seconds": round(float(lead_engine.get("active_wall") or 0.0), 2),
+                    "worker_seconds": round(sum(float(a.get("active_wall") or 0.0) for a in agents), 2),
+                    "revisions_requested": int(self.hybrid_revisions_requested or 0),
+                }
         tel_path.write_text(
             json.dumps(payload, indent=2) + "\n",
             encoding="utf-8",
@@ -4428,20 +4832,25 @@ class ArenaManager:
         verified_dir = run_dir / ".captures" / "run" / "verified"
 
         slots = []
-        # Include Lead Engine Architect slot if studio run recorded lead_engine telemetry
-        lead_tel = tel_obj.get("lead_engine")
-        if mode == "studio" and isinstance(lead_tel, dict):
+        # Include Lead Engine Architect (studio) or Hybrid Coordinator (hybrid) slot if recorded
+        lead_tel = tel_obj.get("coordinator") or tel_obj.get("lead_engine")
+        if mode in ("studio", "hybrid") and isinstance(lead_tel, dict):
+            is_hyb = mode == "hybrid"
             lead_slot = AgentSlot(
                 {
-                    "id": STUDIO_ENGINE_ID,
-                    "base_id": STUDIO_ENGINE_ID,
+                    "id": HYBRID_COORDINATOR_ID if is_hyb else STUDIO_ENGINE_ID,
+                    "base_id": HYBRID_COORDINATOR_ID if is_hyb else STUDIO_ENGINE_ID,
                     "index": "00",
-                    "title": "Lead Engine Architect",
-                    "tag": "Phase 0 · Shared Engine",
-                    "role": "engine",
+                    "title": "Hybrid Coordinator" if is_hyb else "Lead Engine Architect",
+                    "tag": "Coordinator · Plan & QA" if is_hyb else "Phase 0 · Shared Engine",
+                    "role": "coordinator" if is_hyb else "engine",
+                    "backend": str(lead_tel.get("backend") or run_cfg.get("coordinator_backend") or ""),
+                    "model": str(lead_tel.get("model") or run_cfg.get("coordinator_model") or ""),
+                    "thinking": str(run_cfg.get("coordinator_thinking") or ""),
                 }
             )
-            lead_slot.status = "done" if (run_dir / "src" / "engine.js").is_file() else "stopped"
+            ready_file = (run_dir / "plan" / "manifest.json") if is_hyb else (run_dir / "src" / "engine.js")
+            lead_slot.status = "done" if ready_file.is_file() else "stopped"
             lead_slot.output_tokens = int(lead_tel.get("output") or 0)
             lead_slot.committed_output_tokens = lead_slot.output_tokens
             lead_slot.input_tokens = int(lead_tel.get("input") or 0)
@@ -4458,7 +4867,8 @@ class ArenaManager:
             wall_l = float(lead_tel.get("active_wall") or 0.0)
             lead_slot.started_mono = now_mono - wall_l
             lead_slot.finished_mono = now_mono
-            lead_slot.logs.append(f"[archived] Phase 0 Lead Engine Architect · {lead_slot.output_tokens:,} output tokens · {lead_slot.calls} calls")
+            lead_label = "Hybrid Coordinator" if is_hyb else "Phase 0 Lead Engine Architect"
+            lead_slot.logs.append(f"[archived] {lead_label} · {lead_slot.output_tokens:,} output tokens · {lead_slot.calls} calls")
             slots.append(lead_slot)
 
         for idx, wid in enumerate(world_ids):
@@ -4891,7 +5301,7 @@ class ArenaManager:
     def _check_run_finished(self):
         should_finalize = False
         with self.lock:
-            if not self.slots:
+            if not self.slots or self._hybrid_pipeline_active:
                 return
             still_running = any(s.status in ("queued", "coding", "paused") for s in self.slots)
             if not still_running:
@@ -4903,7 +5313,7 @@ class ArenaManager:
                 self.phase = "done"
                 if self.started_mono is not None and self.finished_mono is None:
                     self.finished_mono = time.monotonic()
-                done_count = sum(1 for s in self.slots if s.role != "engine" and s.status == "done")
+                done_count = sum(1 for s in self.slots if not _is_lead_role(s.role) and s.status == "done")
                 if (
                     was_running
                     and self.auto_finalize
@@ -6741,7 +7151,7 @@ def _validate_changed_python_files(root: Path, changed_rels: list[str]) -> str |
 
 
 def _query_running_sessions_count(host: str, port: int, use_https: bool) -> int:
-    """Ask the running child Arena server how many sessions are currently active."""
+    """Ask the running child Arena server how many sessions are active, finalizing, or holding completed runs."""
     scheme = "https" if use_https else "http"
     local_host = "127.0.0.1" if host in ("0.0.0.0", "::", "") else host
     url = f"{scheme}://{local_host}:{port}/api/sessions"
@@ -6753,7 +7163,18 @@ def _query_running_sessions_count(host: str, port: int, use_https: bool) -> int:
     try:
         with urllib.request.urlopen(url, timeout=1.2, context=ctx) as resp:
             data = json.loads(resp.read().decode("utf-8"))
-        return int(((data.get("totals") or {}).get("running_sessions")) or 0)
+        sessions = data.get("sessions") if isinstance(data.get("sessions"), list) else []
+        protected = sum(
+            1
+            for s in sessions
+            if isinstance(s, dict)
+            and (
+                s.get("running")
+                or str(s.get("postproc_status") or "").lower() == "running"
+                or int(s.get("world_count") or 0) > 0
+            )
+        )
+        return max(int(((data.get("totals") or {}).get("running_sessions")) or 0), protected)
     except Exception:
         return 0
 
@@ -6854,7 +7275,7 @@ def run_with_reloader(raw_argv: list[str], host: str, port: int, use_https: bool
                 running = _query_running_sessions_count(host, port, use_https)
                 if running > 0:
                     if not deferred_logged:
-                        print(f"[reload] Deferring server restart while {running} session(s) are running…", flush=True)
+                        print(f"[reload] Deferring server restart while {running} session(s) are active, finalizing, or holding results…", flush=True)
                         deferred_logged = True
                     continue
                 print("[reload] Restarting Mission Control server…", flush=True)

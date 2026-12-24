@@ -133,6 +133,12 @@ def build_start_md(
             f"{parallel_agents} parallel agents can start authoring `src/<world-id>.js` immediately at t=0 "
             "with zero serial warm-up. Do not modify `src/engine.js`, `src/controls.js`, or `src/frame.html`."
         ),
+        "hybrid": (
+            "Hybrid AI orchestration on the pinned reference renderer: Phase 0 runs a dedicated **Coordinator** "
+            "model to author `plan/manifest.json` and detailed per-world spatial blueprints (`plan/<world-id>.md`); "
+            f"Phase 1 fans out {parallel_agents} parallel **Worker** agents to build `src/<world-id>.js` from those briefs; "
+            "Phase 2 wakes the Coordinator to visually inspect renders, write `plan/review.json`, and trigger targeted revisions."
+        ),
     }[mode]
 
     budget_lines = []
@@ -165,7 +171,7 @@ Read `AGENTS.md` and complete the full benchmark here. Use only this folder as y
 
 **Do NOT build these {n} worlds sequentially in a single agent loop.** Act as the coordinator and spawn **{parallel_agents} parallel worker agents** (one per world, up to `{parallel_agents}` in flight concurrently):
 
-1. {"Start all parallel workers immediately at `t = 0`." if mode in ("scratch", "fixed-engine") else "Build and verify the shared engine under `src/` first, then immediately spawn all parallel scene-author workers together."}
+1. {"Start all parallel workers immediately at `t = 0`." if mode in ("scratch", "fixed-engine") else ("Phase 0: Coordinator authors `plan/manifest.json` + `plan/<world-id>.md`; Phase 1: spawn parallel worker agents; Phase 2: Coordinator reviews rendered previews (`plan/review.json`) and dispatches targeted revisions." if mode == "hybrid" else "Build and verify the shared engine under `src/` first, then immediately spawn all parallel scene-author workers together.")}
 2. Assign each worker strictly one world ID (`<world-id>`). Each worker may ONLY write `{"<world-id>/index.html" if mode == "scratch" else "src/<world-id>.js"}` and `.captures/agents/<world-id>/`.
 3. Each worker must read `<world-id>/prompt.md`, build and visually verify its world (`python3 tools/verify.py <world-id>`), and write `.captures/agents/<world-id>/timing.json` (`started_at`, `finished_at`, `iterations`). {badge_note}
 4. Wait for all {n} workers to complete, then run `python3 tools/stats.py`, `python3 tools/sheet.py`, `python3 tools/film.py`, and `python3 tools/verify.py --gallery`.
@@ -221,6 +227,9 @@ def prepare(
     custom_prompt="",
     custom_title="",
     custom_kind="art",
+    coordinator_model="",
+    coordinator_backend="",
+    coordinator_thinking="",
 ):
     if not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_-]{0,79}", name) or name in {"off", "local"}:
         raise ValueError("Choose a distinct run name using letters, digits, - or _")
@@ -340,7 +349,7 @@ def prepare(
     dest.mkdir(parents=True, exist_ok=False)
 
     copy_list = list(SHARED_FILES)
-    if mode == "fixed-engine":
+    if mode in ("fixed-engine", "hybrid"):
         if is_anim_run and (ROOT / "src-anim" / "frame.html").is_file():
             copy_list.extend(STUDIO_TOOL_FILES)
         elif is_iso_run and (ROOT / "src-iso" / "frame.html").is_file():
@@ -349,6 +358,8 @@ def prepare(
             copy_list.extend(STUDIO_TOOL_FILES)
         else:
             copy_list.extend(FIXED_ENGINE_FILES)
+        if mode == "hybrid":
+            (dest / "plan").mkdir(parents=True, exist_ok=True)
     elif mode == "studio":
         copy_list.extend(STUDIO_TOOL_FILES)
         (dest / "src").mkdir(parents=True, exist_ok=True)
@@ -362,7 +373,7 @@ def prepare(
         dst.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(src, dst)
 
-    if mode == "fixed-engine" and is_anim_run and (ROOT / "src-anim" / "frame.html").is_file():
+    if mode in ("fixed-engine", "hybrid") and is_anim_run and (ROOT / "src-anim" / "frame.html").is_file():
         for src_rel, dst_rel in FIXED_ANIM_ENGINE_MAP:
             src = ROOT / src_rel
             if not src.exists():
@@ -370,7 +381,7 @@ def prepare(
             dst = dest / dst_rel
             dst.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(src, dst)
-    elif mode == "fixed-engine" and is_iso_run and (ROOT / "src-iso" / "frame.html").is_file():
+    elif mode in ("fixed-engine", "hybrid") and is_iso_run and (ROOT / "src-iso" / "frame.html").is_file():
         for src_rel, dst_rel in FIXED_ISO_ENGINE_MAP:
             src = ROOT / src_rel
             if not src.exists():
@@ -378,7 +389,7 @@ def prepare(
             dst = dest / dst_rel
             dst.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(src, dst)
-    elif mode == "fixed-engine" and is_bitmap_run and (ROOT / "src-bitmap" / "frame.html").is_file():
+    elif mode in ("fixed-engine", "hybrid") and is_bitmap_run and (ROOT / "src-bitmap" / "frame.html").is_file():
         for src_rel, dst_rel in FIXED_BITMAP_ENGINE_MAP:
             src = ROOT / src_rel
             if not src.exists():
@@ -440,6 +451,13 @@ def prepare(
         run_cfg["custom_title"] = clean_custom_title
     if export_model_clean:
         run_cfg["export_model"] = export_model_clean
+    if mode == "hybrid":
+        if str(coordinator_model or "").strip():
+            run_cfg["coordinator_model"] = str(coordinator_model).strip()
+        if str(coordinator_backend or "").strip():
+            run_cfg["coordinator_backend"] = str(coordinator_backend).strip()
+        if str(coordinator_thinking or "").strip():
+            run_cfg["coordinator_thinking"] = str(coordinator_thinking).strip()
     has_custom_specs = any(
         (w.get("base_id") and w["base_id"] != w["id"])
         or w.get("seed") is not None
@@ -520,8 +538,9 @@ def main():
         "--mode",
         choices=catalog.VALID_MODES,
         default="scratch",
-        help="Benchmark mode: scratch (default), studio, or fixed-engine",
+        help="Benchmark mode: scratch (default), studio, fixed-engine, or hybrid (coordinator + workers)",
     )
+    parser.add_argument("--coordinator-model", default="", help="Coordinator model name for --mode hybrid")
     parser.add_argument(
         "--prompt-style",
         choices=catalog.VALID_PROMPT_STYLES,
@@ -593,6 +612,7 @@ def main():
         custom_prompt=args.custom_prompt,
         custom_title=args.custom_title,
         custom_kind=args.custom_kind,
+        coordinator_model=args.coordinator_model,
     )
     print(dest)
 

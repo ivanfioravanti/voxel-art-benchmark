@@ -123,6 +123,9 @@ function modeBadgePalette(runMode) {
   if (m === 'studio') {
     return { fg: '#fde68a', bg: 'rgba(245,205,126,0.20)', bd: 'rgba(245,205,126,0.62)' };
   }
+  if (m === 'hybrid') {
+    return { fg: '#e9d5ff', bg: 'rgba(192,132,252,0.24)', bd: 'rgba(192,132,252,0.72)' };
+  }
   if (m === 'scratch') {
     return { fg: '#ddd6fe', bg: 'rgba(167,139,250,0.22)', bd: 'rgba(167,139,250,0.66)' };
   }

@@ -38,7 +38,7 @@ All 24 standalone interactive 3D worlds from a full **24-parallel-agent** run (`
 
 ## Benchmark Tracks & Modes
 
-Every run combines a **Track** (`--track art | bitmap | iso | animation | custom`), an **Execution Mode** (`--mode fixed-engine | studio | scratch`), and (for canonical worlds) a **Prompt Style** (`--prompt-style creative` by default vs. `standard`):
+Every run combines a **Track** (`--track art | bitmap | iso | animation | custom`), an **Execution Mode** (`--mode fixed-engine | hybrid | studio | scratch`), and (for canonical worlds) a **Prompt Style** (`--prompt-style creative` by default vs. `standard`):
 
 ### Tracks
 - **`art` (Worlds 1–24, default):** The 24 canonical voxel diorama worlds in [`worlds.json`](./worlds.json) using [`src/`](./src/) in `fixed-engine` mode.
@@ -52,6 +52,7 @@ Every run combines a **Track** (`--track art | bitmap | iso | animation | custom
 | Mode | How the Renderer & Scenes Are Built | Parallelism Profile | What It Evaluates |
 |---|---|---|---|
 | **`fixed-engine`** | Uses the pre-supplied, locked reference renderer (`src/` for Voxel Art, `src-bitmap/` for HD-2D Bitmap, `src-iso/` for SimCity 2000 Iso, `src-anim/` for Voxel Animation). Agents author scene JS (`src/<world>.js`) only. | All `K` parallel agents start at `t = 0` (zero warm-up). | Pure spatial artistry, voxel/pixel craft, scene composition, animation, and parallel hardware throughput. |
+| **`hybrid`** | **Three-phase Hybrid AI orchestration** on the locked reference renderer (idea suggested by **Dejan Marjanović**, X: [`@djnmrjnvc`](https://x.com/djnmrjnvc)): in **Phase 0**, a dedicated **Coordinator** model (`00`, e.g., a frontier reasoning model) authors `plan/manifest.json` and detailed per-world spatial/palette blueprints (`plan/<world>.md`); in **Phase 1**, `K` parallel **Worker** models (`01..N`, e.g., fast local/open models) execute those blueprints into `src/<world>.js`; in **Phase 2**, the Coordinator visually inspects renders, writes `plan/review.json`, and dispatches a bounded targeted revision pass (`Phase 2b`) for any scene marked `revise`. | Serial Coordinator planning → `K`-way parallel Worker execution → Coordinator visual QA & targeted revisions; tracks Coordinator vs. Worker token share (`coordinator_share_pct`). | Measuring **Hybrid AI**: how much a strong Coordinator boosts fast/smaller Worker models on visual craft, tokens, and end-to-end throughput. |
 | **`studio`** | **Two-phase pipeline:** in **Phase 0**, a dedicated **Lead Engine Architect** (`00`) designs and builds a custom shared renderer from scratch (`src/engine.js`, `src/controls.js`, `src/frame.html`, `docs/SCENE_GUIDE.md`). Once verified, **Phase 1** fans out `K` parallel workers to build all `N` worlds on top of it. | Serial Phase 0 engine build (time & tokens amortized in stats) followed by full `K`-way parallel Phase 1 wave. | System architecture, reusable API design, multi-agent coordination, and cohesive cross-world art direction. |
 | **`scratch`** | No shared engine. Every agent starts from an empty folder and builds a fully self-contained single-file `<world>/index.html` (renderer, shaders, lighting, animation, controls, and voxel art) using any web graphics stack (WebGL 2, Three.js, WebGPU, Canvas). | All `K` parallel agents start at `t = 0` (zero warm-up). | Full-stack end-to-end coding, custom shader & engine engineering, and maximum artistic freedom. |
 
@@ -75,7 +76,7 @@ Launch `./start.sh` to run, monitor, and throttle parallel agent runs live from 
   - Backed by per-world Pi CLI sessions (`--session-dir` / `--session-id`): pausing stops active inference calls immediately to free GPU/KV-cache slots, preserves in-flight output tokens monotonically, freezes elapsed wall time, and resumes right where each agent left off.
   - Pausing an individual active agent **holds its concurrency slot** so no queued world backfills it — immediately reducing active load on your inference server.
 - **Bounded & Live-Adjustable Concurrency:** Configure total **Worlds / Cities** (`1–24`, default `24`) independently of **Concurrent** (`1..Worlds`, default `4`), and change **Concurrent** live mid-run — raising launches queued worlds immediately; lowering lets active workers drain gracefully without aborting in-flight turns.
-- **Two-Phase Studio Visualization:** In `studio` mode, a dedicated gold-accented **`00 Lead Engine Architect`** pane spans the top of the mosaic during Phase 0 while Phase 1 world panes wait in `QUEUED`, automatically fanning out once all four shared engine files are verified.
+- **Two-Phase Studio & Three-Phase Hybrid AI Visualization:** In `studio` mode, a gold-accented **`00 Lead Engine Architect`** pane builds the shared renderer before Phase 1 fans out. In **`hybrid`** mode (suggested by **Dejan Marjanović**, X: [`@djnmrjnvc`](https://x.com/djnmrjnvc)), a violet-accented **`00 Hybrid Coordinator`** pane lets you pick a separate Coordinator engine/model/effort (e.g., frontier cloud model) to author per-world blueprints (`plan/<world>.md`), coordinate parallel worker models (`01..N`, e.g., fast local models), and run a Phase 2 visual QA & targeted revision loop (`plan/review.json`) with Coordinator vs. Worker token share telemetry.
 - **Tracks, SimCity Map Sizing & Savable Custom Prompts:** Switch **`Track`** between `Worlds (24)`, `HD-2D Bitmap (24)`, `SimCity 2000 Iso (24 Cities)` (with `All 24 Cities (1 per pane)` default, single-city lock option, and `48×48`–`128×128` map sizes), `Animation`, and `Custom Prompt`. In Custom Prompt mode, choose Voxel Art, HD-2D Bitmap, SimCity 2000 Iso, or Voxel Animation, optionally save prompts locally (`custom-prompts.json`, gitignored), and reuse saved prompts in any pane's world picker.
 - **Decode & Prefill Telemetry + Stealth Alias (`Export As`):** Live aggregated decode `tok/s` + sparkline, steady-state peak `tok/s`, **Prefill throughput (`tok/s`) & mean/live TTFT**, uncached input tokens, KV-cache hit rate, per-pane `PREFILL` / `CODING` / `PAUSED` / `DONE` badges, and an optional **`Export As`** display alias for exported PNGs, contact sheets, and MP4s.
 - **Collapsible `Options ▾` Panel:** Keeps Provider (CLI engines + Pi `models.json`), Model, Effort/Thinking, model-aware sampling defaults (`Temp`, `Top-P`, `Top-K`, `↺ Defaults`), `Worlds` override, `Hardware`, `Run ID`, `Max Passes` (default `3`), and `Auto Sheet + MP4s` collapsed by default so all 24 panes fit on screen.
@@ -129,6 +130,10 @@ Every **Voxel Forge / Lumina** world (`fixed-engine` / `studio` runs, including 
 
    # Custom concurrency or world subset
    python3 tools/prepare_run.py custom-01 --model "My Model" --worlds 12 --parallel 4 --mode studio
+
+   # Hybrid AI mode: frontier Coordinator planning & QA + fast local parallel Workers (idea by Dejan Marjanović, @djnmrjnvc)
+   python3 tools/prepare_run.py hybrid-4w --model "DeepSeek v4.1 Flash" --coordinator-model "gpt-6.3-astra" \
+     --mode hybrid --worlds 4 --parallel 4
 
    # HD-2D Bitmap track (uses src-bitmap/ Octopath-style pixel-art WebGL 2 renderer)
    python3 tools/prepare_run.py hd2d-4w --model "My Model" --track bitmap --worlds 4 --parallel 4 --mode fixed-engine

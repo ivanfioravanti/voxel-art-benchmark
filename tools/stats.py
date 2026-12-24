@@ -556,6 +556,47 @@ def compile_stats(root=ROOT):
             else "Instanced voxel cuboids submitted to the renderer in each final world (world.count / __VOXEL_BENCH__.count), counted once across shadow/reflection passes."
         )
     )
+    hybrid_summary = None
+    if mode == "hybrid":
+        tel_coord = telem_raw.get("coordinator") or telem_raw.get("lead_engine") or {}
+        tel_hyb = telem_raw.get("hybrid") if isinstance(telem_raw.get("hybrid"), dict) else {}
+        coord_tok = int(tel_hyb.get("coordinator_tokens") or tel_coord.get("output") or 0)
+        worker_tok = int(tel_hyb.get("worker_tokens") or total_output)
+        tot_hyb_tok = coord_tok + worker_tok
+        coord_s = float(tel_hyb.get("coordinator_seconds") or tel_coord.get("active_wall") or shared_seconds or 0.0)
+        rev_count = int(tel_hyb.get("revisions_requested") or 0)
+        rev_path = root / "plan" / "review.json"
+        if rev_count == 0 and rev_path.is_file():
+            try:
+                rev_obj = json.loads(rev_path.read_text(encoding="utf-8"))
+                wmap = rev_obj.get("worlds") if isinstance(rev_obj, dict) else {}
+                if isinstance(wmap, dict):
+                    rev_count = sum(
+                        1 for v in wmap.values()
+                        if isinstance(v, dict) and str(v.get("status") or "").strip().lower() == "revise"
+                    )
+            except Exception:
+                pass
+        hybrid_summary = {
+            "coordinator_model": str(
+                run_cfg.get("coordinator_model")
+                or tel_hyb.get("coordinator_model")
+                or tel_coord.get("model")
+                or ""
+            ).strip(),
+            "coordinator_backend": str(
+                run_cfg.get("coordinator_backend")
+                or tel_hyb.get("coordinator_backend")
+                or tel_coord.get("backend")
+                or ""
+            ).strip(),
+            "coordinator_tokens": coord_tok,
+            "worker_tokens": worker_tok,
+            "coordinator_share_pct": round(100.0 * coord_tok / tot_hyb_tok, 1) if tot_hyb_tok > 0 else 0.0,
+            "coordinator_seconds": round(coord_s, 1),
+            "revisions_requested": rev_count,
+        }
+
     stats = {
         "benchmark": bench_name,
         "run": run_cfg.get("run", root.name),
@@ -564,6 +605,7 @@ def compile_stats(root=ROOT):
         "hardware": run_cfg.get("hardware", ""),
         "runtime_model_alias": run_cfg.get("runtime_model_alias", ""),
         "mode": mode,
+        **({"hybrid": hybrid_summary} if hybrid_summary is not None else {}),
         "prompt_style": prompt_style,
         **({"track": track} if track != catalog.DEFAULT_TRACK else {}),
         **({"kind": run_kind} if run_kind != "art" else {}),

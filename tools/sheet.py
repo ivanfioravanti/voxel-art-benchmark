@@ -204,7 +204,7 @@ def render_sheet(stats_path=None, heroes_dir=None, out_path=None, width=3840):
     run_kind = "iso" if is_iso else ("bitmap" if is_bitmap else ("animation" if is_anim else "art"))
     bench_title = s.get("benchmark") or catalog.benchmark_title(n, track=run_track, kind=run_kind)
     eyebrow_study = (
-        "AUTONOMOUS ISOMETRIC 2D BITMAP STUDY"
+        "AUTONOMOUS SIMCITY 2000 ISOMETRIC STUDY"
         if is_iso
         else (
             "AUTONOMOUS HD-2D BITMAP STUDY"
@@ -233,9 +233,17 @@ def render_sheet(stats_path=None, heroes_dir=None, out_path=None, width=3840):
     draw.text((MX + 20, 218), display_model, font=model_font, fill=WHITE)
     gen = s.get("generated_at", "")[:10]
     hw = f"{s['hardware']}  ·  " if s.get("hardware") else ""
+    hyb = s.get("hybrid") if isinstance(s.get("hybrid"), dict) else None
+    hyb_rev = int(hyb.get("revisions_requested") or 0) if hyb else 0
+    hyb_rev_txt = f" ({hyb_rev} rev)" if hyb_rev else ""
+    hyb_part = (
+        f"coord {hyb.get('coordinator_share_pct', 0):.1f}% tok{hyb_rev_txt}  ·  "
+        if hyb
+        else ""
+    )
     wall_part = f"{totals.get('agent_team_wall_label', '')} agent wall  ·  " if totals.get("agent_team_wall_label") else ""
     sub = (
-        f"run {s.get('run', '')}  ·  {hw}{n} standalone worlds  ·  "
+        f"run {s.get('run', '')}  ·  {hw}{hyb_part}{n} standalone {'cities' if is_iso else 'worlds'}  ·  "
         f"{wall_part}{totals.get('duration_label', '')} end-to-end  ·  {gen}"
     )
     draw.text((MX + 21, 270), fit_text(draw, sub, menlo(17), 2260), font=menlo(17), fill=MUTED)
@@ -248,7 +256,7 @@ def render_sheet(stats_path=None, heroes_dir=None, out_path=None, width=3840):
     )
     parallel_rate = totals.get("parallel_tok_s", 0.0)
     stat_blocks = [
-        ("BITMAP PIXELS" if is_pixel_run else "RENDERED VOXELS", f"{totals.get('rendered_voxels', 0):,}", WHITE),
+        ("ISOMETRIC PIXELS" if is_iso else ("BITMAP PIXELS" if is_bitmap else "RENDERED VOXELS"), f"{totals.get('rendered_voxels', 0):,}", WHITE),
         ("OUTPUT TOKENS", f"{totals.get('output_tokens', 0):,}", WHITE),
         ("PARALLEL THROUGHPUT", f"{parallel_rate:.1f} tok/s" if parallel_rate else totals.get("duration_label", "—"), WHITE),
         ("BROWSER ERRORS", f"{err_total}", GREEN if err_total == 0 else (255, 130, 120)),
