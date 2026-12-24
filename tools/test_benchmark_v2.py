@@ -4228,18 +4228,28 @@ class MultiSessionArenaTests(unittest.TestCase):
             root = Path(tmp)
             (root / "worlds.json").write_text((catalog.ROOT / "worlds.json").read_text(encoding="utf-8"))
 
-            def make_run(rel_path, run_id, gen_at, track="art", worlds=None):
+            def make_run(rel_path, run_id, gen_at, track="art", worlds=None, iso_size=None):
                 rdir = root / rel_path
                 wlist = worlds or ["medieval-castle"]
                 (rdir / "tools").mkdir(parents=True, exist_ok=True)
-                (rdir / "tools" / "run.json").write_text(json.dumps({
+                rc_obj = {
                     "run": run_id,
                     "track": track,
                     "worlds": wlist,
-                }), encoding="utf-8")
+                }
+                if iso_size:
+                    rc_obj["iso_size"] = iso_size
+                (rdir / "tools" / "run.json").write_text(json.dumps(rc_obj), encoding="utf-8")
+                if iso_size:
+                    (rdir / "src").mkdir(parents=True, exist_ok=True)
                 for wid in wlist:
                     (rdir / wid).mkdir(parents=True, exist_ok=True)
                     (rdir / wid / "index.html").write_text("<html></html>", encoding="utf-8")
+                    if iso_size:
+                        (rdir / "src" / f"{wid}.js").write_text(
+                            f"settings: {{ gridW: {iso_size}, gridD: {iso_size} }}",
+                            encoding="utf-8",
+                        )
                 (rdir / "benchmark-stats.json").write_text(json.dumps({
                     "run": run_id,
                     "model": f"Model-{run_id}",
@@ -4250,7 +4260,7 @@ class MultiSessionArenaTests(unittest.TestCase):
 
             # Deliberately name older runs alphabetically BEFORE newer runs
             make_run("runs/arena-12w-20261220-100000", "arena-12w-20261220-100000", "2026-12-20T10:00:00Z", track="bitmap", worlds=["medieval-castle", "mediterranean-harbor", "floating-sky-island", "pirate-cove"])
-            make_run("runs/arena-4w-20261224-090000", "arena-4w-20261224-090000", "2026-12-24T09:00:00Z", track="iso", worlds=["new-york-city-codex", "new-york-city-pi-1", "tokyo"])
+            make_run("runs/arena-4w-20261224-090000", "arena-4w-20261224-090000", "2026-12-24T09:00:00Z", track="iso", worlds=["new-york-city-codex", "new-york-city-pi-1", "tokyo"], iso_size=96)
             make_run("runs/arena-8w-20261222-153000", "arena-8w-20261222-153000", "2026-12-22T15:30:00Z", track="animation", worlds=["soccer-super-goal-1", "soccer-super-goal-2"])
             make_run("examples/aa-old-example", "aa-old-example", "2026-12-18T11:00:00Z", track="art", worlds=["medieval-castle"])
 
@@ -4267,14 +4277,16 @@ class MultiSessionArenaTests(unittest.TestCase):
             )
             self.assertEqual(payload["runs"][0]["generated_at"], "2026-12-24T09:00:00Z")
             self.assertGreater(payload["runs"][0]["mtime"], payload["runs"][1]["mtime"])
-            self.assertEqual(payload["runs"][0]["tags"], ["SimCity Iso", "New York City", "Tokyo"])
+            self.assertEqual(payload["runs"][0]["iso_map_size"], "96×96")
+            self.assertEqual(payload["runs"][0]["tags"], ["SimCity Iso", "96×96", "New York City", "Tokyo"])
             self.assertEqual(payload["runs"][1]["tags"], ["Animation", "Soccer Super Goal"])
             self.assertEqual(payload["runs"][2]["tags"], ["HD-2D Bitmap", "4 Worlds"])
             self.assertEqual(payload["runs"][3]["tags"], ["Voxel Art", "Medieval Castle"])
 
             # arena.scan_local_runs (backing Comparison Video Studio & Past Runs) also emits matching tags
             scanned = {r["run_id"]: r for r in arena.scan_local_runs(root=root)}
-            self.assertEqual(scanned["arena-4w-20261224-090000"]["tags"], ["SimCity Iso", "New York City", "Tokyo"])
+            self.assertEqual(scanned["arena-4w-20261224-090000"]["iso_map_size"], "96×96")
+            self.assertEqual(scanned["arena-4w-20261224-090000"]["tags"], ["SimCity Iso", "96×96", "New York City", "Tokyo"])
             self.assertEqual(scanned["arena-8w-20261222-153000"]["tags"], ["Animation", "Soccer Super Goal"])
             self.assertEqual(scanned["arena-12w-20261220-100000"]["tags"], ["HD-2D Bitmap", "4 Worlds"])
 

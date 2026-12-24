@@ -120,7 +120,61 @@ def _clean_task_title(raw_title):
     return t.strip()
 
 
-def _extract_run_tags(stats, run_cfg, built_worlds, cat_data):
+def _detect_iso_map_sizes(run_dir, run_cfg, built_worlds):
+    """Detect per-world and summary isometric map dimensions (e.g. '96×96') from scene code or run.json."""
+    per_world = {}
+    if run_dir is not None:
+        rdir = Path(run_dir)
+        wlist = list(built_worlds or []) or [str(w) for w in (run_cfg.get("worlds") or []) if isinstance(w, str)]
+        for wid in wlist:
+            for cand in (rdir / "src" / f"{wid}.js", rdir / wid / "index.html"):
+                if not cand.is_file():
+                    continue
+                try:
+                    txt = cand.read_text(encoding="utf-8", errors="ignore")
+                except OSError:
+                    continue
+                mw = re.search(r"gridW\s*:\s*(\d+)", txt)
+                if mw:
+                    w = int(mw.group(1))
+                    md = re.search(r"gridD\s*:\s*(\d+)", txt)
+                    d = int(md.group(1)) if md else w
+                    if 16 <= w <= 256 and 16 <= d <= 256:
+                        per_world[wid] = f"{w}×{d}"
+                        break
+                mt = re.search(r"I\.terrain\(\s*(\d+)\s*,\s*(\d+)", txt)
+                if mt:
+                    w, d = int(mt.group(1)), int(mt.group(2))
+                    if 16 <= w <= 256 and 16 <= d <= 256:
+                        per_world[wid] = f"{w}×{d}"
+                        break
+    if per_world:
+        uniq = list(dict.fromkeys(per_world.values()))
+        if len(uniq) == 1:
+            return uniq[0], per_world
+        dims = []
+        for s in uniq:
+            parts = s.split("×")
+            try:
+                dims.append((int(parts[0]) * int(parts[1]), s))
+            except Exception:
+                pass
+        if dims:
+            dims.sort(key=lambda x: x[0])
+            return f"{dims[0][1]}–{dims[-1][1]}", per_world
+        return uniq[0], per_world
+    cfg_sz = run_cfg.get("iso_size") if isinstance(run_cfg, dict) else None
+    if cfg_sz:
+        try:
+            n = int(cfg_sz)
+            if 16 <= n <= 256:
+                return f"{n}×{n}", per_world
+        except Exception:
+            pass
+    return "", per_world
+
+
+def _extract_run_tags(stats, run_cfg, built_worlds, cat_data, run_dir=None):
     """Derive concise track & task tags for a run (used by Gallery badges & task filter dropdown)."""
     art_by_id = {w["id"]: w for w in (cat_data.get("worlds") or []) if isinstance(w, dict) and w.get("id")}
     anim_by_id = {w["id"]: w for w in (cat_data.get("animation_worlds") or []) if isinstance(w, dict) and w.get("id")}
@@ -162,6 +216,10 @@ def _extract_run_tags(stats, run_cfg, built_worlds, cat_data):
         track_label = "Voxel Art"
 
     tags = [track_label]
+    if track_key == "iso":
+        iso_map_size, _ = _detect_iso_map_sizes(run_dir, run_cfg, raw_worlds)
+        if iso_map_size:
+            tags.append(iso_map_size)
     if is_custom:
         tags.append("Custom")
 
@@ -227,7 +285,8 @@ def inspect_run_dir(run_dir, rel_prefix):
         return None
 
     mtime, generated_at = _resolve_run_timestamp(run_dir, stats, run_cfg, built_worlds)
-    track_key, tags = _extract_run_tags(stats, run_cfg, built_worlds, cat_data)
+    track_key, tags = _extract_run_tags(stats, run_cfg, built_worlds, cat_data, run_dir=run_dir)
+    iso_map_size, iso_map_sizes = _detect_iso_map_sizes(run_dir, run_cfg, built_worlds) if track_key == "iso" else ("", {})
     totals = stats.get("totals", {})
     return {
         "id": stats.get("run") or run_cfg.get("run") or run_dir.name,
@@ -237,6 +296,8 @@ def inspect_run_dir(run_dir, rel_prefix):
         "mtime": mtime,
         "track": track_key,
         "tags": tags,
+        **({"iso_map_size": iso_map_size} if iso_map_size else {}),
+        **({"iso_map_sizes": iso_map_sizes} if iso_map_sizes else {}),
         "hardware": stats.get("hardware") or run_cfg.get("hardware") or "",
         "mode": stats.get("mode") or run_cfg.get("mode") or ("studio" if (run_dir / "src").is_dir() else "scratch"),
         "prompt_style": stats.get("prompt_style") or run_cfg.get("prompt_style") or catalog.DEFAULT_PROMPT_STYLE,

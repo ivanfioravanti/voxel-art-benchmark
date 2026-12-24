@@ -227,6 +227,7 @@ def prepare(
     custom_prompt="",
     custom_title="",
     custom_kind="art",
+    iso_size=None,
     coordinator_model="",
     coordinator_backend="",
     coordinator_thinking="",
@@ -451,6 +452,11 @@ def prepare(
         run_cfg["custom_title"] = clean_custom_title
     if export_model_clean:
         run_cfg["export_model"] = export_model_clean
+    if is_iso_run and iso_size:
+        try:
+            run_cfg["iso_size"] = max(32, min(160, int(iso_size)))
+        except Exception:
+            pass
     if mode == "hybrid":
         if str(coordinator_model or "").strip():
             run_cfg["coordinator_model"] = str(coordinator_model).strip()

@@ -462,7 +462,8 @@ def _summarize_local_run(root, run_dir, source, cat_data=None):
     )
     if cat_data is None:
         cat_data = catalog.load_catalog(root)
-    _, run_tags = judge._extract_run_tags(stats_obj, run_cfg, worlds, cat_data)
+    _, run_tags = judge._extract_run_tags(stats_obj, run_cfg, worlds, cat_data, run_dir=run_dir)
+    iso_map_size, _ = judge._detect_iso_map_sizes(run_dir, run_cfg, worlds) if run_track == "iso" else ("", {})
 
     return {
         "run_id": str(run_cfg.get("run") or stats_obj.get("run") or run_dir.name),
@@ -478,6 +479,7 @@ def _summarize_local_run(root, run_dir, source, cat_data=None):
         "track": run_track,
         "kind": run_kind,
         "tags": run_tags,
+        **({"iso_map_size": iso_map_size} if iso_map_size else {}),
         "effort": effort,
         "world_count": world_count,
         "parallel_agents": parallel_agents,
@@ -3158,6 +3160,7 @@ class ArenaManager:
                     custom_prompt=custom_prompt,
                     custom_title=custom_title,
                     custom_kind=custom_kind,
+                    iso_size=iso_size if (track == "iso" or custom_kind == "iso") else None,
                     coordinator_model=coord_display_model if mode == "hybrid" else "",
                     coordinator_backend=lead_backend if mode == "hybrid" else "",
                     coordinator_thinking=lead_thinking if mode == "hybrid" else "",
