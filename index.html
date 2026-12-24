@@ -175,6 +175,16 @@
       background: rgba(251, 191, 36, 0.12);
       color: #fde68a;
     }
+    .task-tag.track-poly {
+      border-color: rgba(244, 114, 182, 0.45);
+      background: rgba(244, 114, 182, 0.13);
+      color: #fbcfe8;
+    }
+    .task-tag.track-mix {
+      border-color: rgba(167, 139, 250, 0.5);
+      background: linear-gradient(90deg, rgba(244, 114, 182, 0.16), rgba(56, 189, 248, 0.16), rgba(251, 191, 36, 0.16));
+      color: #f5d0fe;
+    }
     .task-tag.track-bitmap {
       border-color: rgba(56, 189, 248, 0.42);
       background: rgba(56, 189, 248, 0.12);
@@ -630,6 +640,7 @@
       <button id="compareBtn" class="btn hidden" type="button">Compare</button>
       <button id="blindBtn" class="btn hidden" type="button">Blind A/B</button>
       <a id="contactSheetBtn" class="btn hidden" href="./contact-sheet.png" target="_blank" rel="noopener">Contact Sheet</a>
+      <a id="contactGifBtn" class="btn hidden" href="./contact-sheet.gif" target="_blank" rel="noopener">Contact GIF</a>
       <a id="showcaseBtn" class="btn hidden" href="./medieval-castle/showcase.mp4" target="_blank" rel="noopener">Watch MP4</a>
       <a id="openPromptBtn" class="btn" href="./medieval-castle/prompt.md" target="_blank" rel="noopener">prompt.md</a>
       <a id="openVrBtn" class="btn xr" href="./medieval-castle/index.html?xr=1" target="_blank" rel="noopener" title="Launch this world in WebXR for Apple Vision Pro, Meta Quest, PCVR, or Desktop Fly / Stereo Preview">🥽 Enter VR</a>
@@ -743,6 +754,7 @@
     const openPromptBtn = document.getElementById("openPromptBtn");
     const showcaseBtn = document.getElementById("showcaseBtn");
     const contactSheetBtn = document.getElementById("contactSheetBtn");
+    const contactGifBtn = document.getElementById("contactGifBtn");
     const emptyState = document.getElementById("emptyState");
     const emptyTitle = document.getElementById("emptyTitle");
     const emptyPath = document.getElementById("emptyPath");
@@ -843,27 +855,43 @@
             index: s.index || String(idx + 1).padStart(2, "0"),
             id: s.id,
             title: s.title || meta.title || s.id,
-            tag: meta.tag || "Voxel",
+            tag: s.style_name || meta.style_name || meta.tag || "Voxel",
+            style_name: s.style_name || meta.style_name || "",
             desc: meta.desc || s.subtitle || "",
             prompt: pickPrompt(meta)
           };
         });
       } else if (runCfg && Array.isArray(runCfg.worlds) && runCfg.worlds.length) {
+        const specsById = Object.fromEntries((runCfg.world_specs || []).filter(s => s && s.id).map(s => [s.id, s]));
         activeScenes = runCfg.worlds.map((wid, idx) => {
-          const meta = byId[wid] || { id: wid, title: wid, tag: "Voxel", desc: "", prompt: "" };
-          return { ...meta, prompt: pickPrompt(meta), index: String(idx + 1).padStart(2, "0") };
+          const sp = specsById[wid] || {};
+          const meta = byId[wid] || { id: wid, title: sp.title || wid, tag: sp.style_name || "Voxel", desc: "", prompt: "" };
+          return {
+            ...meta,
+            title: sp.title || meta.title || wid,
+            tag: sp.style_name || meta.style_name || meta.tag || "Voxel",
+            style_name: sp.style_name || meta.style_name || "",
+            prompt: pickPrompt(meta),
+            index: String(idx + 1).padStart(2, "0")
+          };
         });
       } else {
         activeScenes = catalogWorlds.slice(0, 16);
       }
 
-      const isBitmap = Boolean(
+      const isPolyOrMix = Boolean(
+        (data && (data.track === "poly" || data.track === "mix" || data.kind === "graphic" || /poly-graphic|graphic mix/i.test(data.benchmark || ""))) ||
+        (runCfg && (runCfg.track === "poly" || runCfg.track === "mix" || runCfg.kind === "graphic" || /poly-graphic|graphic mix/i.test(runCfg.benchmark || ""))) ||
+        (run && (run.track === "poly" || run.track === "mix"))
+      );
+      const isBitmap = !isPolyOrMix && Boolean(
         (data && (data.kind === "bitmap" || data.track === "bitmap" || data.kind === "iso" || data.track === "iso" || /bitmap|isometric/i.test(data.benchmark || ""))) ||
         (runCfg && (runCfg.kind === "bitmap" || runCfg.track === "bitmap" || runCfg.kind === "iso" || runCfg.track === "iso" || /bitmap|isometric/i.test(runCfg.benchmark || "")))
       );
       window.__GALLERY_IS_BITMAP__ = isBitmap;
+      window.__GALLERY_IS_POLY__ = isPolyOrMix;
       const n = activeScenes.length;
-      benchTitle.textContent = (data && data.benchmark) || (isBitmap ? `HD-2D Bitmap Benchmark (${n} ${n === 1 ? "World" : "Worlds"})` : `${n}-World Voxel Art Benchmark`);
+      benchTitle.textContent = (data && data.benchmark) || (isPolyOrMix ? `Poly-Graphic Benchmark (${n} ${n === 1 ? "Scenario" : "Scenarios"})` : (isBitmap ? `HD-2D Bitmap Benchmark (${n} ${n === 1 ? "World" : "Worlds"})` : `${n}-World Voxel Art Benchmark`));
       document.title = benchTitle.textContent;
 
       const shownModel = (data && (data.export_model || data.model)) || "";
@@ -923,6 +951,12 @@
       }
       contactSheetBtn.href = resolvedSheet || `${prefix}/contact-sheet.png`;
       contactSheetBtn.classList.toggle("hidden", !resolvedSheet || blindMode);
+      if (contactGifBtn) {
+        const gifUrl = `${prefix}/contact-sheet.gif`;
+        const hasGif = await assetExists(gifUrl);
+        contactGifBtn.href = gifUrl;
+        contactGifBtn.classList.toggle("hidden", !hasGif || blindMode);
+      }
     }
 
     function renderCards() {
@@ -935,26 +969,35 @@
 
         const perWorldMapSize = (primaryRun && primaryRun.iso_map_sizes && primaryRun.iso_map_sizes[scene.id])
           || (primaryRun && primaryRun.iso_map_size && !String(primaryRun.iso_map_size).includes("–") ? primaryRun.iso_map_size : "");
+        const perWorldStyle = (primaryRun && primaryRun.world_styles && primaryRun.world_styles[scene.id])
+          || (window.__GALLERY_IS_POLY__ ? (scene.style_name || (st && st.style_name) || "") : "");
 
         let statsHtml = "";
         if (blindMode) {
           const v = blindVotes[scene.id];
           const pills = [];
+          if (perWorldStyle) pills.push(`<span class="mini-stat">${perWorldStyle}</span>`);
           if (perWorldMapSize) pills.push(`<span class="mini-stat">${perWorldMapSize}</span>`);
           if (v) pills.push(`<span class="mini-stat voted">Voted: ${v}</span>`);
           if (pills.length) statsHtml = `<div class="card-stats">${pills.join("")}</div>`;
         } else if (st) {
           const isBmp = Boolean(window.__GALLERY_IS_BITMAP__);
-          const pills = [
-            `<span class="mini-stat">${(st.rendered_voxels || 0).toLocaleString()} ${isBmp ? "px" : "vox"}</span>`,
-            `<span class="mini-stat">${((st.output_tokens || 0) / 1000).toFixed(1)}k tok</span>`
-          ];
+          const isPoly = Boolean(window.__GALLERY_IS_POLY__);
+          const pills = [];
+          if (perWorldStyle) pills.push(`<span class="mini-stat">${perWorldStyle}</span>`);
+          if (!isPoly || (st.rendered_voxels || 0) > 0) {
+            pills.push(`<span class="mini-stat">${(st.rendered_voxels || 0).toLocaleString()} ${isPoly ? "el" : (isBmp ? "px" : "vox")}</span>`);
+          }
+          pills.push(`<span class="mini-stat">${((st.output_tokens || 0) / 1000).toFixed(1)}k tok</span>`);
           if (perWorldMapSize) pills.push(`<span class="mini-stat">${perWorldMapSize}</span>`);
           if (st.duration_label) pills.push(`<span class="mini-stat">${st.duration_label}</span>`);
           if (st.fps_median) pills.push(`<span class="mini-stat">${st.fps_median} fps</span>`);
           statsHtml = `<div class="card-stats">${pills.join("")}</div>`;
-        } else if (perWorldMapSize) {
-          statsHtml = `<div class="card-stats"><span class="mini-stat">${perWorldMapSize}</span></div>`;
+        } else if (perWorldMapSize || perWorldStyle) {
+          const pills = [];
+          if (perWorldStyle) pills.push(`<span class="mini-stat">${perWorldStyle}</span>`);
+          if (perWorldMapSize) pills.push(`<span class="mini-stat">${perWorldMapSize}</span>`);
+          statsHtml = `<div class="card-stats">${pills.join("")}</div>`;
         }
 
         card.innerHTML = `
@@ -1092,14 +1135,16 @@
       if (target) await selectScene(target);
     }
 
-    const TRACK_TAGS = new Set(["SimCity Iso", "HD-2D Bitmap", "Animation", "Voxel Art", "Custom"]);
+    const TRACK_TAGS = new Set(["All-Styles Mix", "Poly-Graphic", "SimCity Iso", "HD-2D Bitmap", "Animation", "Voxel Art", "Custom"]);
 
     function getRunTags(r) {
       if (!r) return [];
       if (Array.isArray(r.tags) && r.tags.length) return r.tags;
       const tags = [];
       const tr = String(r.track || "").toLowerCase();
-      if (tr === "iso") tags.push("SimCity Iso");
+      if (tr === "mix") tags.push("All-Styles Mix");
+      else if (tr === "poly") tags.push("Poly-Graphic");
+      else if (tr === "iso") tags.push("SimCity Iso");
       else if (tr === "bitmap") tags.push("HD-2D Bitmap");
       else if (tr === "animation") tags.push("Animation");
       else tags.push("Voxel Art");
@@ -1108,6 +1153,8 @@
     }
 
     function tagClassFor(tag) {
+      if (tag === "All-Styles Mix") return "track-mix";
+      if (tag === "Poly-Graphic") return "track-poly";
       if (tag === "SimCity Iso") return "track-iso";
       if (tag === "HD-2D Bitmap") return "track-bitmap";
       if (tag === "Animation") return "track-animation";
@@ -1257,8 +1304,10 @@
       if (cat && Array.isArray(cat.worlds) && cat.worlds.length) {
         catalogWorlds = [
           ...cat.worlds,
+          ...(Array.isArray(cat.animations) ? cat.animations : []),
           ...(Array.isArray(cat.animation_worlds) ? cat.animation_worlds : []),
           ...(Array.isArray(cat.iso_worlds) ? cat.iso_worlds : []),
+          ...(Array.isArray(cat.graphic_worlds) ? cat.graphic_worlds : []),
         ];
       }
 

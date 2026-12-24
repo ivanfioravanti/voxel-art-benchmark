@@ -177,8 +177,9 @@ def _detect_iso_map_sizes(run_dir, run_cfg, built_worlds):
 def _extract_run_tags(stats, run_cfg, built_worlds, cat_data, run_dir=None):
     """Derive concise track & task tags for a run (used by Gallery badges & task filter dropdown)."""
     art_by_id = {w["id"]: w for w in (cat_data.get("worlds") or []) if isinstance(w, dict) and w.get("id")}
-    anim_by_id = {w["id"]: w for w in (cat_data.get("animation_worlds") or []) if isinstance(w, dict) and w.get("id")}
+    anim_by_id = {w["id"]: w for w in (cat_data.get("animations") or cat_data.get("animation_worlds") or []) if isinstance(w, dict) and w.get("id")}
     iso_by_id = {w["id"]: w for w in (cat_data.get("iso_worlds") or []) if isinstance(w, dict) and w.get("id")}
+    graphic_by_id = {w["id"]: w for w in (cat_data.get("graphic_worlds") or []) if isinstance(w, dict) and w.get("id")}
 
     specs = [s for s in (run_cfg.get("world_specs") or []) if isinstance(s, dict)]
     spec_by_id = {str(s.get("id") or ""): s for s in specs if s.get("id")}
@@ -201,8 +202,16 @@ def _extract_run_tags(stats, run_cfg, built_worlds, cat_data, run_dir=None):
         or str(run_cfg.get("custom_title") or "").strip()
         or any(s.get("custom") for s in specs)
     )
+    has_graphic = any(bs in graphic_by_id for bs in base_slugs)
+    has_non_graphic = any((bs in art_by_id or bs in iso_by_id or bs in anim_by_id) for bs in base_slugs)
 
-    if raw_track == "iso" or raw_kind == "iso" or any(bs in iso_by_id for bs in base_slugs):
+    if raw_track == "mix" or (has_graphic and has_non_graphic):
+        track_key = "mix"
+        track_label = "All-Styles Mix"
+    elif raw_track == "poly" or raw_kind == "graphic" or has_graphic:
+        track_key = "poly"
+        track_label = "Poly-Graphic"
+    elif raw_track == "iso" or raw_kind == "iso" or any(bs in iso_by_id for bs in base_slugs):
         track_key = "iso"
         track_label = "SimCity Iso"
     elif raw_track == "bitmap" or raw_kind == "bitmap":
@@ -223,6 +232,36 @@ def _extract_run_tags(stats, run_cfg, built_worlds, cat_data, run_dir=None):
     if is_custom:
         tags.append("Custom")
 
+    if track_key in ("poly", "mix"):
+        style_tags = []
+        for wid in raw_worlds:
+            bs = _base_task_slug(wid)
+            sp = spec_by_id.get(wid) or {}
+            gmeta = graphic_by_id.get(bs) or {}
+            st = str(sp.get("style_name") or gmeta.get("style_name") or "").strip()
+            if not st:
+                k = str(sp.get("kind") or "").strip().lower()
+                if k == "iso" or bs in iso_by_id:
+                    st = "SimCity Iso"
+                elif k == "bitmap":
+                    st = "HD-2D Bitmap"
+                elif k == "animation" or bs in anim_by_id:
+                    st = "Animation"
+                elif bs in art_by_id:
+                    st = "Voxel Art"
+            if st and st not in style_tags:
+                style_tags.append(st)
+        if len(style_tags) > 6:
+            tags.append(f"{len(style_tags)} Styles")
+            for st in style_tags[:4]:
+                if st not in tags:
+                    tags.append(st)
+        else:
+            for st in style_tags:
+                if st not in tags:
+                    tags.append(st)
+        return track_key, list(dict.fromkeys(tags))
+
     all_standard_art = bool(base_slugs) and all(bs in art_by_id for bs in base_slugs)
     all_standard_iso = bool(base_slugs) and all(bs in iso_by_id for bs in base_slugs)
     if all_standard_art and len(base_slugs) >= 4:
@@ -235,7 +274,7 @@ def _extract_run_tags(stats, run_cfg, built_worlds, cat_data, run_dir=None):
             tags.append(custom_title)
         else:
             for bs in base_slugs[:6]:
-                meta = iso_by_id.get(bs) or anim_by_id.get(bs) or art_by_id.get(bs)
+                meta = graphic_by_id.get(bs) or iso_by_id.get(bs) or anim_by_id.get(bs) or art_by_id.get(bs)
                 if meta and meta.get("title"):
                     title = _clean_task_title(meta["title"])
                 else:
@@ -272,7 +311,7 @@ def inspect_run_dir(run_dir, rel_prefix):
             run_cfg = {}
 
     cat_data = catalog.load_catalog(ROOT)
-    cat_ids = [w["id"] for w in cat_data.get("worlds", [])]
+    cat_ids = [w["id"] for w in catalog.all_catalog_worlds(cat_data)]
     cfg_ids = [str(w) for w in (run_cfg.get("worlds") or []) if isinstance(w, str)]
     stat_ids = [
         str(s.get("id"))
@@ -287,6 +326,27 @@ def inspect_run_dir(run_dir, rel_prefix):
     mtime, generated_at = _resolve_run_timestamp(run_dir, stats, run_cfg, built_worlds)
     track_key, tags = _extract_run_tags(stats, run_cfg, built_worlds, cat_data, run_dir=run_dir)
     iso_map_size, iso_map_sizes = _detect_iso_map_sizes(run_dir, run_cfg, built_worlds) if track_key == "iso" else ("", {})
+    world_styles = {}
+    if track_key in ("poly", "mix"):
+        graphic_by_id = {w["id"]: w for w in (cat_data.get("graphic_worlds") or []) if isinstance(w, dict) and w.get("id")}
+        iso_by_id = {w["id"]: w for w in (cat_data.get("iso_worlds") or []) if isinstance(w, dict) and w.get("id")}
+        anim_by_id = {w["id"]: w for w in (cat_data.get("animations") or []) if isinstance(w, dict) and w.get("id")}
+        spec_by_id = {str(s.get("id") or ""): s for s in (run_cfg.get("world_specs") or []) if isinstance(s, dict) and s.get("id")}
+        for wid in built_worlds:
+            bs = _base_task_slug(wid)
+            sp = spec_by_id.get(wid) or {}
+            st = str(sp.get("style_name") or (graphic_by_id.get(bs) or {}).get("style_name") or "").strip()
+            if not st:
+                k = str(sp.get("kind") or "").strip().lower()
+                if k == "iso" or bs in iso_by_id:
+                    st = "SimCity 2000 Iso"
+                elif k == "bitmap":
+                    st = "HD-2D Bitmap"
+                elif k == "animation" or bs in anim_by_id:
+                    st = "Voxel Animation"
+                else:
+                    st = "Voxel Art"
+            world_styles[wid] = st
     totals = stats.get("totals", {})
     return {
         "id": stats.get("run") or run_cfg.get("run") or run_dir.name,
@@ -298,6 +358,7 @@ def inspect_run_dir(run_dir, rel_prefix):
         "tags": tags,
         **({"iso_map_size": iso_map_size} if iso_map_size else {}),
         **({"iso_map_sizes": iso_map_sizes} if iso_map_sizes else {}),
+        **({"world_styles": world_styles} if world_styles else {}),
         "hardware": stats.get("hardware") or run_cfg.get("hardware") or "",
         "mode": stats.get("mode") or run_cfg.get("mode") or ("studio" if (run_dir / "src").is_dir() else "scratch"),
         "prompt_style": stats.get("prompt_style") or run_cfg.get("prompt_style") or catalog.DEFAULT_PROMPT_STYLE,
@@ -306,6 +367,7 @@ def inspect_run_dir(run_dir, rel_prefix):
         "worlds": built_worlds,
         "has_stats": stats_path.is_file(),
         "has_contact_sheet": (run_dir / "contact-sheet.png").is_file() or (run_dir / "contact-sheet.webp").is_file(),
+        "has_contact_sheet_gif": (run_dir / "contact-sheet.gif").is_file(),
         "contact_sheet": stats.get("contact_sheet") or (
             "contact-sheet.png"
             if (run_dir / "contact-sheet.png").is_file()

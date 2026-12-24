@@ -67,8 +67,22 @@ function hasWorldEngine() {
     window.world.canvas
   );
 }
-function isIsoOpts(opts) {
+function isMixOpts(opts) {
   if (!opts) return false;
+  if (opts.isMix === true) return true;
+  if (String(opts.track || '').toLowerCase() === 'mix') return true;
+  return /graphic mix/i.test(String(opts.benchmarkTitle || ''));
+}
+function isPolyOpts(opts) {
+  if (!opts) return false;
+  if (opts.isPoly === true || isMixOpts(opts)) return true;
+  const k = String(opts.kind || '').toLowerCase();
+  const t = String(opts.track || '').toLowerCase();
+  if (k === 'graphic' || t === 'poly') return true;
+  return /poly-graphic/i.test(String(opts.benchmarkTitle || ''));
+}
+function isIsoOpts(opts) {
+  if (!opts || isPolyOpts(opts)) return false;
   if (opts.isIso === true) return true;
   const k = String(opts.kind || '').toLowerCase();
   const t = String(opts.track || '').toLowerCase();
@@ -76,7 +90,7 @@ function isIsoOpts(opts) {
   return /simcity|isometric/i.test(String(opts.benchmarkTitle || ''));
 }
 function isBitmapOpts(opts) {
-  if (!opts || isIsoOpts(opts)) return false;
+  if (!opts || isIsoOpts(opts) || isPolyOpts(opts)) return false;
   if (opts.isBitmap === true) return true;
   const k = String(opts.kind || '').toLowerCase();
   const t = String(opts.track || '').toLowerCase();
@@ -201,13 +215,19 @@ function titleBlock(c, opts, alpha = 1, slide = 0) {
   c.fillStyle = 'rgba(255,255,255,0.74)';
   const totalWorlds = opts.totalWorlds || 8;
   const padW = String(totalWorlds).padStart(2, '0');
+  const isMix = isMixOpts(opts);
+  const isPoly = isPolyOpts(opts);
   const isIso = isIsoOpts(opts);
   const isBmp = isBitmapOpts(opts);
   const benchUpper = (
     opts.benchmarkTitle ||
-    (isIso
-      ? `${totalWorlds}-CITY SIMCITY 2000 ISOMETRIC BENCHMARK`
-      : (isBmp ? `${totalWorlds}-WORLD HD-2D BITMAP BENCHMARK` : `${totalWorlds}-WORLD VOXEL ART BENCHMARK`))
+    (isMix
+      ? `${totalWorlds}-SCENARIO ALL-STYLES GRAPHIC MIX`
+      : (isPoly
+        ? `${totalWorlds}-SCENARIO POLY-GRAPHIC BENCHMARK`
+        : (isIso
+          ? `${totalWorlds}-CITY SIMCITY 2000 ISOMETRIC BENCHMARK`
+          : (isBmp ? `${totalWorlds}-WORLD HD-2D BITMAP BENCHMARK` : `${totalWorlds}-WORLD VOXEL ART BENCHMARK`))))
   ).toUpperCase();
   tracked(c, `${benchUpper}  /  ${opts.index || '01'} / ${padW}`, 84 + slide, 77, 2.5);
   c.font = '700 46px "Avenir Next","Helvetica Neue",Arial,sans-serif';
@@ -243,17 +263,19 @@ function bottomMeta(c, opts, alpha = 1) {
   c.globalAlpha = alpha;
   c.textBaseline = 'alphabetic';
   const y = H - 72;
+  const isPoly = isPolyOpts(opts);
   const isIso = isIsoOpts(opts);
   const isBmp = isBitmapOpts(opts);
-  const parts = [
-    [fmt(opts.voxels), isIso ? ' iso px' : (isBmp ? ' bitmap px' : ' voxels')],
-    ['  ·  ', ''],
-    [fmt(opts.tokens), ' output tokens'],
-    ['  ·  ', ''],
-    [opts.tokS ? Number(opts.tokS).toFixed(1) : '', ' tok/s'],
-    ['  ·  ', ''],
-    [opts.passes ? String(opts.passes) : '', opts.passes === 1 ? ' pass' : ' passes'],
-  ];
+  const parts = [];
+  if (!isPoly || Number(opts.voxels || 0) > 0) {
+    parts.push([fmt(opts.voxels), isPoly ? ' elements' : (isIso ? ' iso px' : (isBmp ? ' bitmap px' : ' voxels'))]);
+    parts.push(['  ·  ', '']);
+  }
+  parts.push([fmt(opts.tokens), ' output tokens']);
+  parts.push(['  ·  ', '']);
+  parts.push([opts.tokS ? Number(opts.tokS).toFixed(1) : '', ' tok/s']);
+  parts.push(['  ·  ', '']);
+  parts.push([opts.passes ? String(opts.passes) : '', opts.passes === 1 ? ' pass' : ' passes']);
   let x = 64;
   for (const [val, lab] of parts) {
     if (!lab && val === '  ·  ') {
@@ -345,13 +367,15 @@ function reelCam(hero, shots, u, idx) {
   return drift(lerpCam(hero, next, k), u, idx + 1);
 }
 
-function drawScene(t, opts) {
+function drawScene(t, opts, bgImg = null) {
   const dur = opts.duration || 14;
   const seg = Math.min(3, Math.floor(t / 3.5));
   const u = Math.max(0, Math.min(1, (t - seg * 3.5) / 3.5));
   const c = canvas2d();
   c.clearRect(0, 0, W, H);
-  if (hasWorldEngine()) {
+  if (bgImg) {
+    c.drawImage(bgImg, 0, 0, W, H);
+  } else if (hasWorldEngine()) {
     const cam = sceneCam(world.hero, world.shots, seg, u);
     worldPresentFn().call(world, 2.0 + t, cam);
     c.drawImage(world.canvas, 0, 0, W, H);
@@ -370,7 +394,7 @@ function drawScene(t, opts) {
   return cv.toDataURL('image/jpeg', 0.94);
 }
 
-function overlayReelScene(t, opts) {
+function overlayReelScene(t, opts, bgImg = null) {
   const seg = opts.seg || 0;
   const totalWorlds = opts.totalWorlds || 8;
   const padW = String(totalWorlds).padStart(2, '0');
@@ -381,7 +405,9 @@ function overlayReelScene(t, opts) {
   const u = Math.max(0, Math.min(1, (t - start) / segSec));
   const c = canvas2d();
   c.clearRect(0, 0, W, H);
-  if (hasWorldEngine()) {
+  if (bgImg) {
+    c.drawImage(bgImg, 0, 0, W, H);
+  } else if (hasWorldEngine()) {
     const cam = reelCam(world.hero, world.shots, u, seg);
     worldPresentFn().call(world, 2.5 + t * 0.9 + seg * 0.7, cam);
     c.drawImage(world.canvas, 0, 0, W, H);
@@ -411,12 +437,13 @@ function overlayReelScene(t, opts) {
   c.fillRect(64, H - 248, 4, 108);
   c.font = '600 14px "Avenir Next",Arial,sans-serif';
   c.fillStyle = shade(accent, 0.28);
+  const isPoly = isPolyOpts(opts);
   const isIso = isIsoOpts(opts);
   const isBmp = isBitmapOpts(opts);
-  const unitUpper = isIso ? 'CITY' : 'WORLD';
+  const unitUpper = isPoly ? 'SCENARIO' : (isIso ? 'CITY' : 'WORLD');
   tracked(
     c,
-    `${unitUpper} ${opts.index} / ${padW}  ·  ${opts.tag || (isIso ? 'SIMCITY 2000 ISO' : (isBmp ? 'HD-2D BITMAP' : 'VOXEL STUDY'))}`,
+    `${unitUpper} ${opts.index} / ${padW}  ·  ${opts.tag || (isPoly ? 'POLY-GRAPHIC' : (isIso ? 'SIMCITY 2000 ISO' : (isBmp ? 'HD-2D BITMAP' : 'VOXEL STUDY')))}`,
     86,
     H - 226,
     2.6
@@ -478,13 +505,21 @@ function drawIntro(t, opts) {
   c.fillStyle = 'rgba(255,255,255,0.7)';
   const totalWorlds = opts.totalWorlds || (opts.sceneNames ? opts.sceneNames.length : 8);
   const reelSec = Math.round(opts.reelDuration || 32);
+  const isMix = isMixOpts(opts);
+  const isPoly = isPolyOpts(opts);
   const isIso = isIsoOpts(opts);
   const isBmp = isBitmapOpts(opts);
   const modeSuffix = opts.runMode ? `  ·  ${String(opts.runMode).toUpperCase()} MODE` : '';
-  const unitPluralUpper = isIso ? (totalWorlds === 1 ? 'CITY' : 'CITIES') : (totalWorlds === 1 ? 'WORLD' : 'WORLDS');
-  const eyebrowKind = isIso
-    ? 'AUTONOMOUS SIMCITY 2000 ISOMETRIC STUDY'
-    : (isBmp ? 'AUTONOMOUS HD-2D BITMAP STUDY' : 'AUTONOMOUS VOXEL SCENE STUDY');
+  const unitPluralUpper = isPoly
+    ? (totalWorlds === 1 ? 'SCENARIO' : 'SCENARIOS')
+    : (isIso ? (totalWorlds === 1 ? 'CITY' : 'CITIES') : (totalWorlds === 1 ? 'WORLD' : 'WORLDS'));
+  const eyebrowKind = isMix
+    ? 'AUTONOMOUS ALL-STYLES GRAPHIC MIX'
+    : (isPoly
+      ? 'AUTONOMOUS POLY-GRAPHIC STUDY'
+      : (isIso
+        ? 'AUTONOMOUS SIMCITY 2000 ISOMETRIC STUDY'
+        : (isBmp ? 'AUTONOMOUS HD-2D BITMAP STUDY' : 'AUTONOMOUS VOXEL SCENE STUDY')));
   tracked(
     c,
     `${eyebrowKind}  ·  ${totalWorlds} ${unitPluralUpper}${modeSuffix}`,
@@ -495,22 +530,32 @@ function drawIntro(t, opts) {
   c.font = '700 96px "Avenir Next","Helvetica Neue",Arial,sans-serif';
   c.fillStyle = '#ffffff';
   c.fillText(
-    isIso ? `${totalWorlds} ${totalWorlds === 1 ? 'City' : 'Cities'}.` : `${totalWorlds} Worlds.`,
+    isPoly
+      ? `${totalWorlds} ${totalWorlds === 1 ? 'Scenario' : 'Scenarios'}.`
+      : (isIso ? `${totalWorlds} ${totalWorlds === 1 ? 'City' : 'Cities'}.` : `${totalWorlds} Worlds.`),
     116,
     330
   );
   c.fillStyle = shade(opts.accent || '#f5cd7e', 0.12);
   c.fillText(
-    isIso ? 'One SimCity 2000 Benchmark.' : (isBmp ? 'One Bitmap Benchmark.' : 'One Voxel Benchmark.'),
+    isMix
+      ? 'All-Styles Graphic Mix.'
+      : (isPoly
+        ? 'One Poly-Graphic Benchmark.'
+        : (isIso ? 'One SimCity 2000 Benchmark.' : (isBmp ? 'One Bitmap Benchmark.' : 'One Voxel Benchmark.'))),
     116,
     438
   );
   c.font = '500 24px "Avenir Next",Arial,sans-serif';
   c.fillStyle = 'rgba(255,255,255,0.78)';
   c.fillText(
-    isIso
-      ? `${reelSec} seconds through ${totalWorlds} handcrafted, single-file isometric pixel-art ${totalWorlds === 1 ? 'city' : 'cities'}.`
-      : `${reelSec} seconds through ${totalWorlds} handcrafted, single-file ${isBmp ? 'HD-2D bitmap' : 'voxel'} worlds.`,
+    isMix
+      ? `${reelSec} seconds spanning Voxels, SimCity Iso, HD-2D, GLSL SDF, SVG, Watercolor, PBR & more.`
+      : (isPoly
+        ? `${reelSec} seconds through ${totalWorlds} handcrafted, single-file multi-stack graphic scenarios.`
+        : (isIso
+          ? `${reelSec} seconds through ${totalWorlds} handcrafted, single-file isometric pixel-art ${totalWorlds === 1 ? 'city' : 'cities'}.`
+          : `${reelSec} seconds through ${totalWorlds} handcrafted, single-file ${isBmp ? 'HD-2D bitmap' : 'voxel'} worlds.`)),
     122,
     506
   );
@@ -530,8 +575,11 @@ function drawIntro(t, opts) {
   const tot = opts.totals || {};
   c.font = '600 18px "Avenir Next",Arial,sans-serif';
   c.fillStyle = 'rgba(255,255,255,0.8)';
+  const firstIntroMetric = isPoly
+    ? (Number(tot.rendered_voxels || 0) > 0 ? `${fmt(tot.rendered_voxels)} elements  ·  ` : `${totalWorlds} graphic scenarios  ·  `)
+    : `${fmt(tot.rendered_voxels || 0)} ${isIso ? 'iso px' : (isBmp ? 'bitmap px' : 'voxels')}  ·  `;
   c.fillText(
-    `${fmt(tot.rendered_voxels || 0)} ${isIso ? 'iso px' : (isBmp ? 'bitmap px' : 'voxels')}  ·  ${fmt(tot.output_tokens || 0)} output tokens  ·  ${Number(tot.model_tok_s_per_agent || 0).toFixed(1)} tok/s/agent  ·  ${Number(tot.parallel_tok_s || 0).toFixed(1)} tok/s parallel  ·  0 errors`,
+    `${firstIntroMetric}${fmt(tot.output_tokens || 0)} output tokens  ·  ${Number(tot.model_tok_s_per_agent || 0).toFixed(1)} tok/s/agent  ·  ${Number(tot.parallel_tok_s || 0).toFixed(1)} tok/s parallel  ·  0 errors`,
     122, 610
   );
   // world list chips
@@ -579,14 +627,17 @@ function drawOutro(t, opts) {
   c.font = '600 17px "Avenir Next",Arial,sans-serif';
   c.fillStyle = 'rgba(255,255,255,0.7)';
   tracked(c, 'THE FULL COLLECTION', 122, 186, 3.2);
+  const isPoly = isPolyOpts(opts);
   const isIso = isIsoOpts(opts);
   const isBmp = isBitmapOpts(opts);
   c.font = '700 86px "Avenir Next","Helvetica Neue",Arial,sans-serif';
   c.fillStyle = '#ffffff';
   c.fillText(
-    isIso
-      ? `${totalWorlds} ${totalWorlds === 1 ? 'city' : 'cities'}, built end to end.`
-      : `${totalWorlds} worlds, built end to end.`,
+    isPoly
+      ? `${totalWorlds} ${totalWorlds === 1 ? 'scenario' : 'scenarios'}, built end to end.`
+      : (isIso
+        ? `${totalWorlds} ${totalWorlds === 1 ? 'city' : 'cities'}, built end to end.`
+        : `${totalWorlds} worlds, built end to end.`),
     116,
     306
   );
@@ -595,7 +646,9 @@ function drawOutro(t, opts) {
   c.fillText(`A high-res contact sheet, ${totalWorlds} 14-second showcases and a reproducible benchmark corpus.`, 122, 368);
   const tot = opts.totals || {};
   const stats = [
-    [fmt(tot.rendered_voxels || 0), isIso ? 'ISOMETRIC PIXELS' : (isBmp ? 'BITMAP PIXELS' : 'RENDERED VOXELS')],
+    isPoly && !Number(tot.rendered_voxels || 0)
+      ? [String(totalWorlds), 'GRAPHIC SCENARIOS']
+      : [fmt(tot.rendered_voxels || 0), isPoly ? 'RENDERED ELEMENTS' : (isIso ? 'ISOMETRIC PIXELS' : (isBmp ? 'BITMAP PIXELS' : 'RENDERED VOXELS'))],
     [fmt(tot.output_tokens || 0), 'OUTPUT TOKENS'],
     [`${Number(tot.parallel_tok_s || 0).toFixed(1)} tok/s`, 'PARALLEL THROUGHPUT'],
     ['0', 'BROWSER ERRORS'],
@@ -645,5 +698,22 @@ window.__filmFrame = function (frameIndex, opts) {
   if (opts.mode === 'intro') return drawIntro(t, opts);
   if (opts.mode === 'outro') return drawOutro(t, opts);
   throw new Error('Unknown film mode ' + opts.mode);
+};
+window.__filmFrameWithBg = function (frameIndex, opts, bgDataUrl) {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => {
+      try {
+        const t = frameIndex / FPS;
+        if (opts.mode === 'scene') resolve(drawScene(t, opts, img));
+        else if (opts.mode === 'reel-scene') resolve(overlayReelScene(t, opts, img));
+        else resolve(window.__filmFrame(frameIndex, opts));
+      } catch (err) {
+        reject(err);
+      }
+    };
+    img.onerror = (e) => reject(e);
+    img.src = bgDataUrl;
+  });
 };
 })();

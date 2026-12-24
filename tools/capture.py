@@ -72,6 +72,7 @@ def _detect_api(page):
           if (window.world && typeof window.world.capture === 'function') return 'world';
           if (window.__VOXEL_ANIM__) return 'anim';
           if (window.__VOXEL_BENCH__) return 'bench';
+          if (window.__POLY_BENCH__) return 'poly';
           return 'generic';
         }"""
     )
@@ -80,7 +81,7 @@ def _detect_api(page):
 def _hide_hud(page):
     page.evaluate(
         """() => {
-          for (const h of [window.__VOXEL_ANIM__, window.__VOXEL_BENCH__, window.world]) {
+          for (const h of [window.__VOXEL_ANIM__, window.__VOXEL_BENCH__, window.__POLY_BENCH__, window.world]) {
             try { if (h && typeof h.setHudVisible === 'function') h.setHudVisible(false); } catch (_) {}
           }
         }"""
@@ -120,7 +121,9 @@ def capture(ids, make_strips=False, t=2.0, width=1920, height=1080, root=ROOT):
                       (window.world && window.world.ready === true) ||
                       (window.__VOXEL_ANIM__ && window.__VOXEL_ANIM__.ready === true) ||
                       (window.__VOXEL_BENCH__ && window.__VOXEL_BENCH__.ready === true) ||
-                      document.querySelector('canvas')
+                      (window.__POLY_BENCH__ && window.__POLY_BENCH__.ready === true) ||
+                      document.querySelector('canvas') ||
+                      document.querySelector('svg')
                     )""",
                     timeout=45000,
                 )
@@ -154,14 +157,35 @@ def capture(ids, make_strips=False, t=2.0, width=1920, height=1080, root=ROOT):
                         raise AssertionError(f"hero frame is blank (stddev {sd:.2f})")
                     hero.save(heroes_dir / f"{name}.png")
                     hero.resize((1600, 900), Image.Resampling.LANCZOS).save(heroes_dir / f"{name}.jpg", quality=94)
+                    # Capture 2 additional distinct views for animated 3-frame contact-sheet.gif
+                    extra_frames = []
+                    if is_anim:
+                        for bt in (t + 2.4, t + 5.2):
+                            extra_frames.append(decode(page.evaluate("([t,cam])=>world.capture(t,cam,'image/png')", [bt, info["hero"]])))
+                    else:
+                        cam_shots = list(info.get("shots") or [])
+                        hero_cam = list(info["hero"]) if isinstance(info.get("hero"), list) else None
+                        alt_cams = cam_shots[:2]
+                        if len(alt_cams) < 2 and hero_cam and len(hero_cam) >= 6:
+                            for yaw_off in (45, -45):
+                                if len(alt_cams) >= 2:
+                                    break
+                                rot_cam = list(hero_cam)
+                                rot_cam[4] = (float(rot_cam[4]) + yaw_off) % 360.0
+                                alt_cams.append(rot_cam)
+                        for ci, cam in enumerate(alt_cams[:2], 1):
+                            extra_frames.append(
+                                decode(page.evaluate("([t,cam])=>world.capture(t,cam,'image/png')", [t + ci * 1.4, cam]))
+                            )
+                    for fi, fimg in enumerate(extra_frames[:2], 2):
+                        fimg.resize((1600, 900), Image.Resampling.LANCZOS).save(heroes_dir / f"{name}-f{fi}.jpg", quality=92)
                     if make_strips:
-                        frames = [hero]
-                        if is_anim:
-                            for bt in (t + 2.2, t + 4.8, t + 7.5):
-                                frames.append(decode(page.evaluate("([t,cam])=>world.capture(t,cam,'image/png')", [bt, info["hero"]])))
-                        else:
-                            for cam in (info.get("shots") or [])[:3]:
-                                frames.append(decode(page.evaluate("([t,cam])=>world.capture(t,cam,'image/png')", [t, cam])))
+                        frames = [hero] + extra_frames
+                        if len(frames) < 4:
+                            if is_anim:
+                                frames.append(decode(page.evaluate("([t,cam])=>world.capture(t,cam,'image/png')", [t + 7.5, info["hero"]])))
+                            elif len(info.get("shots") or []) >= 3:
+                                frames.append(decode(page.evaluate("([t,cam])=>world.capture(t,cam,'image/png')", [t, info["shots"][2]])))
                         strip = Image.new("RGB", (1920, 1080), "#080b12")
                         for j, img in enumerate(frames[:4]):
                             strip.paste(img.resize((960, 540), Image.Resampling.LANCZOS), ((j % 2) * 960, (j // 2) * 540))
@@ -173,20 +197,23 @@ def capture(ids, make_strips=False, t=2.0, width=1920, height=1080, root=ROOT):
                         """() => {
                           const va = window.__VOXEL_ANIM__ || {};
                           const vb = window.__VOXEL_BENCH__ || {};
+                          const pb = window.__POLY_BENCH__ || {};
                           const w = window.world || {};
                           const m = (va.meta && typeof va.meta === 'object') ? va.meta
                             : ((vb.meta && typeof vb.meta === 'object') ? vb.meta
-                              : ((w.meta && typeof w.meta === 'object') ? w.meta : {}));
+                              : ((pb.meta && typeof pb.meta === 'object') ? pb.meta
+                                : ((w.meta && typeof w.meta === 'object') ? w.meta : {})));
                           const shots = Array.isArray(va.shots) ? va.shots
                             : (Array.isArray(vb.shots) ? vb.shots
-                              : (Array.isArray(w.shots) ? w.shots : []));
-                          const count = Number(va.count || vb.count || w.count || 0) || 0;
+                              : (Array.isArray(pb.shots) ? pb.shots
+                                : (Array.isArray(w.shots) ? w.shots : [])));
+                          const count = Number(va.count || vb.count || pb.count || w.count || 0) || 0;
                           return {
                             count,
                             shots,
                             duration: Number(va.duration || 8) || 8,
                             hasSetTime: typeof va.setTime === 'function',
-                            hasSetShot: typeof vb.setShot === 'function' || typeof w.setShot === 'function',
+                            hasSetShot: typeof vb.setShot === 'function' || typeof pb.setShot === 'function' || typeof w.setShot === 'function',
                             meta: {
                               title: m.title || '',
                               subtitle: m.subtitle || '',
@@ -220,32 +247,91 @@ def capture(ids, make_strips=False, t=2.0, width=1920, height=1080, root=ROOT):
                         raise AssertionError(f"hero frame is blank (stddev {sd:.2f})")
                     hero.save(heroes_dir / f"{name}.png")
                     hero.resize((1600, 900), Image.Resampling.LANCZOS).save(heroes_dir / f"{name}.jpg", quality=94)
-                    if make_strips:
-                        frames = [hero]
-                        n_shots = len(info["shots"])
-                        if is_anim or raw_info.get("hasSetTime"):
-                            if raw_info.get("hasSetTime"):
-                                dur = float(raw_info.get("duration") or 8.0)
-                                for frac in (0.34, 0.62, 0.88):
-                                    page.evaluate("(ts) => window.__VOXEL_ANIM__.setTime(ts)", round(dur * frac, 2))
-                                    page.wait_for_timeout(140)
-                                    frames.append(Image.open(io.BytesIO(page.screenshot(type="png"))).convert("RGB"))
+                    # Capture 2 additional distinct views/moments for animated 3-frame contact-sheet.gif
+                    extra_frames = []
+                    n_shots = len(info["shots"])
+                    if is_anim or raw_info.get("hasSetTime"):
+                        if raw_info.get("hasSetTime"):
+                            dur = float(raw_info.get("duration") or 8.0)
+                            for frac in (0.45, 0.80):
+                                page.evaluate("(ts) => window.__VOXEL_ANIM__.setTime(ts)", round(dur * frac, 2))
+                                page.wait_for_timeout(140)
+                                extra_frames.append(Image.open(io.BytesIO(page.screenshot(type="png"))).convert("RGB"))
+                        else:
+                            for _ in range(2):
+                                page.wait_for_timeout(850)
+                                extra_frames.append(Image.open(io.BytesIO(page.screenshot(type="png"))).convert("RGB"))
+                    elif raw_info.get("hasSetShot") and n_shots > 1:
+                        for idx in (1, 2 % n_shots if n_shots >= 2 else 1):
+                            page.evaluate(
+                                """(i) => {
+                                  const vb = window.__VOXEL_BENCH__;
+                                  const pb = window.__POLY_BENCH__;
+                                  const w = window.world;
+                                  if (vb && typeof vb.setShot === 'function') vb.setShot(i);
+                                  else if (pb && typeof pb.setShot === 'function') pb.setShot(i);
+                                  else if (w && typeof w.setShot === 'function') w.setShot(i);
+                                }""",
+                                idx,
+                            )
+                            page.wait_for_timeout(260)
+                            extra_frames.append(Image.open(io.BytesIO(page.screenshot(type="png"))).convert("RGB"))
+                        page.evaluate(
+                            """() => {
+                              const vb = window.__VOXEL_BENCH__;
+                              const pb = window.__POLY_BENCH__;
+                              const w = window.world;
+                              if (vb && typeof vb.setShot === 'function') vb.setShot(0);
+                              else if (pb && typeof pb.setShot === 'function') pb.setShot(0);
+                              else if (w && typeof w.setShot === 'function') w.setShot(0);
+                            }"""
+                        )
+                    else:
+                        has_webgl = bool(
+                            page.evaluate(
+                                """() => {
+                                  const c = document.querySelector('canvas');
+                                  if (!c) return false;
+                                  try {
+                                    return Boolean(c.getContext('webgl2') || c.getContext('webgl'));
+                                  } catch (_) { return false; }
+                                }"""
+                            )
+                        )
+                        canvas_loc = page.locator("canvas")
+                        cbox = canvas_loc.first.bounding_box() if (has_webgl and canvas_loc.count() > 0) else None
+                        for drag_dx in (190, -360):
+                            if cbox:
+                                cx = cbox["x"] + cbox["width"] * 0.5
+                                cy = cbox["y"] + cbox["height"] * 0.5
+                                page.mouse.move(cx, cy)
+                                page.mouse.down()
+                                page.mouse.move(cx + drag_dx, cy - 18, steps=8)
+                                page.mouse.up()
+                                page.wait_for_timeout(420)
                             else:
-                                for _ in range(3):
-                                    page.wait_for_timeout(650)
-                                    frames.append(Image.open(io.BytesIO(page.screenshot(type="png"))).convert("RGB"))
-                        elif raw_info.get("hasSetShot") and n_shots > 1:
-                            for idx in range(1, min(4, n_shots)):
+                                page.wait_for_timeout(950)
+                            extra_frames.append(Image.open(io.BytesIO(page.screenshot(type="png"))).convert("RGB"))
+                    for fi, fimg in enumerate(extra_frames[:2], 2):
+                        fimg.resize((1600, 900), Image.Resampling.LANCZOS).save(heroes_dir / f"{name}-f{fi}.jpg", quality=92)
+                    if make_strips:
+                        frames = [hero] + extra_frames
+                        if len(frames) < 4:
+                            if raw_info.get("hasSetShot") and n_shots >= 4:
                                 page.evaluate(
-                                    """(i) => {
+                                    """() => {
                                       const vb = window.__VOXEL_BENCH__;
+                                      const pb = window.__POLY_BENCH__;
                                       const w = window.world;
-                                      if (vb && typeof vb.setShot === 'function') vb.setShot(i);
-                                      else if (w && typeof w.setShot === 'function') w.setShot(i);
-                                    }""",
-                                    idx,
+                                      if (vb && typeof vb.setShot === 'function') vb.setShot(3);
+                                      else if (pb && typeof pb.setShot === 'function') pb.setShot(3);
+                                      else if (w && typeof w.setShot === 'function') w.setShot(3);
+                                    }"""
                                 )
                                 page.wait_for_timeout(250)
+                                frames.append(Image.open(io.BytesIO(page.screenshot(type="png"))).convert("RGB"))
+                            else:
+                                page.wait_for_timeout(650)
                                 frames.append(Image.open(io.BytesIO(page.screenshot(type="png"))).convert("RGB"))
                         strip = Image.new("RGB", (1920, 1080), "#080b12")
                         for j, img in enumerate(frames[:4]):

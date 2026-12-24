@@ -28,7 +28,7 @@ def main():
     if DEST.exists():
         shutil.rmtree(DEST)
     DEST.mkdir(parents=True)
-    for f in ["AGENTS.md", "README.md", "RUN.md", "index.html", "benchmark-stats.json", "contact-sheet.png", "highlight-reel.mp4", ".gitignore"]:
+    for f in ["AGENTS.md", "README.md", "RUN.md", "index.html", "benchmark-stats.json", "contact-sheet.png", "contact-sheet.gif", "highlight-reel.mp4", ".gitignore"]:
         copy(ROOT / f, DEST / f)
     copy(ROOT / "START.md", DEST / "START.md")
     copy(ROOT / "docs", DEST / "docs")

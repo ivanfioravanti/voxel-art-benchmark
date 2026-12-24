@@ -99,8 +99,11 @@ def capture_scene(b, url, name, title, t=2.0, width=1600, height=900, out=None, 
     page.wait_for_function(
         """() => Boolean(
           (window.world && window.world.ready === true) ||
+          (window.__VOXEL_ANIM__ && window.__VOXEL_ANIM__.ready === true) ||
           (window.__VOXEL_BENCH__ && window.__VOXEL_BENCH__.ready === true) ||
-          document.querySelector('canvas')
+          (window.__POLY_BENCH__ && window.__POLY_BENCH__.ready === true) ||
+          document.querySelector('canvas') ||
+          document.querySelector('svg')
         )""",
         timeout=45000,
     )
@@ -129,22 +132,29 @@ def capture_scene(b, url, name, title, t=2.0, width=1600, height=900, out=None, 
         page.evaluate(
             """() => {
               const vb = window.__VOXEL_BENCH__ || {};
+              const pb = window.__POLY_BENCH__ || {};
+              const va = window.__VOXEL_ANIM__ || {};
               const w = window.world || {};
-              try { if (typeof vb.setHudVisible === 'function') vb.setHudVisible(false); } catch (_) {}
-              try { if (typeof w.setHudVisible === 'function') w.setHudVisible(false); } catch (_) {}
+              for (const h of [va, vb, pb, w]) {
+                try { if (typeof h.setHudVisible === 'function') h.setHudVisible(false); } catch (_) {}
+              }
             }"""
         )
         page.wait_for_timeout(180)
         info = page.evaluate(
             """() => {
               const vb = window.__VOXEL_BENCH__ || {};
+              const pb = window.__POLY_BENCH__ || {};
+              const va = window.__VOXEL_ANIM__ || {};
               const w = window.world || {};
-              const m = (vb.meta && typeof vb.meta === 'object') ? vb.meta
-                : ((w.meta && typeof w.meta === 'object') ? w.meta : {});
+              const m = (va.meta && typeof va.meta === 'object') ? va.meta
+                : ((vb.meta && typeof vb.meta === 'object') ? vb.meta
+                  : ((pb.meta && typeof pb.meta === 'object') ? pb.meta
+                    : ((w.meta && typeof w.meta === 'object') ? w.meta : {})));
               const shots = Array.isArray(vb.shots) ? vb.shots
-                : (Array.isArray(w.shots) ? w.shots : []);
-              const hasSetShot = typeof vb.setShot === 'function' || typeof w.setShot === 'function';
-              const count = Number(vb.count || w.count || 0) || 0;
+                : (Array.isArray(pb.shots) ? pb.shots : (Array.isArray(w.shots) ? w.shots : []));
+              const hasSetShot = typeof vb.setShot === 'function' || typeof pb.setShot === 'function' || typeof w.setShot === 'function';
+              const count = Number(va.count || vb.count || pb.count || w.count || 0) || 0;
               return { count, shotCount: shots.length, hasSetShot, meta: m };
             }"""
         )

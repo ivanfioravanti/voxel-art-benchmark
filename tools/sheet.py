@@ -145,10 +145,115 @@ def compute_geometry(n, width=3840):
     }
 
 
-def render_sheet(stats_path=None, heroes_dir=None, out_path=None, width=3840):
+def _load_scene_frames(heroes_dir, scene_id, run_root, count=3):
+    """Load up to `count` distinct views (hero + alternate angles/beats) for animated contact-sheet GIF."""
+    heroes_dir = Path(heroes_dir)
+    run_root = Path(run_root)
+    hero_path = heroes_dir / f"{scene_id}.png"
+    if not hero_path.exists():
+        hero_path = heroes_dir / f"{scene_id}.jpg"
+    if not hero_path.exists():
+        raise FileNotFoundError(f"Missing hero capture: {heroes_dir / (scene_id + '.png')}")
+    hero = Image.open(hero_path).convert("RGB")
+    frames = [hero]
+
+    # 1) Dedicated multi-view captures from tools/capture.py (<scene>-f2.jpg, <scene>-f3.jpg)
+    for fi in range(2, count + 1):
+        for ext in (".jpg", ".png"):
+            cand = heroes_dir / f"{scene_id}-f{fi}{ext}"
+            if cand.is_file():
+                try:
+                    frames.append(Image.open(cand).convert("RGB"))
+                    break
+                except Exception:
+                    pass
+
+    # 2) Fallback: agent preview multi-shot captures (.captures/agents/<scene>/shot1..2)
+    if len(frames) < count:
+        agent_dir = run_root / ".captures" / "agents" / scene_id
+        for si in (1, 2, 3):
+            if len(frames) >= count:
+                break
+            for ext in (".png", ".jpg"):
+                cand = agent_dir / f"shot{si}{ext}"
+                if cand.is_file():
+                    try:
+                        frames.append(Image.open(cand).convert("RGB"))
+                        break
+                    except Exception:
+                        pass
+
+    # 3) Fallback: slice quadrants from 2x2 strip image if present
+    if len(frames) < count:
+        for strip_cand in (
+            heroes_dir / f"{scene_id}-strip.jpg",
+            run_root / ".captures" / "agents" / scene_id / "strip.jpg",
+        ):
+            if strip_cand.is_file():
+                try:
+                    strip = Image.open(strip_cand).convert("RGB")
+                    sw, sh = strip.size
+                    hw, hh = sw // 2, sh // 2
+                    for box in ((hw, 0, sw, hh), (0, hh, hw, sh), (hw, hh, sw, sh)):
+                        if len(frames) >= count:
+                            break
+                        frames.append(strip.crop(box))
+                    break
+                except Exception:
+                    pass
+
+    while len(frames) < count:
+        frames.append(hero)
+    return frames[:count]
+
+
+def _draw_tile_image(canvas_img, canvas_draw, tile_img, x, y, tile_w, tile_h, accent, index_label, compact, frame_idx=None, frame_total=3):
+    card, _ = rounded_image(tile_img, (tile_w, tile_h), 20)
+    canvas_img.alpha_composite(card, (x, y))
+    canvas_draw.rounded_rectangle((x, y, x + tile_w - 1, y + tile_h - 1), radius=20, outline=OUTLINE, width=2)
+
+    badge_w = 56 if compact else 62
+    badge_h = 34 if compact else 40
+    badge = Image.new("RGBA", (badge_w, badge_h), (0, 0, 0, 0))
+    bd = ImageDraw.Draw(badge)
+    bd.rounded_rectangle((0, 0, badge_w - 1, badge_h - 1), radius=10, fill=(7, 10, 16, 178))
+    bd.rounded_rectangle((0, 0, badge_w - 1, badge_h - 1), radius=10, outline=(255, 255, 255, 46), width=1)
+    bd.text((13 if compact else 16, 6 if compact else 8), index_label, font=din(19 if compact else 23), fill=accent)
+    canvas_img.alpha_composite(badge, (x + 14, y + 14))
+
+    if frame_idx is not None and frame_total > 1:
+        dot_r = 4 if compact else 5
+        dot_gap = 12 if compact else 15
+        pill_w = 18 + dot_gap * (frame_total - 1) + dot_r * 2
+        pill_h = 22 if compact else 26
+        pill = Image.new("RGBA", (pill_w, pill_h), (0, 0, 0, 0))
+        pd = ImageDraw.Draw(pill)
+        pd.rounded_rectangle((0, 0, pill_w - 1, pill_h - 1), radius=pill_h // 2, fill=(7, 10, 16, 176))
+        pd.rounded_rectangle((0, 0, pill_w - 1, pill_h - 1), radius=pill_h // 2, outline=(255, 255, 255, 42), width=1)
+        cy_dot = pill_h // 2
+        for di in range(frame_total):
+            cx_dot = 9 + dot_r + di * dot_gap
+            fill_col = accent + (255,) if di == frame_idx else (255, 255, 255, 76)
+            pd.ellipse((cx_dot - dot_r, cy_dot - dot_r, cx_dot + dot_r, cy_dot + dot_r), fill=fill_col)
+        canvas_img.alpha_composite(pill, (x + tile_w - pill_w - 14, y + 14))
+
+    canvas_draw.rounded_rectangle((x + 16, y + tile_h - 10, x + 16 + (64 if compact else 86), y + tile_h - 6), radius=2, fill=accent)
+
+
+def render_sheet(
+    stats_path=None,
+    heroes_dir=None,
+    out_path=None,
+    width=3840,
+    gif=True,
+    gif_out_path=None,
+    gif_width=1600,
+    gif_duration_ms=1500,
+):
     stats_path = Path(stats_path) if stats_path else ROOT / "benchmark-stats.json"
     heroes_dir = Path(heroes_dir) if heroes_dir else HEROES
     out_path = Path(out_path) if out_path else ROOT / "contact-sheet.png"
+    run_root = stats_path.parent
 
     s = json.loads(stats_path.read_text(encoding="utf-8"))
     totals = s["totals"]
@@ -179,13 +284,29 @@ def render_sheet(stats_path=None, heroes_dir=None, out_path=None, width=3840):
     prompt_style = (s.get("prompt_style") or catalog.DEFAULT_PROMPT_STYLE).strip().lower()
     prompt_badge = f"  ·  {prompt_style.upper()} PROMPTS" if prompt_style != "standard" else ""
     run_cfg = catalog.load_run_config(stats_path.parent)
+    raw_track = str(s.get("track") or run_cfg.get("track") or "").strip().lower()
+    is_mix = raw_track == "mix" or ("graphic mix" in str(s.get("benchmark") or "").lower())
+    is_poly = (
+        not is_mix
+        and (
+            raw_track == "poly"
+            or catalog.is_graphic_world(run_cfg=s)
+            or catalog.is_graphic_world(run_cfg=run_cfg)
+            or ("poly-graphic" in str(s.get("benchmark") or "").lower())
+        )
+    )
+    is_graphic_run = is_mix or is_poly
     is_iso = (
-        catalog.is_iso_world(run_cfg=s)
-        or catalog.is_iso_world(run_cfg=run_cfg)
-        or ("isometric" in str(s.get("benchmark") or "").lower())
+        not is_graphic_run
+        and (
+            catalog.is_iso_world(run_cfg=s)
+            or catalog.is_iso_world(run_cfg=run_cfg)
+            or ("isometric" in str(s.get("benchmark") or "").lower())
+        )
     )
     is_bitmap = (
-        not is_iso
+        not is_graphic_run
+        and not is_iso
         and (
             catalog.is_bitmap_world(run_cfg=s)
             or catalog.is_bitmap_world(run_cfg=run_cfg)
@@ -194,31 +315,41 @@ def render_sheet(stats_path=None, heroes_dir=None, out_path=None, width=3840):
     )
     is_pixel_run = is_bitmap or is_iso
     is_anim = (
-        not is_pixel_run
+        not is_graphic_run
+        and not is_pixel_run
         and (
             catalog.is_animation_world(run_cfg=s)
             or catalog.is_animation_world(run_cfg=run_cfg)
         )
     )
-    run_track = s.get("track") or run_cfg.get("track") or ("iso" if is_iso else ("bitmap" if is_bitmap else ("animation" if is_anim else "art")))
-    run_kind = "iso" if is_iso else ("bitmap" if is_bitmap else ("animation" if is_anim else "art"))
+    run_track = raw_track or ("mix" if is_mix else ("poly" if is_poly else ("iso" if is_iso else ("bitmap" if is_bitmap else ("animation" if is_anim else "art")))))
+    run_kind = "graphic" if is_graphic_run else ("iso" if is_iso else ("bitmap" if is_bitmap else ("animation" if is_anim else "art")))
     bench_title = s.get("benchmark") or catalog.benchmark_title(n, track=run_track, kind=run_kind)
     eyebrow_study = (
-        "AUTONOMOUS SIMCITY 2000 ISOMETRIC STUDY"
-        if is_iso
+        "AUTONOMOUS ALL-STYLES GRAPHIC MIX"
+        if is_mix
         else (
-            "AUTONOMOUS HD-2D BITMAP STUDY"
-            if is_bitmap
-            else ("AUTONOMOUS VOXEL ANIMATION STUDY" if is_anim else "AUTONOMOUS VOXEL SCENE STUDY")
+            "AUTONOMOUS POLY-GRAPHIC STUDY"
+            if is_poly
+            else (
+                "AUTONOMOUS SIMCITY 2000 ISOMETRIC STUDY"
+                if is_iso
+                else (
+                    "AUTONOMOUS HD-2D BITMAP STUDY"
+                    if is_bitmap
+                    else ("AUTONOMOUS VOXEL ANIMATION STUDY" if is_anim else "AUTONOMOUS VOXEL SCENE STUDY")
+                )
+            )
         )
     )
 
     # ---------------- header
+    unit_hdr = "SCENARIOS" if is_graphic_run else ("CITIES" if is_iso else "WORLDS")
     tracked(
         draw,
         MX,
         72,
-        f"{eyebrow_study}  /  {n} WORLDS  ·  {parallel_agents} PARALLEL AGENTS  ·  {mode.upper()}{prompt_badge}",
+        f"{eyebrow_study}  /  {n} {unit_hdr}  ·  {parallel_agents} PARALLEL AGENTS  ·  {mode.upper()}{prompt_badge}",
         font(18, "demi"),
         (196, 188, 172),
         3.2,
@@ -243,7 +374,7 @@ def render_sheet(stats_path=None, heroes_dir=None, out_path=None, width=3840):
     )
     wall_part = f"{totals.get('agent_team_wall_label', '')} agent wall  ·  " if totals.get("agent_team_wall_label") else ""
     sub = (
-        f"run {s.get('run', '')}  ·  {hw}{hyb_part}{n} standalone {'cities' if is_iso else 'worlds'}  ·  "
+        f"run {s.get('run', '')}  ·  {hw}{hyb_part}{n} standalone {'scenarios' if is_graphic_run else ('cities' if is_iso else 'worlds')}  ·  "
         f"{wall_part}{totals.get('duration_label', '')} end-to-end  ·  {gen}"
     )
     draw.text((MX + 21, 270), fit_text(draw, sub, menlo(17), 2260), font=menlo(17), fill=MUTED)
@@ -255,8 +386,21 @@ def render_sheet(stats_path=None, heroes_dir=None, out_path=None, width=3840):
         + totals.get("browser_errors", 0)
     )
     parallel_rate = totals.get("parallel_tok_s", 0.0)
+    distinct_styles = len({sc.get("style_name") or sc.get("kind") or "art" for sc in scenes})
+    if is_graphic_run:
+        first_stat = (
+            ("RENDERED ELEMENTS", f"{totals.get('rendered_voxels', 0):,}", WHITE)
+            if totals.get("rendered_voxels", 0) > 0
+            else ("GRAPHIC STYLES", f"{distinct_styles}", WHITE)
+        )
+    else:
+        first_stat = (
+            "ISOMETRIC PIXELS" if is_iso else ("BITMAP PIXELS" if is_bitmap else "RENDERED VOXELS"),
+            f"{totals.get('rendered_voxels', 0):,}",
+            WHITE,
+        )
     stat_blocks = [
-        ("ISOMETRIC PIXELS" if is_iso else ("BITMAP PIXELS" if is_bitmap else "RENDERED VOXELS"), f"{totals.get('rendered_voxels', 0):,}", WHITE),
+        first_stat,
         ("OUTPUT TOKENS", f"{totals.get('output_tokens', 0):,}", WHITE),
         ("PARALLEL THROUGHPUT", f"{parallel_rate:.1f} tok/s" if parallel_rate else totals.get("duration_label", "—"), WHITE),
         ("BROWSER ERRORS", f"{err_total}", GREEN if err_total == 0 else (255, 130, 120)),
@@ -289,18 +433,17 @@ def render_sheet(stats_path=None, heroes_dir=None, out_path=None, width=3840):
     sub_start = 15 if compact else 19
     stat_sz = 14 if compact else 17
 
+    tile_placements = []
     for i, scene in enumerate(scenes):
         col = i % cols
         row = i // cols
         x = MX + col * (TILE_W + GAP)
         y = GRID_TOP + row * (TILE_H + CAPTION_H + ROW_GAP)
         accent = rgb(scene.get("accent", "#f2c777"))
-        hero_path = heroes_dir / f"{scene['id']}.png"
-        if not hero_path.exists():
-            hero_path = heroes_dir / f"{scene['id']}.jpg"
-        if not hero_path.exists():
-            raise FileNotFoundError(f"Missing hero capture: {heroes_dir / (scene['id'] + '.png')}")
-        hero = Image.open(hero_path).convert("RGB")
+        scene_frames = _load_scene_frames(heroes_dir, scene["id"], run_root, count=3)
+        hero = scene_frames[0]
+        index_label = scene.get("index", f"{i+1:02d}")
+        tile_placements.append((x, y, accent, index_label, scene_frames))
 
         shadow = Image.new("RGBA", (W, H), (0, 0, 0, 0))
         sd = ImageDraw.Draw(shadow)
@@ -314,20 +457,7 @@ def render_sheet(stats_path=None, heroes_dir=None, out_path=None, width=3840):
         glow2 = glow2.filter(ImageFilter.GaussianBlur(12))
         img.alpha_composite(glow2)
 
-        card, _ = rounded_image(hero, (TILE_W, TILE_H), 20)
-        img.alpha_composite(card, (x, y))
-        draw.rounded_rectangle((x, y, x + TILE_W - 1, y + TILE_H - 1), radius=20, outline=OUTLINE, width=2)
-
-        badge_w = 56 if compact else 62
-        badge_h = 34 if compact else 40
-        badge = Image.new("RGBA", (badge_w, badge_h), (0, 0, 0, 0))
-        bd = ImageDraw.Draw(badge)
-        bd.rounded_rectangle((0, 0, badge_w - 1, badge_h - 1), radius=10, fill=(7, 10, 16, 178))
-        bd.rounded_rectangle((0, 0, badge_w - 1, badge_h - 1), radius=10, outline=(255, 255, 255, 46), width=1)
-        bd.text((13 if compact else 16, 6 if compact else 8), scene.get("index", f"{i+1:02d}"), font=din(19 if compact else 23), fill=accent)
-        img.alpha_composite(badge, (x + 14, y + 14))
-
-        draw.rounded_rectangle((x + 16, y + TILE_H - 10, x + 16 + (64 if compact else 86), y + TILE_H - 6), radius=2, fill=accent)
+        _draw_tile_image(img, draw, hero, x, y, TILE_W, TILE_H, accent, index_label, compact)
 
         cy = y + TILE_H + (12 if compact else 16)
         right_label = f"{scene['iterations']} passes" if scene.get("iterations") else scene.get("duration_label", "")
@@ -338,17 +468,19 @@ def render_sheet(stats_path=None, heroes_dir=None, out_path=None, width=3840):
         if right_label:
             draw.text((x + TILE_W - dw, cy + 5), right_label, font=df, fill=(214, 221, 234))
 
-        line2 = scene.get("subtitle") or " ".join(scene.get("features", []))
+        line2 = scene.get("subtitle") or scene.get("style_name") or " ".join(scene.get("features", []))
+        if is_graphic_run and scene.get("style_name") and scene["style_name"].lower() not in line2.lower():
+            line2 = f"{scene['style_name']} · {line2}" if line2 else scene["style_name"]
         lf = fit_font(draw, line2, lambda sz: font(sz, "regular"), TILE_W - 8, sub_start, 12)
         draw.text((x + 1, cy + (34 if compact else 44)), fit_text(draw, line2, lf, TILE_W - 8), font=lf, fill=(176, 188, 208))
 
         sy = cy + (64 if compact else 80)
         scene_errs = scene.get("console_errors", 0) + scene.get("page_errors", 0) + scene.get("browser_errors", 0)
-        count_lab = ("px" if compact else "bitmap px") if is_pixel_run else ("vox" if compact else "voxels")
-        parts = [
-            (f"{scene.get('rendered_voxels', 0):,}", WHITE, count_lab),
-            (f"{scene.get('output_tokens', 0):,}", WHITE, "tok" if compact else "output tokens"),
-        ]
+        count_lab = ("px" if compact else "bitmap px") if is_pixel_run else ("el" if (is_graphic_run and compact) else ("elements" if is_graphic_run else ("vox" if compact else "voxels")))
+        parts = []
+        if not is_graphic_run or scene.get("rendered_voxels", 0) > 0:
+            parts.append((f"{scene.get('rendered_voxels', 0):,}", WHITE, count_lab))
+        parts.append((f"{scene.get('output_tokens', 0):,}", WHITE, "tok" if compact else "output tokens"))
         if scene.get("model_tok_s"):
             parts.append((f"{scene['model_tok_s']:.1f}", WHITE, "tok/s"))
         parts.append((f"{scene_errs}", GREEN if scene_errs == 0 else (255, 130, 120), "err" if compact else "errors"))
@@ -427,7 +559,7 @@ def render_sheet(stats_path=None, heroes_dir=None, out_path=None, width=3840):
                 ),
             ),
         ),
-        ("DELIVERABLES", f"contact-sheet.png · {n}× showcase.mp4 · highlight-reel.mp4 · benchmark-stats.json"),
+        ("DELIVERABLES", f"contact-sheet.png · contact-sheet.gif · {n}× showcase.mp4 · highlight-reel.mp4 · benchmark-stats.json"),
         ("GRID", f"{W} × {H} ({cols} × {rows}) · tools/build.py · verify.py · capture.py · stats.py · sheet.py · film.py"),
     ]
     yy = fy + 62
@@ -460,6 +592,43 @@ def render_sheet(stats_path=None, heroes_dir=None, out_path=None, width=3840):
 
     img.convert("RGB").save(out_path, optimize=True)
     print(f"Wrote {out_path} ({out_path.stat().st_size:,} bytes, {W}x{H}, {cols}x{rows} grid for {n} worlds)")
+
+    if gif:
+        gif_path = Path(gif_out_path) if gif_out_path else out_path.with_suffix(".gif")
+        gw = max(640, min(W, int(gif_width or 1600)))
+        gh = max(360, int(round(H * (gw / W))))
+        gif_frames = []
+        for fi in range(3):
+            frame_rgba = img.copy()
+            fdraw = ImageDraw.Draw(frame_rgba)
+            for x, y, accent, index_label, scene_frames in tile_placements:
+                _draw_tile_image(
+                    frame_rgba,
+                    fdraw,
+                    scene_frames[fi],
+                    x,
+                    y,
+                    TILE_W,
+                    TILE_H,
+                    accent,
+                    index_label,
+                    compact,
+                    frame_idx=fi,
+                    frame_total=3,
+                )
+            rgb_small = frame_rgba.convert("RGB").resize((gw, gh), Image.Resampling.LANCZOS)
+            gif_frames.append(rgb_small.quantize(colors=256, method=Image.Quantize.FASTOCTREE, dither=Image.Dither.FLOYDSTEINBERG))
+        gif_frames[0].save(
+            gif_path,
+            save_all=True,
+            append_images=gif_frames[1:],
+            duration=max(300, int(gif_duration_ms or 1500)),
+            loop=0,
+            optimize=True,
+            disposal=2,
+        )
+        print(f"Wrote {gif_path} ({gif_path.stat().st_size:,} bytes, {gw}x{gh}, 3-view animated GIF)")
+
     return out_path
 
 
@@ -469,8 +638,21 @@ def main():
     ap.add_argument("--heroes", default=None)
     ap.add_argument("--out", default=None)
     ap.add_argument("--width", type=int, default=3840)
+    ap.add_argument("--no-gif", action="store_true", help="skip generating 3-view animated contact-sheet.gif")
+    ap.add_argument("--gif-out", default=None, help="optional output path for animated GIF")
+    ap.add_argument("--gif-width", type=int, default=1600, help="pixel width of animated contact-sheet.gif (default: 1600)")
+    ap.add_argument("--gif-duration", type=int, default=1500, help="milliseconds per frame in animated GIF (default: 1500)")
     args = ap.parse_args()
-    render_sheet(args.stats, args.heroes, args.out, width=args.width)
+    render_sheet(
+        args.stats,
+        args.heroes,
+        args.out,
+        width=args.width,
+        gif=not args.no_gif,
+        gif_out_path=args.gif_out,
+        gif_width=args.gif_width,
+        gif_duration_ms=args.gif_duration,
+    )
 
 
 if __name__ == "__main__":

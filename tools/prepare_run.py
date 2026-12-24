@@ -91,16 +91,27 @@ def build_start_md(
     run_kind="art",
 ):
     n = len(world_list)
-    is_bitmap = run_kind == "bitmap" or track == "bitmap"
-    is_iso = run_kind == "iso" or track == "iso"
-    is_anim = run_kind == "animation" or track == "animation"
+    is_mix = track == "mix"
+    is_poly = track == "poly" or run_kind == "graphic"
+    is_bitmap = (not is_mix and not is_poly) and (run_kind == "bitmap" or track == "bitmap")
+    is_iso = (not is_mix and not is_poly) and (run_kind == "iso" or track == "iso")
+    is_anim = (not is_mix and not is_poly) and (run_kind == "animation" or track == "animation")
+    is_scratch_target = mode == "scratch" or is_mix or is_poly
     bench_heading = (
-        f"Fresh {n}-World Isometric 2D Bitmap (SimCity 2000) Benchmark Run"
-        if is_iso
+        f"Fresh {n}-Scenario All-Styles Graphic Mix Benchmark Run"
+        if is_mix
         else (
-            f"Fresh {n}-World HD-2D Bitmap Benchmark Run"
-            if is_bitmap
-            else (f"Fresh {n}-World Voxel Animation Benchmark Run" if is_anim else f"Fresh {n}-World Voxel Benchmark Run")
+            f"Fresh {n}-Scenario Poly-Graphic Multi-Stack Benchmark Run"
+            if is_poly
+            else (
+                f"Fresh {n}-World Isometric 2D Bitmap (SimCity 2000) Benchmark Run"
+                if is_iso
+                else (
+                    f"Fresh {n}-World HD-2D Bitmap Benchmark Run"
+                    if is_bitmap
+                    else (f"Fresh {n}-World Voxel Animation Benchmark Run" if is_anim else f"Fresh {n}-World Voxel Benchmark Run")
+                )
+            )
         )
     )
     ids_line = ", ".join(w["id"] for w in world_list)
@@ -108,7 +119,7 @@ def build_start_md(
     effort_line = f"- **Effort level**: `{effort}`\n" if effort else ""
     badge_note = (
         f"Ensure each world's single-file HTML displays a small, unobtrusive, yet clearly visible badge or label showing the model name (`{model or 'from tools/run.json'}`) and effort level (`{effort or 'from tools/run.json'}`)."
-        if mode != "fixed-engine"
+        if (mode != "fixed-engine" or is_scratch_target)
         else "The shared `src/frame.html` template automatically displays the model name and effort level badge from `tools/run.json` when built via `tools/build.py`."
     )
     prompt_style_notes = {
@@ -134,9 +145,10 @@ def build_start_md(
             "with zero serial warm-up. Do not modify `src/engine.js`, `src/controls.js`, or `src/frame.html`."
         ),
         "hybrid": (
-            "Hybrid AI orchestration on the pinned reference renderer: Phase 0 runs a dedicated **Coordinator** "
-            "model to author `plan/manifest.json` and detailed per-world spatial blueprints (`plan/<world-id>.md`); "
-            f"Phase 1 fans out {parallel_agents} parallel **Worker** agents to build `src/<world-id>.js` from those briefs; "
+            "Hybrid AI orchestration: Phase 0 runs a dedicated **Coordinator** "
+            "model to author `plan/manifest.json` and detailed per-scenario blueprints (`plan/<world-id>.md`); "
+            f"Phase 1 fans out {parallel_agents} parallel **Worker** agents to build "
+            f"`{'<world-id>/index.html' if is_scratch_target else 'src/<world-id>.js'}` from those briefs; "
             "Phase 2 wakes the Coordinator to visually inspect renders, write `plan/review.json`, and trigger targeted revisions."
         ),
     }[mode]
@@ -172,7 +184,7 @@ Read `AGENTS.md` and complete the full benchmark here. Use only this folder as y
 **Do NOT build these {n} worlds sequentially in a single agent loop.** Act as the coordinator and spawn **{parallel_agents} parallel worker agents** (one per world, up to `{parallel_agents}` in flight concurrently):
 
 1. {"Start all parallel workers immediately at `t = 0`." if mode in ("scratch", "fixed-engine") else ("Phase 0: Coordinator authors `plan/manifest.json` + `plan/<world-id>.md`; Phase 1: spawn parallel worker agents; Phase 2: Coordinator reviews rendered previews (`plan/review.json`) and dispatches targeted revisions." if mode == "hybrid" else "Build and verify the shared engine under `src/` first, then immediately spawn all parallel scene-author workers together.")}
-2. Assign each worker strictly one world ID (`<world-id>`). Each worker may ONLY write `{"<world-id>/index.html" if mode == "scratch" else "src/<world-id>.js"}` and `.captures/agents/<world-id>/`.
+2. Assign each worker strictly one world ID (`<world-id>`). Each worker may ONLY write `{"<world-id>/index.html" if is_scratch_target else "src/<world-id>.js"}` and `.captures/agents/<world-id>/`.
 3. Each worker must read `<world-id>/prompt.md`, build and visually verify its world (`python3 tools/verify.py <world-id>`), and write `.captures/agents/<world-id>/timing.json` (`started_at`, `finished_at`, `iterations`). {badge_note}
 4. Wait for all {n} workers to complete, then run `python3 tools/stats.py`, `python3 tools/sheet.py`, `python3 tools/film.py`, and `python3 tools/verify.py --gallery`.
 
@@ -276,6 +288,29 @@ def prepare(
         if isos:
             repeat_n = max(1, int(worlds_count or 1))
             effective_select = [isos[i % len(isos)]["id"] for i in range(repeat_n)]
+    elif track == "poly" and not effective_select:
+        gfx = cat.get("graphic_worlds") or []
+        if not gfx:
+            raise ValueError("No poly-graphic scenarios defined in worlds.json")
+        repeat_n = max(1, int(worlds_count or 1))
+        effective_select = [gfx[i % len(gfx)]["id"] for i in range(repeat_n)]
+    elif track == "mix" and not effective_select:
+        mix_pool = cat.get("mix_worlds_resolved") or catalog.resolve_mix_worlds(cat)
+        if not mix_pool:
+            raise ValueError("No mix_worlds scenarios defined in worlds.json")
+        repeat_n = max(1, int(worlds_count or 1))
+        effective_select = [
+            {
+                "id": mix_pool[i % len(mix_pool)]["id"],
+                "base_id": mix_pool[i % len(mix_pool)]["id"],
+                "title": mix_pool[i % len(mix_pool)]["title"],
+                "kind": mix_pool[i % len(mix_pool)].get("kind", "art"),
+                "style_id": mix_pool[i % len(mix_pool)].get("style_id"),
+                "style_name": mix_pool[i % len(mix_pool)].get("style_name"),
+                "render_stack": mix_pool[i % len(mix_pool)].get("render_stack"),
+            }
+            for i in range(repeat_n)
+        ]
 
     if effective_select:
         selected = catalog.select_worlds(
@@ -295,13 +330,32 @@ def prepare(
         )
 
     n = len(selected)
+    distinct_kinds = {str(w.get("kind") or "art").strip().lower() for w in selected}
+    is_mix_run = track == "mix" or (len(distinct_kinds) > 1)
+    is_poly_run = (
+        not is_mix_run
+        and (
+            track == "poly"
+            or (track == "custom" and custom_kind == "graphic")
+            or (n > 0 and all(catalog.is_graphic_world(w) for w in selected))
+        )
+    )
+    is_scratch_only = is_mix_run or is_poly_run or ("graphic" in distinct_kinds)
+    if is_scratch_only and mode in ("fixed-engine", "studio"):
+        mode = "scratch"
     is_anim_run = (
-        track == "animation"
-        or (track == "custom" and custom_kind == "animation")
-        or (n > 0 and all(catalog.is_animation_world(w) for w in selected))
+        not is_mix_run
+        and not is_poly_run
+        and (
+            track == "animation"
+            or (track == "custom" and custom_kind == "animation")
+            or (n > 0 and all(catalog.is_animation_world(w) for w in selected))
+        )
     )
     is_iso_run = (
-        not is_anim_run
+        not is_mix_run
+        and not is_poly_run
+        and not is_anim_run
         and (
             track == "iso"
             or (track == "custom" and custom_kind == "iso")
@@ -309,7 +363,9 @@ def prepare(
         )
     )
     is_bitmap_run = (
-        not is_anim_run
+        not is_mix_run
+        and not is_poly_run
+        and not is_anim_run
         and not is_iso_run
         and (
             track == "bitmap"
@@ -323,9 +379,19 @@ def prepare(
     elif is_bitmap_run:
         for w in selected:
             w["kind"] = "bitmap"
-    run_kind = "animation" if is_anim_run else ("iso" if is_iso_run else ("bitmap" if is_bitmap_run else "art"))
+    elif is_poly_run:
+        for w in selected:
+            w["kind"] = "graphic"
+    run_kind = (
+        "graphic" if (is_poly_run or is_mix_run)
+        else ("animation" if is_anim_run else ("iso" if is_iso_run else ("bitmap" if is_bitmap_run else "art")))
+    )
     if not clean_custom_prompt and any(w.get("custom") for w in selected):
         track = "custom"
+    elif track == "art" and is_mix_run:
+        track = "mix"
+    elif track == "art" and is_poly_run:
+        track = "poly"
     elif track == "art" and is_anim_run:
         track = "animation"
     elif track == "art" and is_iso_run:
@@ -351,16 +417,21 @@ def prepare(
 
     copy_list = list(SHARED_FILES)
     if mode in ("fixed-engine", "hybrid"):
-        if is_anim_run and (ROOT / "src-anim" / "frame.html").is_file():
-            copy_list.extend(STUDIO_TOOL_FILES)
-        elif is_iso_run and (ROOT / "src-iso" / "frame.html").is_file():
-            copy_list.extend(STUDIO_TOOL_FILES)
-        elif is_bitmap_run and (ROOT / "src-bitmap" / "frame.html").is_file():
-            copy_list.extend(STUDIO_TOOL_FILES)
+        if is_scratch_only:
+            # Poly-Graphic & All-Styles Mix scenarios build standalone single-file HTML per world
+            if mode == "hybrid":
+                (dest / "plan").mkdir(parents=True, exist_ok=True)
         else:
-            copy_list.extend(FIXED_ENGINE_FILES)
-        if mode == "hybrid":
-            (dest / "plan").mkdir(parents=True, exist_ok=True)
+            if is_anim_run and (ROOT / "src-anim" / "frame.html").is_file():
+                copy_list.extend(STUDIO_TOOL_FILES)
+            elif is_iso_run and (ROOT / "src-iso" / "frame.html").is_file():
+                copy_list.extend(STUDIO_TOOL_FILES)
+            elif is_bitmap_run and (ROOT / "src-bitmap" / "frame.html").is_file():
+                copy_list.extend(STUDIO_TOOL_FILES)
+            else:
+                copy_list.extend(FIXED_ENGINE_FILES)
+            if mode == "hybrid":
+                (dest / "plan").mkdir(parents=True, exist_ok=True)
     elif mode == "studio":
         copy_list.extend(STUDIO_TOOL_FILES)
         (dest / "src").mkdir(parents=True, exist_ok=True)
@@ -374,7 +445,7 @@ def prepare(
         dst.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(src, dst)
 
-    if mode in ("fixed-engine", "hybrid") and is_anim_run and (ROOT / "src-anim" / "frame.html").is_file():
+    if mode in ("fixed-engine", "hybrid") and not is_scratch_only and is_anim_run and (ROOT / "src-anim" / "frame.html").is_file():
         for src_rel, dst_rel in FIXED_ANIM_ENGINE_MAP:
             src = ROOT / src_rel
             if not src.exists():
@@ -382,7 +453,7 @@ def prepare(
             dst = dest / dst_rel
             dst.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(src, dst)
-    elif mode in ("fixed-engine", "hybrid") and is_iso_run and (ROOT / "src-iso" / "frame.html").is_file():
+    elif mode in ("fixed-engine", "hybrid") and not is_scratch_only and is_iso_run and (ROOT / "src-iso" / "frame.html").is_file():
         for src_rel, dst_rel in FIXED_ISO_ENGINE_MAP:
             src = ROOT / src_rel
             if not src.exists():
@@ -390,7 +461,7 @@ def prepare(
             dst = dest / dst_rel
             dst.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(src, dst)
-    elif mode in ("fixed-engine", "hybrid") and is_bitmap_run and (ROOT / "src-bitmap" / "frame.html").is_file():
+    elif mode in ("fixed-engine", "hybrid") and not is_scratch_only and is_bitmap_run and (ROOT / "src-bitmap" / "frame.html").is_file():
         for src_rel, dst_rel in FIXED_BITMAP_ENGINE_MAP:
             src = ROOT / src_rel
             if not src.exists():
@@ -464,11 +535,12 @@ def prepare(
             run_cfg["coordinator_backend"] = str(coordinator_backend).strip()
         if str(coordinator_thinking or "").strip():
             run_cfg["coordinator_thinking"] = str(coordinator_thinking).strip()
-    has_custom_specs = any(
+    has_custom_specs = is_mix_run or is_poly_run or any(
         (w.get("base_id") and w["base_id"] != w["id"])
         or w.get("seed") is not None
         or w.get("custom")
-        or w.get("kind") == "animation"
+        or w.get("kind") in ("animation", "graphic")
+        or w.get("style_id")
         or w.get("backend")
         or w.get("model")
         for w in selected
@@ -483,7 +555,10 @@ def prepare(
                     "title": w["title"],
                     "variant": w.get("variant"),
                     "seed": w.get("seed"),
-                    "kind": w.get("kind") if w.get("kind") in ("animation", "bitmap", "iso") else None,
+                    "kind": w.get("kind") if w.get("kind") in ("art", "animation", "bitmap", "iso", "graphic") and (is_mix_run or w.get("kind") != "art") else None,
+                    "style_id": w.get("style_id"),
+                    "style_name": w.get("style_name"),
+                    "render_stack": w.get("render_stack"),
                     "custom": True if w.get("custom") else None,
                     "prompt": w.get("prompt") if w.get("custom") else None,
                     "backend": w.get("backend"),
@@ -575,7 +650,7 @@ def main():
         "--track",
         choices=catalog.VALID_TRACKS,
         default=catalog.DEFAULT_TRACK,
-        help="Benchmark track: art (24 voxel worlds), animation (soccer-super-goal etc.), or custom",
+        help="Benchmark track: art (24 voxel worlds), bitmap (HD-2D), iso (SimCity 2000), animation, poly (24 multi-stack graphic scenarios), mix (all-styles mix), or custom",
     )
     parser.add_argument("--custom-prompt", default="", help="Custom prompt text to test across 1..N seeded copies (implies --track custom)")
     parser.add_argument("--custom-title", default="", help="Optional display title for a --custom-prompt run")
@@ -583,7 +658,7 @@ def main():
         "--custom-kind",
         choices=catalog.VALID_KINDS,
         default="art",
-        help="Scene kind for --custom-prompt: art (diorama) or animation (motion-verified, uses src-anim/)",
+        help="Scene kind for --custom-prompt: art, animation, bitmap, iso, or graphic (self-contained multi-stack HTML)",
     )
     parser.add_argument("--dest", default=None, help="Optional parent directory instead of runs/")
     args = parser.parse_args()

@@ -62,11 +62,11 @@ def load_stats(root=ROOT):
 
 
 def catalog_worlds_by_id(root=ROOT):
-    return {w["id"]: w for w in catalog.load_catalog(root).get("worlds", [])}
+    return {w["id"]: w for w in catalog.all_catalog_worlds(catalog.load_catalog(root))}
 
 
 def video_tags(root=ROOT):
-    return {w["id"]: w.get("video_tag", "VOXEL STUDY") for w in catalog.load_catalog(root).get("worlds", [])}
+    return {w["id"]: w.get("video_tag", "VOXEL STUDY") for w in catalog.all_catalog_worlds(catalog.load_catalog(root))}
 
 
 def reel_timing(world_count, seg_seconds=REEL_SCENE_SECONDS):
@@ -144,22 +144,34 @@ def _is_bitmap_run(stats, root=ROOT):
 
 
 def _run_track_kind(stats, root=ROOT):
+    raw_track = str(stats.get("track") or "").strip().lower()
+    if not raw_track:
+        try:
+            raw_track = str(catalog.load_run_config(root).get("track") or "").strip().lower()
+        except Exception:
+            raw_track = ""
+    if raw_track == "mix" or "graphic mix" in str(stats.get("benchmark") or "").lower():
+        return "mix", "graphic"
+    if raw_track == "poly" or catalog.is_graphic_world(run_cfg=stats) or "poly-graphic" in str(stats.get("benchmark") or "").lower():
+        return "poly", "graphic"
     if _is_iso_run(stats, root=root):
-        track = str(stats.get("track") or "iso").strip().lower()
+        track = raw_track or "iso"
         return track if track in catalog.VALID_TRACKS else "iso", "iso"
     if _is_bitmap_run(stats, root=root):
-        track = str(stats.get("track") or "bitmap").strip().lower()
+        track = raw_track or "bitmap"
         return track if track in catalog.VALID_TRACKS else "bitmap", "bitmap"
     if catalog.is_animation_world(run_cfg=stats):
-        track = str(stats.get("track") or "animation").strip().lower()
+        track = raw_track or "animation"
         return track if track in catalog.VALID_TRACKS else "animation", "animation"
     try:
         run_cfg = catalog.load_run_config(root)
+        if catalog.is_graphic_world(run_cfg=run_cfg):
+            return str(run_cfg.get("track") or "poly"), "graphic"
         if catalog.is_animation_world(run_cfg=run_cfg):
             return str(run_cfg.get("track") or "animation"), "animation"
     except Exception:
         pass
-    return str(stats.get("track") or catalog.DEFAULT_TRACK), "art"
+    return raw_track or catalog.DEFAULT_TRACK, "art"
 
 
 def scene_opts(scene, stats, mode="scene", seg=0, timing=None, root=ROOT):
@@ -167,15 +179,22 @@ def scene_opts(scene, stats, mode="scene", seg=0, timing=None, root=ROOT):
     cat_world = catalog_worlds_by_id(root).get(scene["id"], {})
     total_worlds = len(stats.get("scenes", []))
     timing = timing or reel_timing(total_worlds)
-    subtitle = scene.get("subtitle") or cat_world.get("desc", "")
+    subtitle = scene.get("subtitle") or scene.get("style_name") or cat_world.get("style_name") or cat_world.get("desc", "")
     features = _fallback_features(scene, cat_world)
     run_mode, prompt_style, effort = _run_meta(stats)
     track, run_kind = _run_track_kind(stats, root=root)
+    is_mix = track == "mix"
+    is_poly = track == "poly" or run_kind == "graphic"
     is_iso = run_kind == "iso"
     is_bitmap = run_kind == "bitmap"
-    default_tag = "SIMCITY 2000 ISO" if is_iso else ("HD-2D BITMAP" if is_bitmap else "VOXEL STUDY")
-    raw_tag = tags.get(scene["id"], default_tag)
-    if (is_iso or is_bitmap) and raw_tag.upper() == "VOXEL STUDY":
+    style_tag = str(scene.get("style_name") or cat_world.get("style_name") or "").strip().upper()
+    default_tag = (
+        style_tag or ("ALL-STYLES MIX" if is_mix else "POLY-GRAPHIC")
+        if (is_mix or is_poly)
+        else ("SIMCITY 2000 ISO" if is_iso else ("HD-2D BITMAP" if is_bitmap else "VOXEL STUDY"))
+    )
+    raw_tag = style_tag or tags.get(scene["id"], default_tag)
+    if (is_iso or is_bitmap or is_poly or is_mix) and raw_tag.upper() == "VOXEL STUDY":
         raw_tag = default_tag
     bench_title = stats.get("benchmark") or catalog.benchmark_title(total_worlds, track=track, kind=run_kind)
     if is_iso:
@@ -186,6 +205,8 @@ def scene_opts(scene, stats, mode="scene", seg=0, timing=None, root=ROOT):
         "index": scene["index"],
         "totalWorlds": total_worlds,
         "benchmarkTitle": bench_title,
+        "isMix": is_mix,
+        "isPoly": is_poly,
         "isIso": is_iso,
         "isBitmap": is_bitmap,
         "track": track,
@@ -250,8 +271,11 @@ def prepare_page(page, url, scene_id):
     page.wait_for_function(
         """() => Boolean(
           (window.world && window.world.ready === true) ||
+          (window.__VOXEL_ANIM__ && window.__VOXEL_ANIM__.ready === true) ||
           (window.__VOXEL_BENCH__ && window.__VOXEL_BENCH__.ready === true) ||
-          document.querySelector('canvas')
+          (window.__POLY_BENCH__ && window.__POLY_BENCH__.ready === true) ||
+          document.querySelector('canvas') ||
+          document.querySelector('svg')
         )""",
         timeout=60000,
     )
@@ -265,17 +289,20 @@ def prepare_page(page, url, scene_id):
             Array.isArray(window.world.hero) &&
             window.world.canvas
           );
+          const va = window.__VOXEL_ANIM__ || {};
           const vb = window.__VOXEL_BENCH__ || {};
+          const pb = window.__POLY_BENCH__ || {};
           const w = window.world || {};
           if (!hasEngine) {
-            try { if (typeof vb.setHudVisible === 'function') vb.setHudVisible(false); } catch (_) {}
-            try { if (typeof w.setHudVisible === 'function') w.setHudVisible(false); } catch (_) {}
-            try { if (typeof vb.setAutoOrbit === 'function') vb.setAutoOrbit(true); } catch (_) {}
-            try { if (typeof w.setAutoOrbit === 'function') w.setAutoOrbit(true); } catch (_) {}
+            for (const h of [va, vb, pb, w]) {
+              try { if (typeof h.setHudVisible === 'function') h.setHudVisible(false); } catch (_) {}
+              try { if (typeof h.setAutoOrbit === 'function') h.setAutoOrbit(true); } catch (_) {}
+            }
           }
-          const shots = Array.isArray(vb.shots) ? vb.shots : (Array.isArray(w.shots) ? w.shots : []);
-          const hasSetShot = typeof vb.setShot === 'function' || typeof w.setShot === 'function';
-          return { hasEngine, shotCount: shots.length, hasSetShot };
+          const shots = Array.isArray(vb.shots) ? vb.shots : (Array.isArray(pb.shots) ? pb.shots : (Array.isArray(w.shots) ? w.shots : []));
+          const hasSetShot = typeof vb.setShot === 'function' || typeof pb.setShot === 'function' || typeof w.setShot === 'function';
+          const hasCanvas = hasEngine || Array.from(document.querySelectorAll('canvas')).some((el) => el.id !== '__voxel_film_compositor__');
+          return { hasEngine, hasCanvas, shotCount: shots.length, hasSetShot };
         }"""
     )
     if not info["hasEngine"]:
@@ -331,7 +358,12 @@ def render_scene_worker(task):
                     seg = min(3, int((i / FPS) // 3.5))
                     _step_scratch_frame(page, seg, prev_seg, pinfo["shotCount"], pinfo["hasSetShot"])
                     prev_seg = seg
-                data = page.evaluate("([i,o])=>window.__filmFrame(i,o)", [i, opts])
+                if not pinfo["hasEngine"] and not pinfo.get("hasCanvas", True):
+                    raw_bg = page.screenshot(type="jpeg", quality=92)
+                    bg_url = "data:image/jpeg;base64," + base64.b64encode(raw_bg).decode("ascii")
+                    data = page.evaluate("([i,o,bg])=>window.__filmFrameWithBg(i,o,bg)", [i, opts, bg_url])
+                else:
+                    data = page.evaluate("([i,o])=>window.__filmFrame(i,o)", [i, opts])
                 write_frame(proc, data, i)
                 if i and i % 60 == 0:
                     print(f"  [{scene_id}] frame {i}/{SCENE_FRAMES} ({time.time()-t0:.1f}s)", flush=True)
@@ -375,6 +407,8 @@ def render_reel(stats, root=ROOT):
     timing = reel_timing(n)
     run_mode, prompt_style, effort = _run_meta(stats)
     track, run_kind = _run_track_kind(stats, root=root)
+    is_mix = track == "mix"
+    is_poly = track == "poly" or run_kind == "graphic"
     is_iso = run_kind == "iso"
     is_bitmap = run_kind == "bitmap"
     bench_title = stats.get("benchmark") or catalog.benchmark_title(n, track=track, kind=run_kind)
@@ -389,6 +423,8 @@ def render_reel(stats, root=ROOT):
         "totals": stats["totals"],
         "totalWorlds": n,
         "benchmarkTitle": bench_title,
+        "isMix": is_mix,
+        "isPoly": is_poly,
         "isIso": is_iso,
         "isBitmap": is_bitmap,
         "track": track,
@@ -425,7 +461,12 @@ def render_reel(stats, root=ROOT):
                         sub_shot = 1 if (f_in_seg >= seg_frames // 2 and pinfo["shotCount"] > 1) else 0
                         _step_scratch_frame(page, sub_shot, prev_sub, pinfo["shotCount"], pinfo["hasSetShot"])
                         prev_sub = sub_shot
-                    data = page.evaluate("([i,o])=>window.__filmFrame(i,o)", [frame_idx, opts])
+                    if not pinfo["hasEngine"] and not pinfo.get("hasCanvas", True):
+                        raw_bg = page.screenshot(type="jpeg", quality=92)
+                        bg_url = "data:image/jpeg;base64," + base64.b64encode(raw_bg).decode("ascii")
+                        data = page.evaluate("([i,o,bg])=>window.__filmFrameWithBg(i,o,bg)", [frame_idx, opts, bg_url])
+                    else:
+                        data = page.evaluate("([i,o])=>window.__filmFrame(i,o)", [frame_idx, opts])
                     write_frame(proc, data, frame_idx)
                     frame_idx += 1
                 print(f"  [reel] scene {si+1}/{n} {scene['id']} ({time.time()-t0:.1f}s)", flush=True)

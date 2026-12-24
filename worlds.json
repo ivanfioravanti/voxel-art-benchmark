@@ -625,5 +625,517 @@
       "prompt": "Design and create a large, richly detailed Toronto lakefront metropolis in classic SimCity 2000 2:1 isometric 2D pixel-art bitmap style (use a spacious 64×64 to 96×96 map). Include the unmistakable soaring CN Tower with its observation pod and spire beside the white domed Rogers Centre stadium, dense Financial District glass and bronze-clad skyscrapers, red-brick Distillery District and leafy Victorian residential blocks, Queen's Park and curved twin-tower City Hall plaza, Lake Ontario waterfront piers and green Toronto Islands, red streetcars along gridded avenues, harbor ferries with wakes, drifting clouds, and Day / Golden Hour / Night lighting.",
       "prompt_creative": "Create a large, richly detailed Toronto in classic SimCity 2000 isometric 2D pixel-art bitmap style. Frame Lake Ontario and the green harbor islands beneath the soaring CN Tower, domed stadium, dense downtown towers, brick neighborhoods, and red streetcars."
     }
+  ],
+  "graphic_worlds": [
+    {
+      "index": "01",
+      "id": "glsl-sdf-obsidian-temple",
+      "title": "Obsidian Sun-Dial Sanctuary (GLSL SDF)",
+      "prompt_heading": "Obsidian Sun-Dial Sanctuary — GLSL SDF Raymarching Prompt",
+      "kind": "graphic",
+      "style_id": "glsl_sdf_raymarch",
+      "style_name": "GLSL SDF Raymarching",
+      "render_stack": "Raw WebGL2 fullscreen fragment shader (no polygons, no Three.js, no CDN)",
+      "offline": true,
+      "tier": 1,
+      "tag": "GLSL SDF Raymarch",
+      "video_tag": "GLSL SDF RAYMARCHING",
+      "desc": "Golden-hour desert sanctuary sculpted purely from SDF mathematics: stratified sandstone arches, fluted colonnades, a levitating golden armillary sphere, and mirror salt-lake reflections.",
+      "prompt": "Create a single self-contained HTML file using a raw WebGL2 GLSL SDF raymarching fragment shader (fullscreen triangle via gl_VertexID; zero polygon meshes, zero Three.js, zero external CDN scripts). Sculpt a sunlit desert sanctuary resting above a mirror-calm salt lake: stratified terracotta sandstone arches, a stepped travertine plinth with opRep fluted columns, carved portal reliefs, and a rotating golden armillary sun-dial hovering over a central obsidian altar. Implement smooth smin blending, soft SDF shadows (~24 steps), 5-sample ambient occlusion, reflective water (~36 steps), volumetric sun haze, ACES filmic tone mapping, and subtle dithering. Cap DPR at 1.5 (~90 primary march steps) for smooth 60 FPS with drag orbit, scroll zoom, double-click reset, slow auto-orbit, and ?capture / H HUD hiding.",
+      "prompt_creative": "Create a single self-contained HTML scene using ONLY a raw WebGL2 GLSL SDF raymarching fragment shader (no polygon meshes, no Three.js, no CDN). Sculpt an awe-inspiring sunlit sandstone-and-obsidian sanctuary with a hovering golden celestial astrolabe reflected in a mirror salt lake, featuring soft SDF shadows, ambient occlusion, smooth orbit controls, and atmospheric golden-hour lighting."
+    },
+    {
+      "index": "02",
+      "id": "watercolor-lantern-harbor",
+      "title": "Moonlit Watercolor Harbor Cottage",
+      "prompt_heading": "Moonlit Watercolor Harbor Cottage — Storybook Watercolor Prompt",
+      "kind": "graphic",
+      "style_id": "storybook_watercolor",
+      "style_name": "Storybook Watercolor",
+      "render_stack": "Offline Canvas 2D wet-on-wet washes on cold-press cotton paper (no WebGL, no CDN)",
+      "offline": true,
+      "tier": 1,
+      "tag": "Storybook Watercolor",
+      "video_tag": "STORYBOOK WATERCOLOR",
+      "desc": "Children's-book wet-on-wet watercolor on warm cotton paper: stone harbor cottage with glowing amber windows, indigo-violet moonlit wash, layered pine hills, chimney smoke, and shimmering reflections.",
+      "prompt": "Create a single self-contained HTML file using offline HTML5 Canvas 2D (no WebGL, no Three.js, no external CDN) painted in a warm children's-book wet-on-wet watercolor style. Bake a cold-press cotton paper grain once at startup, then layer translucent pigment washes (alpha 0.12-0.38) with organic wet-edge borders, granulation blooms, and soft paper-white highlights — strictly NO black comic outlines or flat vector fills. Depict a cozy snow-dusted stone-and-timber harbor cottage perched beside a calm cove with warmly glowing paned windows, a wooden jetty with a moored skiff, layered evergreen silhouettes under an indigo starry wash and luminous full moon, gently curling chimney smoke, drifting snowflakes, and rippling lantern reflections at 60 FPS.",
+      "prompt_creative": "Create a single self-contained HTML scene using offline Canvas 2D wet-on-wet storybook watercolor painting on textured cotton paper (no WebGL, no CDN, no harsh black outlines). Paint a moonlit coastal cottage with glowing golden windows, calm harbor reflections, layered pines, drifting chimney smoke, and gentle ambient motion."
+    },
+    {
+      "index": "03",
+      "id": "svg-hanging-aqueduct",
+      "title": "Hanging Aqueduct Garden (Inline SVG)",
+      "prompt_heading": "Hanging Aqueduct Garden — Isometric Vector SVG Prompt",
+      "kind": "graphic",
+      "style_id": "isometric_vector_svg",
+      "style_name": "Isometric Vector SVG",
+      "render_stack": "Pure inline SVG + exact isometric projection & painter's sort (no Canvas, no WebGL, no CDN)",
+      "offline": true,
+      "tier": 1,
+      "tag": "Isometric Vector SVG",
+      "video_tag": "ISOMETRIC VECTOR SVG",
+      "desc": "Monument Valley-inspired floating terracotta aqueduct courtyard in crisp inline SVG: turquoise waterfalls, turning golden waterwheel, pastel staircases, cypress trees, and gliding paper boats.",
+      "prompt": "Create a single self-contained HTML file using ONLY pure inline SVG and vanilla JS (strictly NO <canvas>, NO WebGL, NO Three.js, NO raster bitmaps, NO external CDN). Build a sunlit Monument Valley-style floating courtyard using exact isometric projection (cos 30 deg, sin 30 deg), back-to-front painter's sort, and distinct top/left/right planar shading: intersecting terracotta and cream sandstone aqueduct arches, elevated turquoise water channels feeding animated geometric waterfalls, a rotating golden waterwheel, stepped pastel staircases, stylized cypress trees, flat-bottom clouds, and tiny gliding origami boats. Support 90-degree isometric view rotation (R) and pause/resume (Space) at 60 FPS.",
+      "prompt_creative": "Create a single self-contained HTML scene using ONLY pure inline SVG and vanilla JS (no Canvas, no WebGL, no CDN). Design a serene Monument Valley-inspired isometric terracotta aqueduct courtyard with turquoise waterfalls, a turning waterwheel, pastel staircases, drifting clouds, gliding paper boats, and 90-degree rotation."
+    },
+    {
+      "index": "04",
+      "id": "pbr-brass-chronograph",
+      "title": "Tourbillon Brass Pocket Chronograph (PBR)",
+      "prompt_heading": "Tourbillon Brass Pocket Chronograph — Photorealistic PBR 3D Prompt",
+      "kind": "graphic",
+      "style_id": "photorealistic_pbr_3d",
+      "style_name": "Photorealistic PBR 3D",
+      "render_stack": "Three.js MeshPhysicalMaterial + procedural studio PMREM & clearcoat lighting",
+      "offline": false,
+      "tier": 1,
+      "tag": "Photorealistic PBR 3D",
+      "video_tag": "PHOTOREALISTIC PBR 3D",
+      "desc": "Macro studio hero study of a mechanical skeleton pocket watch: brushed rose-gold & brass case, domed sapphire crystal, ticking tourbillon balance wheel, blued steel hands, and leather velvet pad.",
+      "prompt": "Create a single self-contained HTML file using Three.js (r128+ or ES module) with MeshPhysicalMaterial and a rich procedural studio PMREM environment map (softboxes, rim strips, warm bounce cards) plus ACES Filmic tone mapping and soft studio shadows. Model a museum-grade mechanical skeleton pocket chronograph resting on a dark stitched walnut-and-velvet display plinth: lathe-turned brushed brass and rose-gold case, fluted winding crown and hinged bow, procedural guilloche enamel dial texture with crisp Roman numerals, open-heart aperture revealing interlocking animated brass gears and an oscillating ruby-jeweled tourbillon balance wheel, blued-steel Breguet hands ticking in real time, and a domed refractive sapphire crystal with clearcoat specular reflections. Include smooth orbit/zoom camera controls, studio lighting toggle, and slow hero turntable.",
+      "prompt_creative": "Create a single self-contained HTML scene using Three.js MeshPhysicalMaterial and a procedural studio PMREM light rig. Craft a macro photorealistic hero study of an ornate mechanical brass skeleton pocket chronograph with ticking exposed gears, domed sapphire crystal, brushed metallic reflections, and smooth orbit controls."
+    },
+    {
+      "index": "05",
+      "id": "mode7-neon-coastline",
+      "title": "Sunset Coastline Mode-7 Racer",
+      "prompt_heading": "Sunset Coastline Mode-7 Racer — Mode-7 Scanline Prompt",
+      "kind": "graphic",
+      "style_id": "mode7_surface_racer",
+      "style_name": "Mode-7 Surface Racer",
+      "render_stack": "Offline Canvas 2D 320x180 scanline pixel buffer (no WebGL, no CDN)",
+      "offline": true,
+      "tier": 1,
+      "tag": "Mode-7 Racer",
+      "video_tag": "MODE-7 SURFACE RACER",
+      "desc": "Authentic 16-bit SNES Mode-7 coastal highway racer: per-scanline perspective ground buffer, retro striped sunset sky, palm-lined seaside curves, turbo sports car sprite, and rival traffic.",
+      "prompt": "Create a single self-contained HTML file using offline Canvas 2D rendering into a crisp 320x180 ImageData pixel buffer scaled with nearest-neighbor (image-rendering: pixelated; strictly NO WebGL, NO Three.js, NO CDN). Implement authentic SNES Mode-7 per-scanline affine floor projection over a procedural seaside circuit texture: winding asphalt highway with dashed centerlines, red-and-white rumble curbs, sandy beaches, turquoise ocean waves, and palm plazas. Layer a multi-band synthwave sunset horizon with striped sun, distant mountain parallax, distance-scaled roadside palm trees/arches/billboards, an animated player sports coupe with leaning corner sprites, brake-light glow, tire sparks, rival cars, and smooth AI demo driving (plus optional arrow/WASD steering) at 60 FPS.",
+      "prompt_creative": "Create a single self-contained HTML scene using offline Canvas 2D with a crisp 320x180 nearest-neighbor SNES Mode-7 scanline ground projection (no WebGL, no CDN). Build a vibrant sunset coastal highway racer with winding seaside tarmac, palm sprites, glowing striped sun horizon, animated sports car with auto-pilot racing, and optional keyboard steering."
+    },
+    {
+      "index": "06",
+      "id": "sumie-mist-gorge",
+      "title": "Misty River Gorge Ink Scroll (Sumi-e)",
+      "prompt_heading": "Misty River Gorge Ink Scroll — Sumi-e Ink-Wash Prompt",
+      "kind": "graphic",
+      "style_id": "sumie_ink_scroll",
+      "style_name": "Sumi-e Ink-Wash Scroll",
+      "render_stack": "Offline Canvas 2D layered ink brushwork on Xuan rice paper (no WebGL, no CDN)",
+      "offline": true,
+      "tier": 1,
+      "tag": "Sumi-e Ink Scroll",
+      "video_tag": "SUMI-E INK WASH SCROLL",
+      "desc": "Traditional East Asian sumi-e ink-wash scroll on textured Xuan paper: misty karst peaks, dry-brush cliff pines, drifting valley clouds, lone poled sampan boat, flying cranes, and vermilion seal.",
+      "prompt": "Create a single self-contained HTML file using offline Canvas 2D (no WebGL, no Three.js, no CDN) depicting an animated traditional sumi-e ink-wash landscape scroll on warm fibrous Xuan rice paper. Bake the paper texture and multi-depth mountain ranges once onto offscreen layers using expressive tapered brush strokes, dry-brush crag textures, wet ink bleeds, and atmospheric ink-density gradients from pale mist to deep pine-soot black. Animate drifting mist ribbons weaving between steep Guilin karst peaks, gentle ink-ripple water reflections, a solitary fisherman poling a small bamboo sampan with a warm red paper lantern, gliding ink cranes, wind-swaying cliffside pines, and a crisp vermilion calligraphy chop seal in the corner at 60 FPS.",
+      "prompt_creative": "Create a single self-contained HTML scene using offline Canvas 2D sumi-e brushwork on Xuan rice paper (no WebGL, no CDN). Paint a tranquil misty karst river gorge with graded ink-wash mountains, wind-swept cliff pines, drifting mist ribbons, a lone sampan boat, gliding cranes, and a vermilion artist seal."
+    },
+    {
+      "index": "07",
+      "id": "ps1-midnight-subway",
+      "title": "Rainy Midnight Elevated Station (PS1 3D)",
+      "prompt_heading": "Rainy Midnight Elevated Station — PS1 Pixel-Textured 3D Prompt",
+      "kind": "graphic",
+      "style_id": "ps1_pixel_3d",
+      "style_name": "PS1 Pixel-Textured 3D",
+      "render_stack": "Three.js low-res 480x270 framebuffer + procedural pixel textures, vertex jitter & Bayer dithering",
+      "offline": false,
+      "tier": 1,
+      "tag": "PS1 Pixel 3D",
+      "video_tag": "PS1 PIXEL-TEXTURED 3D",
+      "desc": "Nostalgic PlayStation 1 era rainy Japanese elevated train platform: chunky low-poly geometry, nearest-neighbor procedural canvas textures, vertex snapping, 4x4 Bayer color dithering, and passing commuter train.",
+      "prompt": "Create a single self-contained HTML file using Three.js rendered to a crisp 480x270 offscreen WebGLRenderTarget scaled nearest-neighbor with a custom post-process 4x4 Bayer ordered dithering + 5-bit color quantization pass and subtle PS1 vertex-snapping shader. Author all textures procedurally on tiny 64x64/128x128 offscreen canvases (NearestFilter, generateMipmaps=false): tiled wet concrete platform, yellow tactile strips, glowing bilingual station signboards, humming vending machines, ticket barriers, weathered steel canopy trusses, and distant neon apartment blocks. Animate slanted rain streaks, shimmering puddle reflections, flickering fluorescent tube lights, and a glowing multi-car commuter train pulling smoothly into and out of the station with orbit/preset cameras.",
+      "prompt_creative": "Create a single self-contained HTML scene in authentic PlayStation 1 low-res 3D style using Three.js (480x270 nearest-neighbor output, procedural crisp pixel textures, Bayer dithering, and subtle vertex snap). Build an atmospheric rainy midnight Japanese elevated train station with glowing vending machines, flickering platform lights, neon city backdrop, and an arriving commuter train."
+    },
+    {
+      "index": "08",
+      "id": "cel3d-windswept-lighthouse",
+      "title": "Cliffside Windmill Lighthouse (Cel 3D)",
+      "prompt_heading": "Cliffside Windmill Lighthouse — Cel-Shaded 3D + Ink Prompt",
+      "kind": "graphic",
+      "style_id": "cel_shaded_3d",
+      "style_name": "Cel-Shaded 3D + Ink",
+      "render_stack": "Three.js quantized toon shaders + inverted-hull ink outlines & stylized sky",
+      "offline": false,
+      "tier": 1,
+      "tag": "Cel-Shaded 3D",
+      "video_tag": "CEL-SHADED 3D + INK",
+      "desc": "Ghibli/Wind Waker-inspired cel-shaded coastal cliff island: crisp ink-outlined stone lighthouse-windmill, spinning cloth sails, stylized banded ocean waves, drifting cel clouds, and soaring gulls.",
+      "prompt": "Create a single self-contained HTML file using Three.js with custom quantized 3-band cel/toon shading (crisp shadow terminator + rim highlight) and clean inverted-hull dark ink outlines on architecture, rocks, and props. Build a sun-drenched Wind Waker / Studio Ghibli-inspired grassy sea-cliff island crowned by a red-and-white stone lighthouse fused with a spinning wooden windmill, stone stairs winding down to a wooden dock with a bobbing sailboat, swaying stylized grass tufts and wildflowers, fluttering laundry lines, circling seagulls, painterly puffy cumulus clouds, and stylized curling ocean foam rings. Include smooth orbit controls, camera presets, and day/sunset mood toggle.",
+      "prompt_creative": "Create a single self-contained HTML scene using Three.js with stylized cel-shaded toon shaders and crisp inverted-hull ink outlines. Craft a breezy Ghibli/Wind Waker-inspired cliffside lighthouse windmill island above stylized banded turquoise waves with spinning sails, swaying grass, circling gulls, and puffy painted clouds."
+    },
+    {
+      "index": "09",
+      "id": "lowpoly-alpine-observatory",
+      "title": "Glacier Ridge Observatory (Low-Poly Mesh)",
+      "prompt_heading": "Glacier Ridge Observatory — Low-Poly Procedural Mesh Prompt",
+      "kind": "graphic",
+      "style_id": "lowpoly_procedural_mesh",
+      "style_name": "Low-Poly Procedural Mesh",
+      "render_stack": "Three.js faceted procedural BufferGeometry + vertex colors & aurora shader (no BoxGeometry)",
+      "offline": false,
+      "tier": 2,
+      "tag": "Low-Poly Mesh",
+      "video_tag": "LOW-POLY PROCEDURAL MESH",
+      "desc": "Crystalline faceted mountain ridge carved from custom BufferGeometry: terraced snow peaks, geodesic brass observatory dome, icy fjord lake, faceted pines, glowing ski cabin, and shimmering aurora.",
+      "prompt": "Create a single self-contained HTML file using Three.js built from custom procedurally triangulated flat-shaded BufferGeometry meshes with per-face vertex colors (avoid plain BoxGeometry blocks). Sculpt a dramatic faceted alpine glacier ridge descending to a glassy crystal fjord: chiseled snow peaks, faceted evergreen trees, a geodesic copper-and-white observatory dome with an open telescope slit, a timber research lodge with glowing amber windows and rising faceted smoke puffs, a wooden suspension footbridge, and a ribbon of animated GLSL aurora borealis rippling across a twilight starry sky. Include smooth orbit/zoom camera controls and subtle auto-orbit.",
+      "prompt_creative": "Create a single self-contained HTML scene using Three.js faceted low-poly procedural BufferGeometry and vertex-colored flat shading. Build a twilight glacier ridge observatory overlooking an icy fjord with a rotating geodesic telescope dome, faceted pines, warm cabin windows, and shimmering northern lights."
+    },
+    {
+      "index": "10",
+      "id": "spritestack-boardwalk-park",
+      "title": "Isometric Boardwalk Theme Park (2.5D)",
+      "prompt_heading": "Isometric Boardwalk Theme Park — 2.5D Sprite-Stacking Prompt",
+      "kind": "graphic",
+      "style_id": "sprite_stacking_25d",
+      "style_name": "2.5D Sprite-Stacking",
+      "render_stack": "Offline Canvas 2D sliced voxel-stack sprites + smooth 360 rotation & z-sort (no WebGL, no CDN)",
+      "offline": true,
+      "tier": 2,
+      "tag": "2.5D Sprite-Stack",
+      "video_tag": "2.5D SPRITE-STACKING",
+      "desc": "Classic RollerCoaster Tycoon-inspired 2.5D sprite-stacked theme park pier: rotating voxel-slice carousel & Ferris wheel, wooden coaster with running train, striped stalls, and strolling guests.",
+      "prompt": "Create a single self-contained HTML file using offline Canvas 2D with true 2.5D sprite-stacking (pre-rendered layered 2D pixel slices offset vertically per layer, depth-sorted cleanly; strictly NO WebGL, NO Three.js, NO CDN). Create a cheerful seaside boardwalk theme park diorama inspired by RollerCoaster Tycoon: timber pier planks over animated sparkling water, a rotating 2.5D carousel with bobbing horses, a turning illuminated Ferris wheel, a looping wooden roller coaster with a multi-car train climbing and banking along the track, striped cotton-candy and ticket booths, tiny animated strolling guests with balloons, and smooth 360-degree camera rotation (drag or Q/E) at 60 FPS.",
+      "prompt_creative": "Create a single self-contained HTML scene using offline Canvas 2D 2.5D sprite-stacking (layered pixel slices with smooth rotation and depth sorting; no WebGL, no CDN). Build a lively RollerCoaster Tycoon-style boardwalk theme park with a spinning Ferris wheel, rotating carousel, running roller coaster train, striped stalls, and strolling park visitors."
+    },
+    {
+      "index": "11",
+      "id": "paper-craft-alpine-village",
+      "title": "Pop-Up Paper Alpine Village (2.5D Craft)",
+      "prompt_heading": "Pop-Up Paper Alpine Village — Paper Mario 2.5D Craft Prompt",
+      "kind": "graphic",
+      "style_id": "paper_craft_25d",
+      "style_name": "Paper Craft 2.5D",
+      "render_stack": "Three.js folded cardstock stage + white-bordered layered paper cutouts & warm spotlighting",
+      "offline": false,
+      "tier": 2,
+      "tag": "Paper Craft 2.5D",
+      "video_tag": "PAPER CRAFT 2.5D",
+      "desc": "Tactile Paper Mario-style pop-up storybook diorama: corrugated cardboard stage floor, white-edged painted cardstock chalets, layered paper mountain flats, flip-turning villagers, and string-hung clouds.",
+      "prompt": "Create a single self-contained HTML file using Three.js styled like a tactile Paper Mario / pop-up picture-book craft stage. Build a folded cardboard tabletop stage with procedural kraft-paper & corrugated-edge textures, soft warm stage spotlights casting crisp paper shadows, and multi-plane white-bordered cardstock cutouts (painted procedurally on high-DPI offscreen canvases with subtle paper fiber texture and die-cut white borders): alpine half-timbered chalets, a turning paper-windmill bakery, layered scalloped pine trees, pleated paper river waves, cotton-thread-suspended clouds and crescent moon, and cute flat paper villagers & a wooden cart that hop and flip-turn along the path. Include interactive orbit/tilt controls and pop-up fold/unfold animation.",
+      "prompt_creative": "Create a single self-contained HTML scene using Three.js styled as a Paper Mario-inspired 2.5D pop-up cardstock diorama. Arrange white-bordered hand-painted paper chalets, layered mountain flats, string-hung clouds, and flip-turning paper characters on a warmly lit folded cardboard stage."
+    },
+    {
+      "index": "12",
+      "id": "cel2d-sky-ruins-runner",
+      "title": "Floating Sky-Citadel Platformer (Cel 2D)",
+      "prompt_heading": "Floating Sky-Citadel Platformer — Cel-Shaded 2D Platformer Prompt",
+      "kind": "graphic",
+      "style_id": "cel_shaded_2d_platformer",
+      "style_name": "Cel-Shaded 2D Platformer",
+      "render_stack": "Offline Canvas 2D parallax sidescroller + auto-runner AI & fluid character animation (no WebGL, no CDN)",
+      "offline": true,
+      "tier": 2,
+      "tag": "Cel 2D Platformer",
+      "video_tag": "CEL-SHADED 2D PLATFORMER",
+      "desc": "Vibrant hand-inked 2D cel-shaded sidescroller across ancient floating sky islands: multi-layer parallax ruins, scarf-trailing adventurer auto-runner jumping gaps, dash particles, and drifting cloud seas.",
+      "prompt": "Create a single self-contained HTML file using offline HTML5 Canvas 2D (no WebGL, no Three.js, no CDN) styled as a lush cel-shaded 2D action platformer with crisp ink outlines and sunlit painterly gradients. Build a scrolling floating sky-ruins world with 5 parallax layers (distant cloud-sea citadels, drifting airships, sunlit pillars, grassy ancient stone platforms with hanging vines, and foreground floating petals). Animate a charming cloaked explorer with articulated run cycles, squash-and-stretch jumps, a trailing physics-simulated scarf, glowing collectible sky-shards, dust puffs, and an intelligent auto-runner AI that leaps gaps, wall-kicks, and dashes continuously (with optional Space/Arrow manual control) at 60 FPS.",
+      "prompt_creative": "Create a single self-contained HTML scene using offline Canvas 2D as a lively cel-shaded 2D sidescrolling platformer (no WebGL, no CDN). Send a scarf-trailing adventurer leaping and dashing across sunlit floating sky-ruins with deep parallax clouds, ancient arches, collectible shards, and smooth auto-runner AI."
+    },
+    {
+      "index": "13",
+      "id": "mode7-archipelago-flight",
+      "title": "Archipelago Biplane Flight (Mode-7)",
+      "prompt_heading": "Archipelago Biplane Flight — Mode-7 Aerial Flight Prompt",
+      "kind": "graphic",
+      "style_id": "mode7_aerial_flight",
+      "style_name": "Mode-7 Aerial Flight",
+      "render_stack": "Offline Canvas 2D 320x180 banked aerial Mode-7 projection (no WebGL, no CDN)",
+      "offline": true,
+      "tier": 2,
+      "tag": "Mode-7 Flight",
+      "video_tag": "MODE-7 AERIAL FLIGHT",
+      "desc": "Pilotwings-inspired 16-bit banked aerial flight over sunlit tropical islands: pitched and rolled Mode-7 ocean/island scanlines, red stunt biplane with spinning prop, cloud rings, and coastal lighthouses.",
+      "prompt": "Create a single self-contained HTML file using offline Canvas 2D rendering into a crisp 320x180 nearest-neighbor pixel buffer (no WebGL, no Three.js, no CDN) implementing Pilotwings-style Mode-7 banked aerial flight projection. Render a tilted/rolled horizon and perspective-projected ocean archipelago map with sandy atolls, emerald hills, harbor piers, runways, and coral shoals below. Fly a vibrant red stunt biplane with banking sprite frames, spinning propeller blur, wingtip vapor trails, floating golden sky-rings to weave through, distant cumulus clouds, and a crisp retro cockpit altimeter/compass HUD — featuring smooth autonomous barnstorming flight (plus optional arrow-key control) at 60 FPS.",
+      "prompt_creative": "Create a single self-contained HTML scene using offline Canvas 2D 320x180 Mode-7 banked aerial projection (no WebGL, no CDN). Soar in a red stunt biplane over a vibrant sunlit island archipelago with rolling horizon perspective, spinning propeller, floating sky-rings, and smooth auto-pilot flight."
+    },
+    {
+      "index": "14",
+      "id": "sumie-autumn-koi-pond",
+      "title": "Vermilion Maple Koi Pond (Sumi-e)",
+      "prompt_heading": "Vermilion Maple Koi Pond — Sumi-e Botanical & Woodblock Prompt",
+      "kind": "graphic",
+      "style_id": "sumie_botanical",
+      "style_name": "Sumi-e Botanical",
+      "render_stack": "Offline Canvas 2D elevated ink-wash & woodblock botanical illustration (no WebGL, no CDN)",
+      "offline": true,
+      "tier": 2,
+      "tag": "Sumi-e Botanical",
+      "video_tag": "SUMI-E BOTANICAL",
+      "desc": "Top-down Japanese ink-wash and ukiyo-e woodblock composition: graceful calico and gold koi swimming beneath overhanging vermilion autumn maple boughs, expanding water ripples, and drifting leaves.",
+      "prompt": "Create a single self-contained HTML file using offline Canvas 2D (no WebGL, no Three.js, no CDN) styled as an elevated sumi-e & woodblock botanical print on warm mulberry washi paper. Compose a serene top-down koi pond framed by mossy ink-brushed stepping stones and gnarled overhanging Japanese maple branches laden with glowing vermilion and burnt-ochre leaves. Animate 5-7 articulated sinusoidal swimming koi fish (calico kohaku, ink-black utsuri, and metallic gold) with trailing translucent fins and soft shadows beneath the surface, concentric ink ripples expanding where drifting maple leaves touch the water, and subtle floating reflections at 60 FPS.",
+      "prompt_creative": "Create a single self-contained HTML scene using offline Canvas 2D in an elevated sumi-e and Japanese woodblock botanical style (no WebGL, no CDN). Compose graceful calico and gold koi gliding through a tranquil washi-paper pond beneath overhanging vermilion autumn maple branches, drifting leaves, and expanding water ripples."
+    },
+    {
+      "index": "15",
+      "id": "svg-winter-snowglobe",
+      "title": "Interactive Winter Snowglobe Card (SVG)",
+      "prompt_heading": "Interactive Winter Snowglobe Card — Animated SVG Card Prompt",
+      "kind": "graphic",
+      "style_id": "svg_animated_card",
+      "style_name": "Animated SVG Card",
+      "render_stack": "Pure inline SVG + interactive animation & vector shading (no Canvas, no WebGL, no CDN)",
+      "offline": true,
+      "tier": 2,
+      "tag": "Animated SVG Card",
+      "video_tag": "ANIMATED SVG CARD",
+      "desc": "Exquisite interactive vector greeting card in pure inline SVG: gleaming glass snowglobe on an engraved brass base housing a cozy glowing mountain village, circling miniature train, and click-to-shake snowstorm.",
+      "prompt": "Create a single self-contained HTML file using ONLY pure inline SVG, CSS, and vanilla JS (strictly NO <canvas>, NO WebGL, NO Three.js, NO CDN). Illustrate a luxury animated winter snowglobe greeting card on a deep midnight starry backdrop: a crystal glass sphere with curved specular highlights and inner frost glow mounted on an ornate carved mahogany-and-brass pedestal with an engraved nameplate. Inside the globe, layer a cozy snow-blanketed alpine village with warmly lit chapel spire, glowing cottage windows, frosted evergreens, a tiny red train circling the base, curling chimney wisps, and swirling layered snowflakes that erupt into a sparkling flurry whenever the user clicks or presses Space.",
+      "prompt_creative": "Create a single self-contained HTML scene using ONLY pure inline SVG and vanilla JS (no Canvas, no WebGL, no CDN). Craft a luminous animated winter snowglobe greeting card housing a glowing snowy village, circling tiny train, glass specular highlights, and interactive click-to-shake snowfall."
+    },
+    {
+      "index": "16",
+      "id": "shader-crt-crystal-cavern",
+      "title": "Retro CRT Crystal Cavern (GLSL Shader)",
+      "prompt_heading": "Retro CRT Crystal Cavern — GLSL Shader & CRT Post-FX Prompt",
+      "kind": "graphic",
+      "style_id": "shader_crt_postfx",
+      "style_name": "GLSL Shader & CRT",
+      "render_stack": "Raw WebGL2 GLSL demoscene shader + chromatic CRT phosphor scanline post-pass (no CDN)",
+      "offline": true,
+      "tier": 2,
+      "tag": "GLSL Shader & CRT",
+      "video_tag": "GLSL SHADER & CRT",
+      "desc": "Demoscene-inspired WebGL2 shader art with curved phosphor CRT finish: luminous amethyst & cyan crystal cavern, volumetric caustic beams, subterranean reflective pool, and subtle RGB aperture grille.",
+      "prompt": "Create a single self-contained HTML file using raw WebGL2 GLSL shaders (zero Three.js, zero external CDN) styled as a dazzling demoscene crystal cavern viewed through a subtle warm CRT monitor lens. Raymarch or procedurally render a subterranean geode grotto lined with glowing faceted amethyst, cyan, and amber quartz spires, animated water caustics dancing across dark basalt walls, a mirror underground pool, floating luminescent spores, and a gently gliding camera flight path (plus mouse drag look). Finish with an optional toggleable CRT post-pass (gentle barrel curvature, phosphor scanlines, soft bloom halo, subtle RGB subpixel chromatic fringe) at 60 FPS.",
+      "prompt_creative": "Create a single self-contained HTML scene using raw WebGL2 GLSL shaders with a toggleable retro CRT phosphor finish (no Three.js, no CDN). Render a glowing bioluminescent crystal cavern with shimmering water caustics, luminous amethyst and cyan crystal clusters, floating spores, and smooth camera drift."
+    },
+    {
+      "index": "17",
+      "id": "spiderverse-neon-rooftop",
+      "title": "Neon Comic Skyline Leap (Spider-Verse)",
+      "prompt_heading": "Neon Comic Skyline Leap — Spider-Verse Halftone 3D Prompt",
+      "kind": "graphic",
+      "style_id": "spiderverse_halftone_3d",
+      "style_name": "Spider-Verse Halftone 3D",
+      "render_stack": "Three.js screen-space Ben-Day halftone dots + ink cross-hatching, chromatic aberration & stepped 12 FPS on-twos animation",
+      "offline": false,
+      "tier": 3,
+      "tag": "Spider-Verse Halftone",
+      "video_tag": "SPIDER-VERSE HALFTONE 3D",
+      "desc": "Into the Spider-Verse stylized 3D comic-book skyline: screen-space Ben-Day dot highlights, hand-inked cross-hatched shadows, CMYK chromatic fringe, Kirby Krackle energy, and 12 FPS on-twos character motion.",
+      "prompt": "Create a single self-contained HTML file using Three.js with custom GLSL Spider-Verse graphic-novel shaders (screen-space Ben-Day halftone dot shading in lit gradients, diagonal ink cross-hatching in deep shadows, bold variable-width ink outlines, and subtle CMYK chromatic offset / print misregistration on depth edges). Stage a dramatic twilight Brooklyn-style neon rooftop vista with stylized tilted skyscrapers, glowing comic billboards, water towers, subway viaducts, floating comic impact words/action lines, swirling Kirby Krackle energy rings around a crackling interdimensional portal, and an agile masked hero silhouette posing/leaping dynamically on stepped 12 FPS ('animated on twos') motion while the interactive orbit camera stays silky 60 FPS.",
+      "prompt_creative": "Create a single self-contained HTML scene using Three.js in the iconic Spider-Man: Into the Spider-Verse graphic-novel 3D style — screen-space Ben-Day halftone dots, cross-hatched ink shadows, bold comic outlines, chromatic print offset, Kirby Krackle portal sparks, and stepped 12 FPS character animation over a smooth 60 FPS neon skyline."
+    },
+    {
+      "index": "18",
+      "id": "gummy-bear-sugar-kingdom",
+      "title": "Translucent Gummy Bear Parade (SSS)",
+      "prompt_heading": "Translucent Gummy Bear Parade — Translucent Gummy & SSS Prompt",
+      "kind": "graphic",
+      "style_id": "subsurface_jelly_3d",
+      "style_name": "Translucent Gummy & SSS",
+      "render_stack": "Three.js MeshPhysicalMaterial transmission + thickness subsurface scattering, studio PMREM & squishy soft-body wobble",
+      "offline": false,
+      "tier": 3,
+      "tag": "Gummy Bear SSS",
+      "video_tag": "TRANSLUCENT GUMMY & SSS",
+      "desc": "Juicy jewel-toned translucent gummy bears lit from behind on a pastel marble studio stage: physical glass-gelatin transmission, subsurface glow, sparkling sugar crystals, and bouncy spring-physics wobble.",
+      "prompt": "Create a single self-contained HTML file using Three.js MeshPhysicalMaterial with physical transmission, thickness, roughness, clearcoat, IOR (~1.42), and rich colorful attenuation (ruby raspberry, tangerine orange, lemon gold, emerald apple, sapphire blue-raspberry) illuminated by a procedural backlit studio PMREM light-box and colored floor caustics. Sculpt a charming cast of chubby rounded gummy bears (ears, snout, belly, stubby paws, glossy molded seams) — some dusted with fine sparkling sugar crystals — arranged in a joyful parade/pyramid on a sunlit pastel ceramic pedestal with gummy rings and gelatin cubes. Animate tactile squishy soft-body spring-jiggle physics (squash-and-stretch bounce when clicked or tapping along a rhythm), smooth orbit/zoom controls, and backlight mood toggle at 60 FPS.",
+      "prompt_creative": "Create a single self-contained HTML scene using Three.js MeshPhysicalMaterial subsurface scattering & backlit gelatin translucency. Craft a jewel-toned parade of glossy translucent gummy bears (raspberry, orange, lemon, lime, blue-raspberry) with glowing backlit interiors, sugar-crystal sparkle, soft studio caustics, and interactive squishy jelly bounce."
+    },
+    {
+      "index": "19",
+      "id": "particles-starlight-murmuration",
+      "title": "Cosmic Curl-Noise Particle Vortex",
+      "prompt_heading": "Cosmic Curl-Noise Particle Vortex — GPU Curl-Noise Particles Prompt",
+      "kind": "graphic",
+      "style_id": "gpu_particle_field",
+      "style_name": "GPU Curl-Noise Particles",
+      "render_stack": "WebGL2 / Three.js 40,000+ additive GPU particles with 3D curl-noise flow, morphing attractors & interactive pointer force",
+      "offline": false,
+      "tier": 3,
+      "tag": "GPU Particles",
+      "video_tag": "GPU CURL-NOISE PARTICLES",
+      "desc": "Hypnotic swarm of 40,000+ glowing particles sculpted by 3D curl-noise currents: morphing seamlessly between a cosmic spiral galaxy, bioluminescent jellyfish, and double-helix vortex with interactive cursor ripples.",
+      "prompt": "Create a single self-contained HTML file using WebGL2 or Three.js custom Points / BufferGeometry GLSL shaders rendering 40,000+ soft additive bokeh particles with velocity-stretched tails, depth-of-field point sizing, and rich iridescent palette mapping (deep indigo, electric cyan, violet, molten gold). Drive the swarm with smooth 3D curl-noise turbulence blended with choreographed target attractors that gracefully morph between sculptural forms (spiral nebula, pulsing cosmic jellyfish, toroidal vortex, and murmuration ribbons). Support smooth orbit/zoom controls, real-time cursor gravity/repulsion waves, and preset morph buttons at 60 FPS.",
+      "prompt_creative": "Create a single self-contained HTML scene using WebGL2 / Three.js custom GLSL shaders driving 40,000+ luminous additive particles through 3D curl-noise turbulence. Choreograph fluid morphing formations (cosmic nebula, glowing jellyfish, starling murmuration) with rich color gradients, soft bokeh depth, orbit controls, and interactive pointer vortex waves."
+    },
+    {
+      "index": "20",
+      "id": "oil-chiaroscuro-astronomer",
+      "title": "Candlelit Astronomer's Study (Oil)",
+      "prompt_heading": "Candlelit Astronomer's Study — Old-Master Oil Painting Prompt",
+      "kind": "graphic",
+      "style_id": "chiaroscuro_oil_painting",
+      "style_name": "Old-Master Oil Painting",
+      "render_stack": "Offline Canvas 2D procedural oil glazes, woven linen canvas, chiaroscuro lighting & aged varnish craquelure (no WebGL, no CDN)",
+      "offline": true,
+      "tier": 3,
+      "tag": "Old-Master Oil",
+      "video_tag": "OLD-MASTER OIL PAINTING",
+      "desc": "17th-century Dutch Golden Age chiaroscuro oil painting on aged linen: dramatic single-candle illumination across a brass armillary globe, glass wine decanter, skull & hourglass, parchment star charts, and fine varnish craquelure.",
+      "prompt": "Create a single self-contained HTML file using offline HTML5 Canvas 2D (no WebGL, no Three.js, no CDN) painted in the style of a 17th-century Baroque / Dutch Golden Age chiaroscuro oil masterpiece (Rembrandt / Vermeer / Caravaggio). Bake a warm woven linen canvas texture, burnt-umber imprimatura ground, layered translucent oil glazes, visible bristle strokes, subtle impasto specular highlights, and fine aged varnish craquelure onto offscreen layers at startup. Depict an intimate candlelit astronomer's wooden desk emerging from velvety dark shadow: a gleaming brass celestial sphere, rolled yellowed star charts, feathered quill and inkwell, crystal wine decanter catching warm refractions, sand-trickling hourglass, velvet drapery, and a tall beeswax candle whose warm flame gently flickers, casting living chiaroscuro light and drifting smoke wisps at 60 FPS.",
+      "prompt_creative": "Create a single self-contained HTML scene using offline Canvas 2D painted as a 17th-century chiaroscuro old-master oil painting on textured linen with subtle varnish craquelure (no WebGL, no CDN). Illuminate an astronomer's still-life desk — brass celestial globe, parchment star maps, glass decanter, hourglass — with a warmly flickering single candle emerging from deep Baroque shadow."
+    },
+    {
+      "index": "21",
+      "id": "impressionist-waterlily-bridge",
+      "title": "Sunlit Water-Lily Bridge (Impressionism)",
+      "prompt_heading": "Sunlit Water-Lily Bridge — Impressionist Impasto Prompt",
+      "kind": "graphic",
+      "style_id": "impressionist_impasto",
+      "style_name": "Impressionist Impasto",
+      "render_stack": "Offline Canvas 2D broken-color impasto oil dabs, directional brushwork & shimmering optical color mixing (no WebGL, no CDN)",
+      "offline": true,
+      "tier": 3,
+      "tag": "Impressionism",
+      "video_tag": "IMPRESSIONIST IMPASTO",
+      "desc": "Monet & Van Gogh-inspired Impressionist impasto oil canvas: thousands of layered broken-color directional brushstrokes forming an arched green garden bridge, weeping willows, floating pink water-lilies, and vibrating sunlit reflections.",
+      "prompt": "Create a single self-contained HTML file using offline HTML5 Canvas 2D (no WebGL, no Three.js, no CDN) painted entirely from layered Impressionist / Post-Impressionist broken-color impasto brushstrokes (NO flat fills or crisp digital outlines). Bake textured oil-primed canvas and multi-pass directional bristle dabs (using complementary violet-blue shadows, warm cadmium yellows, viridian greens, coral pinks, and luminous sky-blue optical color mixing) to depict a serene Giverny-inspired arched wooden footbridge draped in wisteria beneath cascading weeping willows and a swirling sunlit sky. Animate shimmering horizontal impasto water reflections, gently swaying willow fronds, drifting rose-white water-lily pads with blooming blossoms, gliding dragonflies, and an interactive time-of-day palette shift (Morning Mist / Golden Afternoon / Starry Twilight) at 60 FPS.",
+      "prompt_creative": "Create a single self-contained HTML scene using offline Canvas 2D painted entirely in Impressionist broken-color impasto oil brushwork (no WebGL, no CDN, no flat digital shapes). Bring a Monet-inspired arched garden footbridge, weeping willows, floating water-lilies, and shimmering sunlit pond reflections to life with rich directional oil dabs and gentle ambient motion."
+    },
+    {
+      "index": "22",
+      "id": "stained-glass-celestial-rose",
+      "title": "Cathedral Celestial Rose Window",
+      "prompt_heading": "Cathedral Celestial Rose Window — Stained Glass & Light Prompt",
+      "kind": "graphic",
+      "style_id": "stained_glass_caustics",
+      "style_name": "Stained Glass & Light",
+      "render_stack": "Offline Canvas 2D backlit cathedral stained glass, thick leaded cames, seeded antique glass texture & volumetric light shafts (no WebGL, no CDN)",
+      "offline": true,
+      "tier": 3,
+      "tag": "Stained Glass",
+      "video_tag": "STAINED GLASS & LIGHT",
+      "desc": "Luminous Gothic cathedral rose window in backlit jewel-toned stained glass: radial leaded cames, seeded antique ruby/cobalt/amber/emerald glass panes, carved stone tracery, drifting golden sunbeams, and glowing dust motes.",
+      "prompt": "Create a single self-contained HTML file using offline HTML5 Canvas 2D (no WebGL, no Three.js, no CDN) depicting a monumental backlit Gothic cathedral stained-glass rose window framed by carved limestone arch tracery. Bake procedural antique seeded/cathedral glass textures (subtle ripples, tiny air bubbles, rich color-bleed gradients in cobalt blue, ruby crimson, golden amber, emerald, and amethyst) separated by bold dark matte lead cames and solder joints, forming radial geometric petals, celestial sun-and-moon medallions, constellations, and soaring dove/star motifs. Animate shifting volumetric colored light shafts streaming diagonally through the window as the sun arcs across the sky, drifting illuminated dust motes, subtle jewel-like caustic shimmer, and interactive sun-angle control at 60 FPS.",
+      "prompt_creative": "Create a single self-contained HTML scene using offline Canvas 2D illustrating a breathtaking backlit Gothic cathedral stained-glass rose window with dark leaded cames and textured jewel-toned glass (no WebGL, no CDN). Animate shifting colored sunbeam shafts, glowing dust motes, and radiant celestial glass patterns as sunlight moves across the stone tracery."
+    },
+    {
+      "index": "23",
+      "id": "claymation-midnight-bakery",
+      "title": "Stop-Motion Midnight Clay Bakery",
+      "prompt_heading": "Stop-Motion Midnight Clay Bakery — Claymation Stop-Motion Prompt",
+      "kind": "graphic",
+      "style_id": "claymation_stopmotion_3d",
+      "style_name": "Claymation Stop-Motion",
+      "render_stack": "Three.js matte sculpting-clay shaders with procedural thumbprint bump maps, miniature studio lighting & 12 FPS stop-motion animation",
+      "offline": false,
+      "tier": 3,
+      "tag": "Claymation 3D",
+      "video_tag": "CLAYMATION STOP-MOTION",
+      "desc": "Tactile Aardman/Laika-style miniature plasticine bakery diorama: hand-sculpted rounded clay walls and pastries with procedural thumbprint bump maps, warm studio rim lighting, and charming 12 FPS stop-motion motion.",
+      "prompt": "Create a single self-contained HTML file using Three.js styled as a handcrafted stop-motion claymation miniature set (inspired by Aardman / Laika films). Author procedural canvas bump & roughness maps simulating soft plasticine clay, subtle sculptor thumbprints, slight hand-molded surface wobble, and matte-waxy subsurface warmth. Sculpt a cozy late-night cobblestone corner bakery diorama on a miniature tabletop plinth: plump lopsided terracotta-and-cream clay walls, glowing warm bakery display window stacked with tiny clay croissants, frosted cupcakes, and crusty loaves, a smiling clay baker kneading dough beside a glowing brick oven, a sleepy tabby clay cat on the doorstep, puffing cotton-ball chimney smoke, and charming stepped 12 FPS stop-motion character/steam animation over a smooth 60 FPS orbit camera.",
+      "prompt_creative": "Create a single self-contained HTML scene using Three.js crafted as a tactile stop-motion claymation miniature bakery diorama with matte plasticine shaders, procedural thumbprint bump textures, warm miniature studio lighting, and charming stepped 12 FPS stop-motion animation."
+    },
+    {
+      "index": "24",
+      "id": "ascii-cyber-lighthouse",
+      "title": "Neon Storm Lighthouse (Kinetic ASCII)",
+      "prompt_heading": "Neon Storm Lighthouse — Kinetic ASCII / ANSI Art Prompt",
+      "kind": "graphic",
+      "style_id": "ascii_ansi_art",
+      "style_name": "Kinetic ASCII / ANSI Art",
+      "render_stack": "Offline Canvas 2D real-time monospace ASCII/ANSI character-grid renderer with 3D luminance glyph mapping & phosphor glow (no WebGL, no CDN)",
+      "offline": true,
+      "tier": 3,
+      "tag": "Kinetic ASCII Art",
+      "video_tag": "KINETIC ASCII / ANSI ART",
+      "desc": "Real-time procedural 3D seascape rendered entirely in glowing monospace ASCII/ANSI characters: sweeping lighthouse spotlight beam, rolling storm waves, rain streaks, starry sky, and toggleable Amber / Emerald / Cyber-ANSI palettes.",
+      "prompt": "Create a single self-contained HTML file using offline HTML5 Canvas 2D (no WebGL, no Three.js, no CDN) rendering a full-viewport real-time animated 3D scene exclusively as a crisp monospace ASCII / ANSI character grid (mapping computed luminance & surface normals onto density ramps like ' .,:;-~=+*#%@' and box-drawing glyphs with subtle CRT phosphor bloom). Project a dramatic stormy coastal lighthouse perched on a jagged rocky headland above churning 3D sinusoidal ocean waves: a volumetric sweeping golden lighthouse beam rotating across dark rain-streaked clouds and breaking foam, distant ships bobbing on the horizon, twinkling ASCII stars, occasional forked lightning flashes illuminating the cliff, and interactive orbit/palette switching (Cyber ANSI / Phosphor Green / Warm Amber) at 60 FPS.",
+      "prompt_creative": "Create a single self-contained HTML scene using offline Canvas 2D rendered entirely as a glowing real-time monospace ASCII / ANSI character-grid 3D animation (no WebGL, no CDN). Project a dramatic stormy cliffside lighthouse with a sweeping volumetric light beam, rolling ASCII ocean waves, slanted rain, lightning flashes, and toggleable retro terminal color palettes."
+    }
+  ],
+  "mix_worlds": [
+    {
+      "id": "medieval-castle",
+      "kind": "art",
+      "style_name": "Voxel Art"
+    },
+    {
+      "id": "new-york-city",
+      "kind": "iso",
+      "style_name": "SimCity 2000 Iso"
+    },
+    {
+      "id": "glsl-sdf-obsidian-temple",
+      "kind": "graphic"
+    },
+    {
+      "id": "spiderverse-neon-rooftop",
+      "kind": "graphic"
+    },
+    {
+      "id": "cyberpunk-alley",
+      "kind": "bitmap",
+      "style_name": "HD-2D Bitmap"
+    },
+    {
+      "id": "watercolor-lantern-harbor",
+      "kind": "graphic"
+    },
+    {
+      "id": "gummy-bear-sugar-kingdom",
+      "kind": "graphic"
+    },
+    {
+      "id": "soccer-super-goal",
+      "kind": "animation",
+      "style_name": "Voxel Animation"
+    },
+    {
+      "id": "particles-starlight-murmuration",
+      "kind": "graphic"
+    },
+    {
+      "id": "svg-hanging-aqueduct",
+      "kind": "graphic"
+    },
+    {
+      "id": "pbr-brass-chronograph",
+      "kind": "graphic"
+    },
+    {
+      "id": "oil-chiaroscuro-astronomer",
+      "kind": "graphic"
+    },
+    {
+      "id": "impressionist-waterlily-bridge",
+      "kind": "graphic"
+    },
+    {
+      "id": "mode7-neon-coastline",
+      "kind": "graphic"
+    },
+    {
+      "id": "sumie-mist-gorge",
+      "kind": "graphic"
+    },
+    {
+      "id": "ps1-midnight-subway",
+      "kind": "graphic"
+    },
+    {
+      "id": "cel3d-windswept-lighthouse",
+      "kind": "graphic"
+    },
+    {
+      "id": "claymation-midnight-bakery",
+      "kind": "graphic"
+    },
+    {
+      "id": "lowpoly-alpine-observatory",
+      "kind": "graphic"
+    },
+    {
+      "id": "spritestack-boardwalk-park",
+      "kind": "graphic"
+    },
+    {
+      "id": "paper-craft-alpine-village",
+      "kind": "graphic"
+    },
+    {
+      "id": "stained-glass-celestial-rose",
+      "kind": "graphic"
+    },
+    {
+      "id": "ascii-cyber-lighthouse",
+      "kind": "graphic"
+    },
+    {
+      "id": "svg-winter-snowglobe",
+      "kind": "graphic"
+    }
   ]
 }

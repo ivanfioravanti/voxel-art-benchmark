@@ -4496,6 +4496,204 @@ class MultiSessionArenaTests(unittest.TestCase):
         self.assertIn("Dejan Marjanović", readme_txt)
         self.assertIn("@djnmrjnvc", readme_txt)
 
+    def test_poly_graphic_and_all_styles_mix_tracks_end_to_end(self):
+        """Poly-Graphic (24 scenarios, 16 styles) and All-Styles Mix (24) prepare, verify SVG, tag, and render cleanly."""
+        self.assertIn("poly", catalog.VALID_TRACKS)
+        self.assertIn("mix", catalog.VALID_TRACKS)
+        self.assertIn("graphic", catalog.VALID_KINDS)
+
+        cat = catalog.load_catalog(catalog.ROOT)
+        gfx = cat.get("graphic_worlds") or []
+        mix = cat.get("mix_worlds_resolved") or catalog.resolve_mix_worlds(cat)
+        self.assertEqual(len(gfx), 24)
+        self.assertEqual(len(mix), 24)
+        unique_styles = {w["style_id"] for w in gfx if w.get("style_id")}
+        self.assertEqual(len(unique_styles), 24)
+        for req_style in (
+            "spiderverse_halftone_3d",
+            "subsurface_jelly_3d",
+            "gpu_particle_field",
+            "chiaroscuro_oil_painting",
+            "impressionist_impasto",
+            "stained_glass_caustics",
+            "claymation_stopmotion_3d",
+            "ascii_ansi_art",
+        ):
+            self.assertIn(req_style, unique_styles)
+        # All 24 mix items have unique style names and first 8 span all core disciplines
+        self.assertEqual(len({w.get("style_name") for w in mix}), 24)
+        mix8_kinds = {w["kind"] for w in mix[:8]}
+        self.assertEqual(mix8_kinds, {"art", "iso", "graphic", "bitmap", "animation"})
+
+        with tempfile.TemporaryDirectory() as td:
+            tmp_root = Path(td)
+            # 1) Poly-Graphic run coerces fixed-engine -> scratch and writes rendering-stack prompts
+            poly_dir = prepare_run.prepare(
+                "poly-4-test",
+                "TestModel",
+                worlds_count=4,
+                parallel=2,
+                mode="fixed-engine",
+                track="poly",
+                dest_root=tmp_root,
+            )
+            poly_cfg = json.loads((poly_dir / "tools" / "run.json").read_text(encoding="utf-8"))
+            self.assertEqual(poly_cfg["mode"], "scratch")
+            self.assertEqual(poly_cfg["track"], "poly")
+            self.assertEqual(poly_cfg["kind"], "graphic")
+            self.assertFalse((poly_dir / "src" / "frame.html").exists())
+            self.assertEqual(len(poly_cfg["worlds"]), 4)
+            prompt_md = (poly_dir / poly_cfg["worlds"][0] / "prompt.md").read_text(encoding="utf-8")
+            self.assertIn("Rendering Stack", prompt_md)
+
+            # 2) All-Styles Mix in Hybrid mode creates plan/ without voxel fixed-engine and preserves per-slot kinds
+            mix_dir = prepare_run.prepare(
+                "mix-8-hybrid",
+                "LocalWorker",
+                worlds_count=8,
+                parallel=4,
+                mode="hybrid",
+                track="mix",
+                coordinator_model="FrontierCoord",
+                dest_root=tmp_root,
+            )
+            mix_cfg = json.loads((mix_dir / "tools" / "run.json").read_text(encoding="utf-8"))
+            self.assertEqual(mix_cfg["mode"], "hybrid")
+            self.assertEqual(mix_cfg["track"], "mix")
+            self.assertTrue((mix_dir / "plan").is_dir())
+            self.assertFalse((mix_dir / "src" / "frame.html").exists())
+            mix_active = catalog.active_worlds(mix_dir)
+            self.assertEqual({w["kind"] for w in mix_active}, {"art", "iso", "graphic", "bitmap", "animation"})
+
+            # Worker & Coordinator prompts target <wid>/index.html in scratch-target hybrid mode
+            w_prompt = arena.build_worker_prompt(mix_active[2], "hybrid", scratch_target=True)
+            self.assertIn(f"{mix_active[2]['id']}/index.html", w_prompt)
+            self.assertIn("window.__VOXEL_BENCH__", w_prompt)
+            c_prompt = arena.build_hybrid_coordinator_plan_prompt(mix_active, kind="graphic", scratch_target=True)
+            self.assertIn("<world-id>/index.html", c_prompt)
+
+            # 3) Pure inline SVG scene (NO <canvas>) passes verify.py + capture.py + stats + sheet + judge tags
+            svg_id = "svg-hanging-aqueduct"
+            svg_dir = poly_dir / svg_id
+            svg_dir.mkdir(parents=True, exist_ok=True)
+            svg_html = """<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>SVG Test</title>
+<style>html,body{margin:0;height:100%;overflow:hidden;background:#0e1726}svg{width:100vw;height:100vh;display:block}</style>
+</head><body>
+<svg id="scene" viewBox="0 0 1280 720" preserveAspectRatio="xMidYMid slice" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#1e3a5f"/><stop offset="100%" stop-color="#f6c28b"/></linearGradient>
+    <pattern id="grid" width="40" height="40" patternUnits="userSpaceOnUse"><path d="M 40 0 L 0 0 0 40" fill="none" stroke="#ffffff22" stroke-width="1.5"/></pattern>
+  </defs>
+  <rect width="1280" height="720" fill="url(#sky)"/>
+  <rect width="1280" height="720" fill="url(#grid)"/>
+  <polygon points="640,140 940,310 640,480 340,310" fill="#d97757" stroke="#6b2d1b" stroke-width="3"/>
+  <polygon points="340,310 640,480 640,560 340,390" fill="#b4533a" stroke="#6b2d1b" stroke-width="3"/>
+  <polygon points="940,310 640,480 640,560 940,390" fill="#8c3a27" stroke="#6b2d1b" stroke-width="3"/>
+  <circle id="wheel" cx="640" cy="310" r="78" fill="none" stroke="#38bdf8" stroke-width="14" stroke-dasharray="28 16"/>
+  <rect id="boat" x="480" y="290" width="60" height="24" rx="6" fill="#fef3c7"/>
+</svg>
+<script>
+const wheel = document.getElementById('wheel');
+const boat = document.getElementById('boat');
+let t = 0;
+function loop() {
+  t += 0.05;
+  wheel.setAttribute('transform', 'rotate(' + ((t * 45) % 360) + ' 640 310)');
+  boat.setAttribute('x', String(480 + Math.sin(t) * 90));
+  requestAnimationFrame(loop);
+}
+requestAnimationFrame(loop);
+window.__POLY_BENCH__ = { ready: true, count: 42, style: 'isometric_vector_svg', setHudVisible() {} };
+</script></body></html>"""
+            (svg_dir / "index.html").write_text(svg_html, encoding="utf-8")
+
+            # Verify SVG + __POLY_BENCH__ support in browser scripts (live Chromium when socket access is allowed)
+            verify_src = (catalog.ROOT / "tools" / "verify.py").read_text(encoding="utf-8")
+            self.assertIn("document.querySelector('svg')", verify_src)
+            self.assertIn("window.__POLY_BENCH__", verify_src)
+            self.assertIn("canvas_loc.count() > 0", verify_src)
+            film_src = (catalog.ROOT / "tools" / "film.py").read_text(encoding="utf-8")
+            self.assertIn("__filmFrameWithBg", film_src)
+            overlay_src = (catalog.ROOT / "tools" / "film_overlay.js").read_text(encoding="utf-8")
+            self.assertIn("window.__filmFrameWithBg", overlay_src)
+
+            import browserlib
+            import verify as verify_mod
+            try:
+                with browserlib.browser(directory=poly_dir) as (b, url):
+                    res = verify_mod.verify_scene(b, url, svg_id, "Hanging Aqueduct Garden (Inline SVG)")
+                self.assertEqual(res["api"], "poly")
+                self.assertEqual(res["rendered_voxels"], 42)
+                self.assertEqual(res["browser_errors"], 0)
+                self.assertIn("nonblank", res["checks"])
+                self.assertIn("zero-errors", res["checks"])
+            except Exception as exc:
+                if "ERR_ACCESS_DENIED" not in str(exc):
+                    raise
+
+            # Verify judge tags & world_styles on both poly and mix runs
+            for wid in poly_cfg["worlds"]:
+                if not (poly_dir / wid / "index.html").is_file():
+                    (poly_dir / wid / "index.html").write_text(svg_html, encoding="utf-8")
+            for wid in mix_cfg["worlds"]:
+                (mix_dir / wid / "index.html").write_text(svg_html, encoding="utf-8")
+
+            poly_entry = judge.inspect_run_dir(poly_dir, "runs/poly-4-test")
+            self.assertEqual(poly_entry["track"], "poly")
+            self.assertIn("Poly-Graphic", poly_entry["tags"])
+            self.assertIn("GLSL SDF Raymarching", poly_entry["tags"])
+            self.assertEqual(poly_entry["world_styles"][svg_id], "Isometric Vector SVG")
+
+            mix_entry = judge.inspect_run_dir(mix_dir, "runs/mix-8-hybrid")
+            self.assertEqual(mix_entry["track"], "mix")
+            self.assertIn("All-Styles Mix", mix_entry["tags"])
+            self.assertEqual(mix_entry["world_styles"]["medieval-castle"], "Voxel Art")
+            self.assertEqual(mix_entry["world_styles"]["new-york-city"], "SimCity 2000 Iso")
+            self.assertEqual(mix_entry["world_styles"]["cyberpunk-alley"], "HD-2D Bitmap")
+
+            # Verify stats + sheet + 3-frame animated contact-sheet.gif render cleanly for mix run
+            import stats as stats_mod
+            hero_dir = mix_dir / ".captures" / "heroes"
+            hero_dir.mkdir(parents=True, exist_ok=True)
+            for wid in mix_cfg["worlds"]:
+                Image.new("RGB", (320, 180), (45, 70, 110)).save(hero_dir / f"{wid}.png")
+                Image.new("RGB", (320, 180), (140, 80, 55)).save(hero_dir / f"{wid}-f2.jpg", quality=90)
+                Image.new("RGB", (320, 180), (65, 130, 90)).save(hero_dir / f"{wid}-f3.jpg", quality=90)
+            mix_stats = stats_mod.compile_stats(mix_dir)
+            self.assertEqual(mix_stats["track"], "mix")
+            self.assertIn("All-Styles Graphic Mix", mix_stats["benchmark"])
+            out_sheet = sheet.render_sheet(
+                stats_path=mix_dir / "benchmark-stats.json",
+                heroes_dir=hero_dir,
+                out_path=mix_dir / "contact-sheet.png",
+            )
+            self.assertTrue(out_sheet.is_file())
+            out_gif = mix_dir / "contact-sheet.gif"
+            self.assertTrue(out_gif.is_file())
+            with Image.open(out_gif) as gimg:
+                self.assertTrue(getattr(gimg, "is_animated", False))
+                self.assertEqual(getattr(gimg, "n_frames", 1), 3)
+                gimg.seek(0)
+                f0 = gimg.convert("RGB").tobytes()
+                gimg.seek(1)
+                f1 = gimg.convert("RGB").tobytes()
+                gimg.seek(2)
+                f2 = gimg.convert("RGB").tobytes()
+                self.assertNotEqual(f0, f1)
+                self.assertNotEqual(f1, f2)
+            art_scan = arena._scan_run_artifacts(mix_dir)
+            self.assertTrue(art_scan["contact_sheet_gif"])
+
+        html_txt = arena.ARENA_HTML.read_text(encoding="utf-8")
+        self.assertIn(".field.hidden { display: none !important; }", html_txt)
+        self.assertIn('isoSizeField.classList.toggle("hidden", track !== "iso");', html_txt)
+        self.assertIn('value="poly">Poly-Graphic (24 · 24 Styles)</option>', html_txt)
+        self.assertIn('value="mix">All-Styles Mix (24)</option>', html_txt)
+        readme_txt = (catalog.ROOT / "README.md").read_text(encoding="utf-8")
+        self.assertIn("beamster", readme_txt)
+        self.assertIn("beamivalice/poly-graphic-bench", readme_txt)
+
 
 if __name__ == "__main__":
     unittest.main()

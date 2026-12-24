@@ -192,6 +192,7 @@ def detect_api(page):
           if (window.world && typeof window.world.capture === 'function') return 'world';
           if (window.__VOXEL_ANIM__) return 'anim';
           if (window.__VOXEL_BENCH__) return 'bench';
+          if (window.__POLY_BENCH__) return 'poly';
           return 'generic';
         }"""
     )
@@ -217,13 +218,15 @@ def verify_scene(
     try:
         t0 = time.time()
         page.goto(f"{url}/{name}/index.html", wait_until="load")
-        # Wait for studio world.ready, __VOXEL_ANIM__.ready, __VOXEL_BENCH__.ready, or visible canvas
+        # Wait for studio world.ready, __VOXEL_ANIM__.ready, __VOXEL_BENCH__.ready, __POLY_BENCH__.ready, or visible canvas/svg
         page.wait_for_function(
             """() => Boolean(
               (window.world && window.world.ready === true) ||
               (window.__VOXEL_ANIM__ && window.__VOXEL_ANIM__.ready === true) ||
               (window.__VOXEL_BENCH__ && window.__VOXEL_BENCH__.ready === true) ||
-              document.querySelector('canvas')
+              (window.__POLY_BENCH__ && window.__POLY_BENCH__.ready === true) ||
+              document.querySelector('canvas') ||
+              document.querySelector('svg')
             )""",
             timeout=45000,
         )
@@ -359,11 +362,12 @@ def verify_scene(
             checks.append("capture")
             checks.append("zero-errors")
         else:
-            # Engine-agnostic verification (__VOXEL_ANIM__, __VOXEL_BENCH__, or generic scratch HTML)
+            # Engine-agnostic verification (__VOXEL_ANIM__, __VOXEL_BENCH__, __POLY_BENCH__, or generic scratch HTML/SVG)
             count = int(
                 page.evaluate(
                     "Number((window.__VOXEL_ANIM__ && window.__VOXEL_ANIM__.count) || "
-                    "(window.__VOXEL_BENCH__ && window.__VOXEL_BENCH__.count) || 0)"
+                    "(window.__VOXEL_BENCH__ && window.__VOXEL_BENCH__.count) || "
+                    "(window.__POLY_BENCH__ && window.__POLY_BENCH__.count) || 0)"
                 )
             )
             img1 = Image.open(io.BytesIO(page.screenshot())).convert("RGB")
@@ -421,8 +425,9 @@ def verify_scene(
                 assert perf["fps_median"] >= min_fps, f"median FPS {perf['fps_median']} < {min_fps}"
             checks.append("fps")
 
-            # Test orbit drag visually
-            box = page.locator("canvas").first.bounding_box()
+            # Test orbit drag visually when a canvas is present (skip safely for pure SVG scenes)
+            canvas_loc = page.locator("canvas")
+            box = canvas_loc.first.bounding_box() if canvas_loc.count() > 0 else None
             if box:
                 cx, cy = box["x"] + box["width"] / 2, box["y"] + box["height"] / 2
                 before_drag = Image.open(io.BytesIO(page.screenshot())).convert("RGB")

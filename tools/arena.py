@@ -258,6 +258,7 @@ def _scan_run_artifacts(run_dir):
         "stats": (run_dir / "benchmark-stats.json").is_file(),
         "contact_sheet": bool(sheet_file),
         "contact_sheet_file": sheet_file,
+        "contact_sheet_gif": (run_dir / "contact-sheet.gif").is_file(),
         "highlight_reel": (run_dir / "highlight-reel.mp4").is_file(),
         "showcases": showcases,
     }
@@ -442,15 +443,19 @@ def _summarize_local_run(root, run_dir, source, cat_data=None):
         run_cfg.get("track")
         or stats_obj.get("track")
         or (
-            "iso"
-            if catalog.is_iso_world(run_cfg=run_cfg) or catalog.is_iso_world(run_cfg=stats_obj)
+            "poly"
+            if catalog.is_graphic_world(run_cfg=run_cfg) or catalog.is_graphic_world(run_cfg=stats_obj)
             else (
-                "bitmap"
-                if catalog.is_bitmap_world(run_cfg=run_cfg) or catalog.is_bitmap_world(run_cfg=stats_obj)
+                "iso"
+                if catalog.is_iso_world(run_cfg=run_cfg) or catalog.is_iso_world(run_cfg=stats_obj)
                 else (
-                    "animation"
-                    if catalog.is_animation_world(run_cfg=run_cfg) or catalog.is_animation_world(run_cfg=stats_obj)
-                    else "art"
+                    "bitmap"
+                    if catalog.is_bitmap_world(run_cfg=run_cfg) or catalog.is_bitmap_world(run_cfg=stats_obj)
+                    else (
+                        "animation"
+                        if catalog.is_animation_world(run_cfg=run_cfg) or catalog.is_animation_world(run_cfg=stats_obj)
+                        else "art"
+                    )
                 )
             )
         )
@@ -458,7 +463,11 @@ def _summarize_local_run(root, run_dir, source, cat_data=None):
     run_kind = str(
         run_cfg.get("kind")
         or stats_obj.get("kind")
-        or ("iso" if run_track == "iso" else ("bitmap" if run_track == "bitmap" else ("animation" if run_track == "animation" else "art")))
+        or (
+            "graphic"
+            if run_track in ("poly", "mix")
+            else ("iso" if run_track == "iso" else ("bitmap" if run_track == "bitmap" else ("animation" if run_track == "animation" else "art")))
+        )
     )
     if cat_data is None:
         cat_data = catalog.load_catalog(root)
@@ -1105,11 +1114,19 @@ def build_hybrid_coordinator_plan_prompt(
     effort="",
     kind="art",
     iso_size=None,
+    scratch_target=False,
 ):
     wlist = worlds or []
-    world_lines = "\n".join(f"- `{w['id']}` — {w['title']}" for w in wlist)
+    world_lines = "\n".join(
+        f"- `{w['id']}` — {w['title']}"
+        + (f" [{w.get('style_name')}]" if w.get("style_name") else "")
+        + (f" — stack: {w.get('render_stack')}" if w.get("render_stack") else "")
+        for w in wlist
+    )
     kind_l = str(kind or "art").strip().lower()
-    if kind_l == "iso":
+    if scratch_target or kind_l == "graphic":
+        kind_desc = "self-contained single-file HTML multi-stack graphic scenarios (each targeting its own native rendering stack — WebGL2 GLSL, Inline SVG, Canvas 2D, Three.js PBR/Cel/PS1/Voxel, etc.)"
+    elif kind_l == "iso":
         grid_n = int(iso_size) if iso_size else 72
         kind_desc = f"SimCity 2000 2:1 isometric 2D pixel-art cities (target {grid_n}×{grid_n} grid via `docs/SCENE_GUIDE.md`)"
     elif kind_l == "bitmap":
@@ -1123,38 +1140,45 @@ def build_hybrid_coordinator_plan_prompt(
         if prompt_style == "creative"
         else " Ensure every checklist element in each world's `prompt.md` is explicitly mapped in its blueprint."
     )
+    code_target = "`<world-id>/index.html`" if (scratch_target or kind_l == "graphic") else "`src/<world-id>.js`"
+    read_step = (
+        "1. Read each `<world-id>/prompt.md` carefully (noting each scenario's exact rendering stack & constraints)."
+        if (scratch_target or kind_l == "graphic")
+        else "1. Read `docs/SCENE_GUIDE.md` (to know the exact engine API & coordinate conventions) and each `<world-id>/prompt.md`."
+    )
     return (
         f"You are the **Phase 0 Hybrid AI Coordinator** leading a team of parallel worker models to build {len(wlist)} {kind_desc}.\n"
-        f"Your job is ONLY high-level architecture, spatial planning, art direction, and task coordination — you do NOT write any `src/<world-id>.js` scene code yourself.{creative_note}\n\n"
-        f"Assigned worlds:\n{world_lines}\n\n"
+        f"Your job is ONLY high-level architecture, spatial planning, art direction, and task coordination — you do NOT write any {code_target} scene code yourself.{creative_note}\n\n"
+        f"Assigned scenarios:\n{world_lines}\n\n"
         f"Instructions:\n"
-        f"1. Read `docs/SCENE_GUIDE.md` (to know the exact engine API & coordinate conventions) and each `<world-id>/prompt.md`.\n"
+        f"{read_step}\n"
         f"2. Write `plan/manifest.json` containing:\n"
-        f"   - `art_direction`: concise shared quality standards & anti-flicker rules\n"
-        f"   - `worlds`: array of `{{\"id\", \"brief\", \"focal_landmark\", \"palette\", \"mood\"}}` for all {len(wlist)} worlds\n"
-        f"3. For EVERY world ID above, write a concrete, worker-ready blueprint at `plan/<world-id>.md` covering:\n"
-        f"   - Exact spatial layout & coordinate/zone map (hero centerpiece, secondary structures, terrain/water bounds)\n"
+        f"   - `art_direction`: concise shared quality standards, rendering-stack fidelity rules & anti-flicker guidelines\n"
+        f"   - `worlds`: array of `{{\"id\", \"brief\", \"focal_landmark\", \"palette\", \"mood\"}}` for all {len(wlist)} scenarios\n"
+        f"3. For EVERY scenario ID above, write a concrete, worker-ready blueprint at `plan/<world-id>.md` covering:\n"
+        f"   - Exact rendering-stack architecture & spatial layout (hero centerpiece, secondary structures, bounds/framing)\n"
         f"   - Curated color palette (exact hex codes for primary, accent, shadow, emissive/lighting)\n"
-        f"   - Detailed architectural & environmental craft checklist + animated living details\n"
-        f"   - Recommended camera framing & 4 named viewpoints (`hero`, `detail`, `aerial`, `mood`)\n"
-        f"   - Common pitfalls to avoid (no z-fighting, no floating/clipped geometry, clean bounds)\n"
-        f"4. Do NOT write `src/<world-id>.js` or edit `src/engine.js`, `src/controls.js`, `src/frame.html`, `tools/*`, `worlds.json`, or any `prompt.md`.\n"
+        f"   - Detailed craft checklist + animated living details & interactive controls\n"
+        f"   - Recommended camera framing / viewpoints and benchmark hook (`window.__VOXEL_BENCH__` + `?capture` / `H` HUD toggle)\n"
+        f"   - Common pitfalls to avoid (zero console errors, smooth 60 FPS, clean framing, no z-fighting/flicker)\n"
+        f"4. Do NOT write {code_target} or edit `src/engine.js`, `src/controls.js`, `src/frame.html`, `tools/*`, `worlds.json`, or any `prompt.md`.\n"
         f"5. Keep each brief crisp, actionable, and high-signal so smaller/faster worker models can execute it in 1–2 passes. Confirm `plan/manifest.json` and all {len(wlist)} `plan/<world-id>.md` files exist before finishing."
     )
 
 
-def build_hybrid_coordinator_review_prompt(worlds, kind="art"):
+def build_hybrid_coordinator_review_prompt(worlds, kind="art", scratch_target=False):
     wlist = worlds or []
+    code_ref = (lambda wid: f"{wid}/index.html") if (scratch_target or str(kind or "").lower() == "graphic") else (lambda wid: f"src/{wid}.js")
     world_lines = "\n".join(
-        f"- `{w['id']}` ({w['title']}): preview `.captures/agents/{w['id']}/hero.jpg` (or `strip.jpg`), verify `.captures/run/verified/{w['id']}.json`, code `src/{w['id']}.js`"
+        f"- `{w['id']}` ({w['title']}): preview `.captures/agents/{w['id']}/hero.jpg` (or `strip.jpg`), verify `.captures/run/verified/{w['id']}.json`, code `{code_ref(w['id'])}`"
         for w in wlist
     )
     return (
         f"You are the **Phase 2 Hybrid AI Coordinator** performing final visual QA review of {len(wlist)} worker-built scenes.\n\n"
         f"Completed worker scenes:\n{world_lines}\n\n"
         f"Instructions:\n"
-        f"1. Inspect the compact `.captures/agents/<world-id>/hero.jpg` (never read large `hero.png`) and `.captures/run/verified/<world-id>.json` for each world above.\n"
-        f"2. Score each world (1–10) on composition, prompt fidelity, lighting/palette harmony, craft detail, and cleanliness.\n"
+        f"1. Inspect the compact `.captures/agents/<world-id>/hero.jpg` (never read large `hero.png`) and `.captures/run/verified/<world-id>.json` for each scenario above.\n"
+        f"2. Score each scenario (1–10) on composition, prompt & rendering-stack fidelity, lighting/palette harmony, craft detail, and cleanliness.\n"
         f"3. Write `plan/review.json` with this exact JSON structure:\n"
         f"   ```json\n"
         f"   {{\n"
@@ -1168,8 +1192,8 @@ def build_hybrid_coordinator_review_prompt(worlds, kind="art"):
         f"     }}\n"
         f"   }}\n"
         f"   ```\n"
-        f"4. Set `\"status\": \"approve\"` for solid, clean scenes (score >= 7 and 0 browser errors). Set `\"status\": \"revise\"` ONLY when a scene has a clear visual flaw, missing landmark, poor framing, or error — and provide specific, concrete `feedback` the worker model can apply immediately in one focused edit.\n"
-        f"5. Do NOT edit any `src/<world-id>.js` files yourself; workers will execute any requested revisions in Phase 2b. Finish immediately after writing valid `plan/review.json`."
+        f"4. Set `\"status\": \"approve\"` for solid, clean scenes (score >= 7 and 0 browser errors). Set `\"status\": \"revise\"` ONLY when a scene has a clear visual flaw, missing landmark, wrong rendering stack, poor framing, or error — and provide specific, concrete `feedback` the worker model can apply immediately in one focused edit.\n"
+        f"5. Do NOT edit any worker scene files yourself; workers will execute any requested revisions in Phase 2b. Finish immediately after writing valid `plan/review.json`."
     )
 
 
@@ -1182,6 +1206,7 @@ def build_worker_prompt(
     effort="",
     iso_size=None,
     review_feedback="",
+    scratch_target=False,
 ):
     wid = world["id"]
     base_id = world.get("base_id") or wid
@@ -1190,8 +1215,10 @@ def build_worker_prompt(
     is_anim = catalog.is_animation_world(world)
     is_bmp = catalog.is_bitmap_world(world)
     is_iso = catalog.is_iso_world(world)
+    is_gfx = catalog.is_graphic_world(world)
     is_custom = bool(world.get("custom"))
-    target_file = f"{wid}/index.html" if mode == "scratch" else f"src/{wid}.js"
+    use_scratch_file = (mode == "scratch") or bool(scratch_target) or is_gfx
+    target_file = f"{wid}/index.html" if use_scratch_file else f"src/{wid}.js"
     if max_passes:
         pass_note = (
             f" HARD LIMIT: at most {max_passes} visual preview passes (hard-enforced by `tools/preview.py`, which blocks further renders once {max_passes}/{max_passes} are used)."
@@ -1218,6 +1245,13 @@ def build_worker_prompt(
         creative_note = (
             " Craft rich procedural pixel-art bitmaps (tiled brick/wood/stone/roof textures, emissive windows, animated multi-frame pixel sprites, layered billboards & crossed foliage, sculpted terrain, dynamic point lights, and atmospheric HD-2D lighting)."
         )
+    elif is_gfx:
+        style_lbl = str(world.get("style_name") or "Poly-Graphic").strip()
+        stack_lbl = str(world.get("render_stack") or "").strip()
+        stack_note = f" Strictly follow the required rendering stack: {stack_lbl}." if stack_lbl else ""
+        creative_note = (
+            f" Craft a showcase-quality `{style_lbl}` graphic scene with distinctive visual artistry, smooth real-time animation, and responsive interactive controls.{stack_note}"
+        )
     elif is_custom:
         creative_note = (
             " Follow the custom prompt in `{wid}/prompt.md` faithfully with high craft, composition, lighting, and lively details."
@@ -1238,45 +1272,58 @@ def build_worker_prompt(
         seed_note = f" Use seed {seed} for your procedural RNG (e.g. `V.seed({seed})` or your seeded PRNG)."
     else:
         seed_note = ""
-    if mode == "scratch":
-        if is_anim:
+    if mode == "hybrid" and review_feedback:
+        return (
+            f"You are the worker model assigned to `{wid}` ({world['title']}) executing a **Phase 2b Coordinator QA Revision** in Hybrid mode. "
+            f"The Hybrid Coordinator inspected your Phase 1 render and requested this targeted fix:\n"
+            f"Coordinator Feedback: {review_feedback}\n\n"
+            f"Read `plan/{wid}.md`, `plan/review.json`, and your existing `{target_file}`. "
+            f"Apply the Coordinator's feedback cleanly in 1 consolidated edit to `{target_file}`, run `python3 tools/preview.py {wid}` "
+            f"(if pass budget allows; inspect compact `hero.jpg`/`strip.jpg`), verify with `python3 tools/verify.py {wid}` until zero browser errors, "
+            f"and update `.captures/agents/{wid}/timing.json`. Do NOT edit any other world's files, `plan/*`, or shared engine files."
+        )
+    if use_scratch_file:
+        hybrid_brief = (
+            f" First read the Coordinator's shared brief `plan/manifest.json` and your dedicated blueprint `plan/{wid}.md` — follow the Coordinator's layout, palette, and rendering-stack architecture faithfully."
+            if mode == "hybrid"
+            else ""
+        )
+        if is_gfx:
+            style_lbl = str(world.get("style_name") or "Poly-Graphic").strip()
             extra = (
-                f"Build a completely self-contained single-file HTML voxel animation at `{target_file}` "
+                f"Build a completely self-contained single-file HTML `{style_lbl}` scene at `{target_file}`.{hybrid_brief} "
+                f"Expose `window.__VOXEL_BENCH__ = {{ ready: true, count: <element_or_primitive_count>, style: {json.dumps(world.get('style_id') or style_lbl)}, setHudVisible(v) {{ ... }} }}` "
+                f"(and support `?capture` query param and `H` key to hide HUD overlays so clean screenshots & MP4 filming work smoothly). "
+                f"Visually inspect your scene via `python3 tools/preview.py {wid}` (read the compact `.captures/agents/{wid}/strip.jpg` and `hero.jpg` — avoid reading large PNGs like `hero.png`, and do NOT waste turns writing custom screenshot scripts)."
+            )
+        elif is_anim:
+            extra = (
+                f"Build a completely self-contained single-file HTML voxel animation at `{target_file}`.{hybrid_brief} "
                 f"(expose `window.__VOXEL_ANIM__` with `ready: true`, `count`, `duration`, `setTime(seconds)`, and `setHudVisible(visible)` so multi-timestamp verification, storyboard previews, and MP4 filming work cleanly; also support `?capture` and `H` to hide UI overlays). "
                 f"Visually inspect your animation beats via `python3 tools/preview.py {wid}` (read the compact `.captures/agents/{wid}/strip.jpg` 4-beat storyboard and `hero.jpg` — avoid reading large PNGs like `hero.png`, and do NOT waste turns writing custom screenshot scripts)."
             )
         elif is_iso:
             extra = (
-                f"Build a completely self-contained single-file HTML SimCity 2000-style 2:1 isometric 2D pixel-art bitmap world at `{target_file}` "
+                f"Build a completely self-contained single-file HTML SimCity 2000-style 2:1 isometric 2D pixel-art bitmap world at `{target_file}`.{hybrid_brief} "
                 f"using crisp nearest-neighbor pixel rendering, stepped isometric terrain, skyscrapers, bridges, animated pixel traffic, pan/zoom, and 90-degree rotation "
                 f"(expose `window.__VOXEL_BENCH__` with `ready: true`, `count`, `shots`, `setShot(index)`, and `setHudVisible(visible)` so multi-angle previews and filming work cleanly). "
                 f"Visually inspect your scene via `python3 tools/preview.py {wid}` (read the compact `.captures/agents/{wid}/strip.jpg` and `hero.jpg` — avoid reading large PNGs like `hero.png`, and do NOT waste turns writing custom screenshot scripts)."
             )
         elif is_bmp:
             extra = (
-                f"Build a completely self-contained single-file HTML HD-2D pixel-art bitmap 3D world at `{target_file}` "
+                f"Build a completely self-contained single-file HTML HD-2D pixel-art bitmap 3D world at `{target_file}`.{hybrid_brief} "
                 f"using procedural nearest-neighbor pixel-art bitmaps and animated sprites on 3D geometry/billboards with lighting, shadows, and orbit controls "
                 f"(expose `window.__VOXEL_BENCH__` with `ready: true`, `count`, `shots`, `setShot(index)`, and `setHudVisible(visible)` so multi-angle previews and filming work cleanly). "
                 f"Visually inspect your scene via `python3 tools/preview.py {wid}` (read the compact `.captures/agents/{wid}/strip.jpg` and `hero.jpg` — avoid reading large PNGs like `hero.png`, and do NOT waste turns writing custom screenshot scripts)."
             )
         else:
             extra = (
-                f"Build a completely self-contained single-file HTML voxel scene at `{target_file}` "
+                f"Build a completely self-contained single-file HTML voxel scene at `{target_file}`.{hybrid_brief} "
                 f"(expose `window.__VOXEL_BENCH__` with `ready: true`, `count`, `shots`, `setShot(index)`, and `setHudVisible(visible)` so multi-angle previews and filming work cleanly). "
                 f"Visually inspect your scene via `python3 tools/preview.py {wid}` (read the compact `.captures/agents/{wid}/strip.jpg` and `hero.jpg` — avoid reading large PNGs like `hero.png`, and do NOT waste turns writing custom screenshot scripts)."
             )
     else:
         eng_kind_lbl = "animation " if is_anim else ("SimCity 2000 isometric 2D bitmap " if is_iso else ("HD-2D bitmap " if is_bmp else ""))
-        if mode == "hybrid" and review_feedback:
-            return (
-                f"You are the worker model assigned to `{wid}` ({world['title']}) executing a **Phase 2b Coordinator QA Revision** in Hybrid mode. "
-                f"The Hybrid Coordinator inspected your Phase 1 render and requested this targeted fix:\n"
-                f"Coordinator Feedback: {review_feedback}\n\n"
-                f"Read `plan/{wid}.md`, `plan/review.json`, and your existing `{target_file}`. "
-                f"Apply the Coordinator's feedback cleanly in 1 consolidated edit to `{target_file}`, run `python3 tools/preview.py {wid}` "
-                f"(if pass budget allows; inspect compact `hero.jpg`/`strip.jpg`), verify with `python3 tools/verify.py {wid}` until zero browser errors, "
-                f"and update `.captures/agents/{wid}/timing.json`. Do NOT edit any other world's files, `plan/*`, or shared engine files."
-            )
         hybrid_brief = (
             f" First read the Coordinator's shared brief `plan/manifest.json` and your dedicated spatial blueprint `plan/{wid}.md` — follow the Coordinator's layout, landmarks, palette, and framing faithfully while bringing rich detail."
             if mode == "hybrid"
@@ -1288,7 +1335,7 @@ def build_worker_prompt(
         )
     model_str = str(model or "").strip()
     effort_str = str(effort or "").strip()
-    if mode in ("fixed-engine", "studio", "hybrid"):
+    if not use_scratch_file and mode in ("fixed-engine", "studio", "hybrid"):
         if model_str and effort_str:
             badge_note = (
                 f" The shared `src/frame.html` template automatically displays a small visible badge with the model name (`{model_str}`) "
@@ -1321,6 +1368,14 @@ def build_worker_prompt(
             f"Read `{wid}/prompt.md` and `AGENTS.md`. {extra}{creative_note}{seed_note}{badge_note} "
             f"Ensure the animation plays continuously and smoothly on load (verified across multiple timestamps by `tools/verify.py`) and avoid visual flickering "
             f"(eliminate z-fighting from coplanar voxel faces, shadow shimmering, depth-sorting glitches, and harsh strobing). "
+            f"Do NOT edit any other world's files, shared engine files, `index.html`, `worlds.json`, or any `prompt.md`.{pass_note}{workflow_note}"
+        )
+    if is_gfx:
+        style_lbl = str(world.get("style_name") or "Poly-Graphic").strip()
+        return (
+            f"You are one parallel graphics-author agent in the Poly-Graphic Benchmark, assigned strictly to scenario `{wid}` ({world['title']} · {style_lbl}). "
+            f"Read `{wid}/prompt.md` and `AGENTS.md`. {extra}{creative_note}{seed_note}{badge_note} "
+            f"Ensure the scene renders cleanly on load at smooth FPS with zero console/page errors, crisp framing, and faithful adherence to the requested rendering stack. "
             f"Do NOT edit any other world's files, shared engine files, `index.html`, `worlds.json`, or any `prompt.md`.{pass_note}{workflow_note}"
         )
     return (
@@ -2733,6 +2788,22 @@ class ArenaManager:
     def catalog_iso_worlds(self):
         return catalog.load_catalog(self.root).get("iso_worlds", [])[:MAX_AGENTS]
 
+    def catalog_graphic_worlds(self):
+        return catalog.load_catalog(self.root).get("graphic_worlds", [])[:MAX_AGENTS]
+
+    def catalog_mix_worlds(self):
+        cat = catalog.load_catalog(self.root)
+        return (cat.get("mix_worlds_resolved") or catalog.resolve_mix_worlds(cat))[:MAX_AGENTS]
+
+    def _is_scratch_target(self):
+        if self.mode == "scratch":
+            return True
+        if self.track in ("poly", "mix") or self.custom_kind == "graphic":
+            return True
+        if self.run_dir and self.mode == "hybrid" and not (Path(self.run_dir) / "src" / "frame.html").is_file():
+            return True
+        return False
+
     def aggregate_snapshot(self, include_logs=False):
         now_mono = time.monotonic()
         with self.lock:
@@ -2954,11 +3025,16 @@ class ArenaManager:
         except (TypeError, ValueError):
             iso_size = 72
         iso_city = str(params.get("iso_city") or "").strip()
+        poly_style = str(params.get("poly_style") or "").strip()
         custom_prompt = str(params.get("custom_prompt") or "").strip()
         custom_title = str(params.get("custom_title") or "").strip()
         custom_kind = str(
             params.get("custom_kind")
-            or ("animation" if track == "animation" else ("iso" if track == "iso" else ("bitmap" if track == "bitmap" else "art")))
+            or (
+                "graphic"
+                if track in ("poly", "mix")
+                else ("animation" if track == "animation" else ("iso" if track == "iso" else ("bitmap" if track == "bitmap" else "art")))
+            )
         ).strip().lower()
         if custom_kind not in catalog.VALID_KINDS:
             raise ValueError(f"Unsupported custom_kind: {custom_kind!r}")
@@ -3046,6 +3122,30 @@ class ArenaManager:
                     select = [iso_city for _ in range(count)]
                 else:
                     select = [isos[i % len(isos)]["id"] for i in range(count)]
+        elif track == "poly" and not select:
+            gfx = cat.get("graphic_worlds") or []
+            if gfx:
+                if poly_style and poly_style != "__all__":
+                    filtered = [w for w in gfx if w.get("style_id") == poly_style]
+                    pool = filtered or gfx
+                else:
+                    pool = gfx
+                select = [pool[i % len(pool)]["id"] for i in range(count)]
+        elif track == "mix" and not select:
+            mix_pool = cat.get("mix_worlds_resolved") or catalog.resolve_mix_worlds(cat)
+            if mix_pool:
+                select = [
+                    {
+                        "id": mix_pool[i % len(mix_pool)]["id"],
+                        "base_id": mix_pool[i % len(mix_pool)]["id"],
+                        "title": mix_pool[i % len(mix_pool)]["title"],
+                        "kind": mix_pool[i % len(mix_pool)].get("kind", "art"),
+                        "style_id": mix_pool[i % len(mix_pool)].get("style_id"),
+                        "style_name": mix_pool[i % len(mix_pool)].get("style_name"),
+                        "render_stack": mix_pool[i % len(mix_pool)].get("render_stack"),
+                    }
+                    for i in range(count)
+                ]
 
         if select:
             selected = catalog.select_worlds(combined_w, count=count, select=select, allow_duplicates=True, seeds=seeds)
@@ -3057,6 +3157,12 @@ class ArenaManager:
         elif track == "bitmap":
             for w in selected:
                 w["kind"] = "bitmap"
+        elif track == "poly":
+            for w in selected:
+                w["kind"] = "graphic"
+        if catalog.is_poly_or_mix_track(track=track, worlds=selected) or (track == "custom" and custom_kind == "graphic"):
+            if mode in ("fixed-engine", "studio"):
+                mode = "scratch"
         if len(selected) > MAX_AGENTS:
             selected = selected[:MAX_AGENTS]
 
@@ -3127,7 +3233,7 @@ class ArenaManager:
 
         ts_slug = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S")
         mode_slug = "fixed" if mode == "fixed-engine" else mode
-        track_suffix = "a" if track == "animation" else ("c" if track == "custom" else "w")
+        track_suffix = "a" if track == "animation" else ("p" if track == "poly" else ("m" if track == "mix" else ("c" if track == "custom" else "w")))
         raw_name = str(params.get("run_name") or f"arena-{len(selected)}{track_suffix}-{mode_slug}-{ts_slug}").strip()
         run_name = "".join(ch if (ch.isalnum() or ch in "-_") else "-" for ch in raw_name)[:79] or f"arena-{ts_slug}"
 
@@ -4237,7 +4343,7 @@ class ArenaManager:
             ]
             return ", ".join(missing) if missing else None
         html_path = base / slot.id / "index.html"
-        if self.mode == "scratch":
+        if self._is_scratch_target():
             if html_path.is_file() and html_path.stat().st_size > 0:
                 return None
             return f"{slot.id}/index.html"
@@ -4426,10 +4532,11 @@ class ArenaManager:
             elif slot.role == "coordinator":
                 scene_worlds = [s.world for s in self.slots if not _is_lead_role(s.role)]
                 display_model = eff_model or self.export_model or ENGINE_LABELS.get(eff_backend, eff_backend)
-                eff_kind = self.custom_kind if self.track in ("animation", "bitmap", "iso", "custom") else "art"
+                eff_kind = self.custom_kind if self.track in ("animation", "bitmap", "iso", "poly", "mix", "custom") else "art"
+                scratch_t = self._is_scratch_target()
                 if slot.coordinator_stage == "review":
                     done_worlds = [s.world for s in self.slots if not _is_lead_role(s.role) and s.status == "done"]
-                    prompt = build_hybrid_coordinator_review_prompt(done_worlds or scene_worlds, kind=eff_kind)
+                    prompt = build_hybrid_coordinator_review_prompt(done_worlds or scene_worlds, kind=eff_kind, scratch_target=scratch_t)
                 else:
                     prompt = build_hybrid_coordinator_plan_prompt(
                         scene_worlds,
@@ -4438,6 +4545,7 @@ class ArenaManager:
                         effort=effort,
                         kind=eff_kind,
                         iso_size=self.iso_size if (self.track == "iso" or self.custom_kind == "iso") else None,
+                        scratch_target=scratch_t,
                     )
             elif slot.role == "engine":
                 scene_worlds = [s.world for s in self.slots if not _is_lead_role(s.role)]
@@ -4460,6 +4568,7 @@ class ArenaManager:
                     effort=effort,
                     iso_size=self.iso_size if (self.track == "iso" or self.custom_kind == "iso") else None,
                     review_feedback=slot.review_feedback,
+                    scratch_target=self._is_scratch_target(),
                 )
 
             cmd = build_command(
@@ -5290,6 +5399,7 @@ class ArenaManager:
                 art = self.postproc["artifacts"]
                 self.postproc["log"] = (
                     f"Post-production complete · contact-sheet.png={'OK' if art['contact_sheet'] else 'missing'} · "
+                    f"contact-sheet.gif={'OK' if art.get('contact_sheet_gif') else 'missing'} · "
                     f"highlight-reel.mp4={'OK' if art['highlight_reel'] else 'missing'} · {art['showcases']} showcase MP4s"
                 )
             self.broadcast("tick", self.aggregate_snapshot(include_logs=False))
@@ -5540,6 +5650,12 @@ class ArenaHub:
 
     def catalog_iso_worlds(self):
         return self.get_session().catalog_iso_worlds()
+
+    def catalog_graphic_worlds(self):
+        return self.get_session().catalog_graphic_worlds()
+
+    def catalog_mix_worlds(self):
+        return self.get_session().catalog_mix_worlds()
 
     def list_custom_prompts(self):
         return catalog.load_saved_custom_prompts(self.root)
@@ -6311,6 +6427,8 @@ def make_handler(manager, read_only_xr=False):
                         "worlds": hub.catalog_worlds(),
                         "animations": hub.catalog_animations(),
                         "iso_worlds": hub.catalog_iso_worlds(),
+                        "graphic_worlds": hub.catalog_graphic_worlds(),
+                        "mix_worlds": hub.catalog_mix_worlds(),
                         "custom_prompts": hub.list_custom_prompts(),
                         "has_anim_engine": (ROOT / "src-anim" / "frame.html").is_file(),
                         "has_bitmap_engine": (ROOT / "src-bitmap" / "frame.html").is_file(),

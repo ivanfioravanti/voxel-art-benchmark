@@ -382,6 +382,16 @@ def compile_stats(root=ROOT):
             scene_entry["variant"] = w["variant"]
         if w.get("seed") is not None:
             scene_entry["seed"] = w["seed"]
+        if w.get("kind"):
+            scene_entry["kind"] = w["kind"]
+        if w.get("style_id"):
+            scene_entry["style_id"] = w["style_id"]
+        if w.get("style_name"):
+            scene_entry["style_name"] = w["style_name"]
+            if not scene_entry.get("subtitle"):
+                scene_entry["subtitle"] = w["style_name"]
+        if w.get("render_stack"):
+            scene_entry["render_stack"] = w["render_stack"]
         scenes.append(scene_entry)
 
     total_wall = max(0.0, (last_finish - benchmark_start).total_seconds()) if benchmark_start else 0.0
@@ -438,18 +448,22 @@ def compile_stats(root=ROOT):
     )
 
     track = catalog.run_track(run_cfg, world_list)
-    is_anim = catalog.is_animation_world(run_cfg=run_cfg) or track == "animation" or (n > 0 and all(catalog.is_animation_world(w) for w in world_list))
-    is_iso = (not is_anim) and (
+    is_mix = track == "mix"
+    is_poly = track == "poly" or catalog.is_graphic_world(run_cfg=run_cfg) or (n > 0 and all(catalog.is_graphic_world(w) for w in world_list))
+    is_anim = (not is_mix and not is_poly) and (
+        catalog.is_animation_world(run_cfg=run_cfg) or track == "animation" or (n > 0 and all(catalog.is_animation_world(w) for w in world_list))
+    )
+    is_iso = (not is_mix and not is_poly and not is_anim) and (
         catalog.is_iso_world(run_cfg=run_cfg)
         or track == "iso"
         or (n > 0 and all(catalog.is_iso_world(w) for w in world_list))
     )
-    is_bitmap = (not is_anim) and (not is_iso) and (
+    is_bitmap = (not is_mix and not is_poly and not is_anim and not is_iso) and (
         catalog.is_bitmap_world(run_cfg=run_cfg)
         or track == "bitmap"
         or (n > 0 and all(catalog.is_bitmap_world(w) for w in world_list))
     )
-    run_kind = "animation" if is_anim else ("iso" if is_iso else ("bitmap" if is_bitmap else "art"))
+    run_kind = "graphic" if (is_mix or is_poly) else ("animation" if is_anim else ("iso" if is_iso else ("bitmap" if is_bitmap else "art")))
     bench_name = run_cfg.get("benchmark") or catalog.benchmark_title(n, track=track, kind=run_kind)
     rate_lo = min(per_agent_rates) if per_agent_rates else 0.0
     rate_hi = max(per_agent_rates) if per_agent_rates else 0.0

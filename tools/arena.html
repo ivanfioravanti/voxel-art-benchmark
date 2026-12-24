@@ -891,6 +891,16 @@
       background: rgba(251, 191, 36, 0.12);
       color: #fde68a;
     }
+    .cmp-task-tag.track-poly {
+      border-color: rgba(244, 114, 182, 0.45);
+      background: rgba(244, 114, 182, 0.13);
+      color: #fbcfe8;
+    }
+    .cmp-task-tag.track-mix {
+      border-color: rgba(167, 139, 250, 0.5);
+      background: linear-gradient(90deg, rgba(244, 114, 182, 0.16), rgba(56, 189, 248, 0.16), rgba(251, 191, 36, 0.16));
+      color: #f5d0fe;
+    }
     .cmp-task-tag.track-bitmap {
       border-color: rgba(56, 189, 248, 0.42);
       background: rgba(56, 189, 248, 0.12);
@@ -1360,6 +1370,7 @@
     }
     .btn.resume:hover { background: rgba(52, 211, 153, 0.26); }
     .btn.hidden { display: none; }
+    .field.hidden { display: none !important; }
     .field.live-editable {
       border-color: rgba(56, 189, 248, 0.36);
       background: rgba(56, 189, 248, 0.06);
@@ -2788,14 +2799,22 @@
 
     <div class="controls">
       <div class="ctrl-row">
-        <div class="field" title="Choose benchmark track: 24 Voxel Art Worlds, HD-2D Bitmap Worlds, SimCity 2000 Isometric 2D Bitmap Cities, Animation Scenarios, or Custom Prompt">
+        <div class="field" title="Choose benchmark track: 24 Voxel Art Worlds, HD-2D Bitmap Worlds, SimCity 2000 Cities, Animation, Poly-Graphic (24 unique rendering styles), All-Styles Mix, or Custom Prompt">
           <label for="trackSelect">Track</label>
           <select id="trackSelect">
             <option value="art" selected>Worlds (24)</option>
             <option value="bitmap">HD-2D Bitmap (24)</option>
             <option value="iso">SimCity 2000 Iso (24 Cities)</option>
+            <option value="poly">Poly-Graphic (24 · 24 Styles)</option>
+            <option value="mix">All-Styles Mix (24)</option>
             <option value="animation">Animation</option>
             <option value="custom">Custom Prompt</option>
+          </select>
+        </div>
+        <div id="polyStyleField" class="field hidden" title="Default: all 24 unique rendering styles (1 per pane). Or lock all panes to a single graphic rendering style.">
+          <label for="polyStyleSelect">Style</label>
+          <select id="polyStyleSelect">
+            <option value="__all__" selected>All 24 Styles (1 per pane)</option>
           </select>
         </div>
         <div id="isoCityField" class="field hidden" title="Default: 1 unique city per pane (up to 24 cities, like Voxel Worlds). Or lock all panes to a single city to compare models / reasoning levels.">
@@ -2998,12 +3017,13 @@
 
   <div id="customPromptBar" role="region" aria-label="Custom Prompt Composer">
     <div class="custom-prompt-top">
-      <div class="field" title="Voxel Art uses src/, HD-2D Bitmap uses src-bitmap/, SimCity 2000 Iso uses src-iso/, Voxel Animation uses src-anim/">
+      <div class="field" title="Voxel Art uses src/, HD-2D Bitmap uses src-bitmap/, SimCity 2000 Iso uses src-iso/, Voxel Animation uses src-anim/, Poly-Graphic uses self-contained single-file HTML">
         <label for="customKindSelect">Kind</label>
         <select id="customKindSelect">
           <option value="art" selected>Voxel Art</option>
           <option value="bitmap">HD-2D Bitmap</option>
           <option value="iso">SimCity 2000 Iso</option>
+          <option value="graphic">Poly-Graphic (Multi-Stack)</option>
           <option value="animation">Voxel Animation</option>
         </select>
       </div>
@@ -3287,6 +3307,8 @@
     const modalShowcaseBtn = document.getElementById("modalShowcaseBtn");
 
     const trackSelect = document.getElementById("trackSelect");
+    const polyStyleField = document.getElementById("polyStyleField");
+    const polyStyleSelect = document.getElementById("polyStyleSelect");
     const isoCityField = document.getElementById("isoCityField");
     const isoCitySelect = document.getElementById("isoCitySelect");
     const isoSizeField = document.getElementById("isoSizeField");
@@ -3395,6 +3417,8 @@
     let catalogWorlds = [];
     let catalogAnimations = [];
     let catalogIsoWorlds = [];
+    let catalogGraphicWorlds = [];
+    let catalogMixWorlds = [];
     let savedCustomPrompts = [];
     let customPromptHintTimer = null;
     let engineModelsCatalog = {};
@@ -3574,7 +3598,7 @@
     }
 
     function allCatalogItems() {
-      return [...catalogWorlds, ...catalogAnimations, ...catalogIsoWorlds, ...savedCustomPrompts];
+      return [...catalogWorlds, ...catalogAnimations, ...catalogIsoWorlds, ...catalogGraphicWorlds, ...savedCustomPrompts];
     }
 
     function findSavedCustomPrompt(promptText, kind = "art") {
@@ -3905,6 +3929,48 @@
       return catalogIsoWorlds;
     }
 
+    function populatePolyStyleSelect() {
+      if (!polyStyleSelect) return;
+      const prev = polyStyleSelect.value || "__all__";
+      polyStyleSelect.innerHTML = "";
+      const styleMap = new Map();
+      catalogGraphicWorlds.forEach(w => {
+        const sid = w.style_id || "";
+        const sname = w.style_name || w.tag || sid;
+        if (!sid) return;
+        const entry = styleMap.get(sid) || { id: sid, name: sname, count: 0 };
+        entry.count += 1;
+        styleMap.set(sid, entry);
+      });
+      polyStyleSelect.add(new Option(`All ${styleMap.size || 24} Styles (1 per pane)`, "__all__"));
+      styleMap.forEach(st => {
+        polyStyleSelect.add(new Option(st.count > 1 ? `${st.name} (${st.count})` : `${st.name} (all panes)`, st.id));
+      });
+      if (Array.from(polyStyleSelect.options).some(o => o.value === prev)) {
+        polyStyleSelect.value = prev;
+      } else {
+        polyStyleSelect.value = "__all__";
+      }
+    }
+
+    function polySelectedPool() {
+      if (!catalogGraphicWorlds.length) return catalogWorlds;
+      const pickedStyle = polyStyleSelect ? polyStyleSelect.value : "__all__";
+      if (pickedStyle && pickedStyle !== "__all__") {
+        const matched = catalogGraphicWorlds.filter(w => w.style_id === pickedStyle);
+        if (matched.length) return matched;
+      }
+      return catalogGraphicWorlds;
+    }
+
+    function activeTrackPool(track) {
+      if (track === "animation" && catalogAnimations.length) return catalogAnimations;
+      if (track === "iso" && catalogIsoWorlds.length) return isoSelectedPool();
+      if (track === "poly" && catalogGraphicWorlds.length) return polySelectedPool();
+      if (track === "mix" && catalogMixWorlds.length) return catalogMixWorlds;
+      return catalogWorlds;
+    }
+
     function ensureDraftSlots(n) {
       const track = trackSelect ? trackSelect.value : "art";
       const usedSeeds = new Set(draftSlots.map(s => s.seed).filter(v => Number.isInteger(v)));
@@ -3928,9 +3994,7 @@
         }
         return;
       }
-      const pool = track === "animation" && catalogAnimations.length
-        ? catalogAnimations
-        : (track === "iso" && catalogIsoWorlds.length ? isoSelectedPool() : catalogWorlds);
+      const pool = activeTrackPool(track);
       if (!pool.length) return;
       const usedWorlds = new Set(draftSlots.map(s => s.worldId));
       while (draftSlots.length < n) {
@@ -3940,6 +4004,11 @@
         usedWorlds.add(picked.id);
         draftSlots.push({
           worldId: picked.id,
+          kind: track === "mix" ? (picked.kind || "art") : undefined,
+          style_id: picked.style_id || undefined,
+          style_name: picked.style_name || undefined,
+          render_stack: picked.render_stack || undefined,
+          titleOverride: track === "mix" ? (picked.title || undefined) : undefined,
           seed: freshRandomSeed(usedSeeds),
           backend: defaultEngineForSlot(idx),
           model: "",
@@ -3970,14 +4039,17 @@
         }
         return;
       }
-      const pool = track === "animation" && catalogAnimations.length
-        ? catalogAnimations
-        : (track === "iso" && catalogIsoWorlds.length ? isoSelectedPool() : catalogWorlds);
+      const pool = activeTrackPool(track);
       for (let i = 0; i < n; i++) {
         const w = pool[i % Math.max(1, pool.length)];
         if (!w) break;
         draftSlots.push({
           worldId: w.id,
+          kind: track === "mix" ? (w.kind || "art") : undefined,
+          style_id: w.style_id || undefined,
+          style_name: w.style_name || undefined,
+          render_stack: w.render_stack || undefined,
+          titleOverride: track === "mix" ? (w.title || undefined) : undefined,
           seed: freshRandomSeed(usedSeeds),
           backend: defaultEngineForSlot(i),
           model: "",
@@ -4004,9 +4076,7 @@
     function isDefaultDraftSelection() {
       const track = trackSelect ? trackSelect.value : "art";
       if (track === "custom") return false;
-      const pool = track === "animation" && catalogAnimations.length
-        ? catalogAnimations
-        : (track === "iso" && catalogIsoWorlds.length ? isoSelectedPool() : catalogWorlds);
+      const pool = activeTrackPool(track);
       if (!pool.length) return true;
       for (let i = 0; i < draftSlots.length; i++) {
         const expected = pool[i % pool.length];
@@ -4111,9 +4181,7 @@
 
       const combined = allCatalogItems();
       const byId = new Map(combined.map(w => [w.id, w]));
-      const fallbackPool = track === "animation" && catalogAnimations.length
-        ? catalogAnimations
-        : (track === "iso" && catalogIsoWorlds.length ? isoSelectedPool() : catalogWorlds);
+      const fallbackPool = activeTrackPool(track);
       const counts = {};
       const bkCounts = {};
       draftSlots.forEach(s => {
@@ -4126,6 +4194,11 @@
       const occBk = {};
       return draftSlots.map((slot, i) => {
         const base = byId.get(slot.worldId) || fallbackPool[i % Math.max(1, fallbackPool.length)] || { id: "world", title: "World", kind: "art" };
+        const effTitle = slot.titleOverride || base.title;
+        const effKind = slot.kind || base.kind || "art";
+        const effStyleName = slot.style_name || base.style_name || "";
+        const effStyleId = slot.style_id || base.style_id || "";
+        const effRenderStack = slot.render_stack || base.render_stack || "";
         const bk = slot.backend || defaultEngineForSlot(i);
         const engLabel = ENGINE_LABELS[bk] || bk;
         const dupCount = counts[base.id] || 1;
@@ -4135,20 +4208,21 @@
         const sameBkTotal = bkCounts[bkKey] || 1;
         let variant = dupCount > 1 ? occ[base.id] : null;
         let instId = variant ? `${base.id}-${variant}` : base.id;
-        let title = variant ? `${base.title} #${variant}` : base.title;
+        let title = variant ? `${effTitle} #${variant}` : effTitle;
         if (dupCount > 1 && multiEngine) {
           instId = sameBkTotal > 1 ? `${base.id}-${bk}-${occBk[bkKey]}` : `${base.id}-${bk}`;
-          title = sameBkTotal > 1 ? `${base.title} · ${engLabel} #${occBk[bkKey]}` : `${base.title} · ${engLabel}`;
+          title = sameBkTotal > 1 ? `${effTitle} · ${engLabel} #${occBk[bkKey]}` : `${effTitle} · ${engLabel}`;
         } else if (multiEngine) {
-          title = `${base.title} · ${engLabel}`;
+          title = `${effTitle} · ${engLabel}`;
         }
-        const isAnim = base.kind === "animation";
+        const isAnim = effKind === "animation";
         const availNote = detectedBackends[bk] === false ? " (CLI not on PATH)" : "";
         const modNote = effectiveDraftModelNote(slot, bk);
         const effPart = slot.thinking ? ` · effort: ${slot.thinking}` : "";
         const logs = [
           `// Lane ${String(i + 1).padStart(2, "0")} — ${engLabel} CLI${availNote}${modNote}${effPart}`,
-          `// ${isAnim ? "Animation" : "World"}: ${base.title} (${instId}/index.html)`,
+          `// ${effStyleName ? effStyleName : (isAnim ? "Animation" : "World")}: ${effTitle} (${instId}/index.html)`,
+          ...(effRenderStack ? [`// Stack: ${effRenderStack}`] : []),
           ...(dupCount > 1 && distinctEngines <= 1 ? [`// Variant #${variant} of ${base.id} · seed ${slot.seed}`] : []),
           ...((isAnim || base.custom) && base.prompt ? [`// Prompt: "${base.prompt.length > 140 ? base.prompt.slice(0, 137) + "…" : base.prompt}"`] : []),
           ...formatConnectionTestLogs(slot.testResult),
@@ -4157,7 +4231,10 @@
           slotIndex: i,
           id: instId,
           base_id: base.id,
-          kind: base.kind || "art",
+          kind: effKind,
+          style_id: effStyleId,
+          style_name: effStyleName,
+          render_stack: effRenderStack,
           custom: Boolean(base.custom),
           prompt: base.custom ? (base.prompt || "") : "",
           index: String(i + 1).padStart(2, "0"),
@@ -4910,16 +4987,24 @@
 
           const sel = pane.querySelector(".pane-world-select");
           if (sel) {
-            if (catalogAnimations.length || catalogIsoWorlds.length || savedCustomPrompts.length) {
+            if (catalogAnimations.length || catalogIsoWorlds.length || catalogGraphicWorlds.length || savedCustomPrompts.length) {
               const groups = [];
               if (savedCustomPrompts.length) {
                 const savedGroup = document.createElement("optgroup");
                 savedGroup.label = "★ Saved Custom Prompts";
                 savedCustomPrompts.forEach(w => {
-                  const icon = w.kind === "animation" ? "▶" : (w.kind === "iso" ? "🏙" : (w.kind === "bitmap" ? "🖼" : "🎨"));
+                  const icon = w.kind === "animation" ? "▶" : (w.kind === "iso" ? "🏙" : (w.kind === "bitmap" ? "🖼" : (w.kind === "graphic" ? "✦" : "🎨")));
                   savedGroup.appendChild(new Option(`★ ${icon} ${w.title}`, w.id));
                 });
                 groups.push({ key: "saved", el: savedGroup });
+              }
+              if (catalogGraphicWorlds.length) {
+                const polyGroup = document.createElement("optgroup");
+                polyGroup.label = `Poly-Graphic Scenarios (01–${String(catalogGraphicWorlds.length).padStart(2, "0")})`;
+                catalogGraphicWorlds.forEach(w => {
+                  polyGroup.appendChild(new Option(`✦ ${w.index} · ${w.title}`, w.id));
+                });
+                groups.push({ key: "poly", el: polyGroup });
               }
               if (catalogIsoWorlds.length) {
                 const isoGroup = document.createElement("optgroup");
@@ -4947,8 +5032,12 @@
 
               const curTrk = trackSelect ? trackSelect.value : "art";
               const order = curTrk === "animation"
-                ? ["animation", "saved", "iso", "art"]
-                : (curTrk === "iso" ? ["iso", "art", "saved", "animation"] : ["art", "iso", "saved", "animation"]);
+                ? ["animation", "saved", "poly", "iso", "art"]
+                : (curTrk === "iso"
+                  ? ["iso", "poly", "art", "saved", "animation"]
+                  : (curTrk === "poly" || curTrk === "mix"
+                    ? ["poly", "art", "iso", "animation", "saved"]
+                    : ["art", "poly", "iso", "saved", "animation"]));
               order.forEach(k => {
                 const found = groups.find(g => g.key === k);
                 if (found) sel.appendChild(found.el);
@@ -5301,6 +5390,7 @@
       const sheetFile = art.contact_sheet_file || "contact-sheet.png";
       const links = [];
       if (art.contact_sheet) links.push(`<a class="pp-link" href="${prefix}/${encodeURIComponent(sheetFile)}" target="_blank" rel="noopener">Contact Sheet ↗</a>`);
+      if (art.contact_sheet_gif) links.push(`<a class="pp-link" href="${prefix}/contact-sheet.gif" target="_blank" rel="noopener">Contact GIF ↗</a>`);
       if (art.highlight_reel) links.push(`<a class="pp-link" href="${prefix}/highlight-reel.mp4" target="_blank" rel="noopener">Highlight Reel MP4 ↗</a>`);
       if (art.stats) links.push(`<a class="pp-link" href="${prefix}/benchmark-stats.json" target="_blank" rel="noopener">Stats JSON ↗</a>`);
       ppLinks.innerHTML = links.join("");
@@ -6874,18 +6964,33 @@
 
     function syncTrackUI({ rebuild = true, adjustCount = false } = {}) {
       const track = trackSelect ? trackSelect.value : "art";
+      const isScratchOnlyTrack = track === "poly" || track === "mix" || (track === "custom" && customKindSelect && customKindSelect.value === "graphic");
       if (customPromptBar) {
         customPromptBar.classList.toggle("open", track === "custom");
+      }
+      if (polyStyleField) {
+        polyStyleField.classList.toggle("hidden", track !== "poly");
       }
       if (isoCityField) {
         isoCityField.classList.toggle("hidden", track !== "iso");
       }
       if (isoSizeField) {
-        const showSize = track === "iso" || (track === "custom" && customKindSelect && customKindSelect.value === "iso");
-        isoSizeField.classList.toggle("hidden", !showSize);
+        isoSizeField.classList.toggle("hidden", track !== "iso");
+      }
+      if (modeSelect) {
+        Array.from(modeSelect.options).forEach(opt => {
+          if (opt.value === "fixed-engine" || opt.value === "studio") {
+            opt.disabled = isScratchOnlyTrack;
+          }
+        });
+        if (isScratchOnlyTrack && (modeSelect.value === "fixed-engine" || modeSelect.value === "studio")) {
+          modeSelect.value = "scratch";
+        }
       }
       if (agentCountLabel) {
-        agentCountLabel.textContent = track === "animation" ? "Runs" : (track === "iso" ? "Cities" : (track === "custom" ? "Copies" : "Worlds"));
+        agentCountLabel.textContent = (track === "poly" || track === "mix")
+          ? "Scenarios"
+          : (track === "animation" ? "Runs" : (track === "iso" ? "Cities" : (track === "custom" ? "Copies" : "Worlds")));
       }
       if (adjustCount) {
         const curN = Number(agentCountInput.value) || defaultAgents;
@@ -6918,16 +7023,26 @@
       const m = modeSelect.value || "fixed-engine";
       const p = promptStyleSelect.value || "creative";
       const track = trackSelect ? trackSelect.value : "art";
+      const isMixTrack = track === "mix";
+      const isPolyTrack = track === "poly" || (track === "custom" && customKindSelect && customKindSelect.value === "graphic");
       const isAnimTrack = track === "animation" || (track === "custom" && customKindSelect && customKindSelect.value === "animation");
       const isIsoTrack = track === "iso" || (track === "custom" && customKindSelect && customKindSelect.value === "iso");
       const isBitmapTrack = track === "bitmap" || (track === "custom" && customKindSelect && customKindSelect.value === "bitmap");
-      document.title = isIsoTrack
-        ? "IsoForge Arena — SimCity 2000 Mission Control"
-        : (isBitmapTrack
-          ? "Bitmap Arena — HD-2D Live Mission Control"
-          : "Voxel Arena — 24-Agent Live Mission Control");
+      document.title = isMixTrack
+        ? "Poly-Graphic Mix Arena — All-Styles Mission Control"
+        : (isPolyTrack
+          ? "Poly-Graphic Arena — 24-Style Graphics Mission Control"
+          : (isIsoTrack
+            ? "IsoForge Arena — SimCity 2000 Mission Control"
+            : (isBitmapTrack
+              ? "Bitmap Arena — HD-2D Live Mission Control"
+              : "Voxel Arena — 24-Agent Live Mission Control")));
       modeHintBadge.textContent = m;
-      if (m === "fixed-engine" && isAnimTrack) {
+      if (isMixTrack || isPolyTrack) {
+        modeHintText.textContent = m === "hybrid"
+          ? "Hybrid AI (Coordinator plans per-stack blueprints & reviews previews; workers author self-contained single-file HTML for each graphic style)."
+          : "Self-contained single-file HTML per scenario — each pane uses its native rendering stack (WebGL2 GLSL, Inline SVG, Canvas 2D, Three.js PBR/Cel/PS1/Voxel).";
+      } else if (m === "fixed-engine" && isAnimTrack) {
         modeHintText.textContent = "Locked animation reference engine (src-anim/); agents author animated scene JS at t=0 with motion verification.";
       } else if (m === "fixed-engine" && isIsoTrack) {
         modeHintText.textContent = "Locked IsoForge 2000 isometric pixel engine (src-iso/); agents author SimCity 2000-style 2:1 cities with 90° rotation & Day/Sunset/Night.";
@@ -6938,8 +7053,17 @@
       }
       if (track === "custom") {
         const ck = customKindSelect ? customKindSelect.value : "art";
-        promptHintBadge.textContent = ck === "animation" ? "custom animation" : (ck === "iso" ? "custom iso" : (ck === "bitmap" ? "custom bitmap" : "custom prompt"));
+        promptHintBadge.textContent = ck === "graphic" ? "custom graphic" : (ck === "animation" ? "custom animation" : (ck === "iso" ? "custom iso" : (ck === "bitmap" ? "custom bitmap" : "custom prompt")));
         promptHintText.textContent = "Your custom prompt runs across 1..N seeded copies using the full benchmark & verification pipeline.";
+      } else if (track === "mix") {
+        promptHintBadge.textContent = `All-Styles Mix · ${p}`;
+        promptHintText.textContent = "Curated 24-style mix (zero duplicates): Voxel Art, SimCity 2000 Iso, GLSL SDF, Spider-Verse Halftone, HD-2D Bitmap, Watercolor, Gummy SSS, Animation, GPU Particles, Inline SVG, PBR, Old-Master Oil, Impressionism & more.";
+      } else if (track === "poly") {
+        const styleLbl = (polyStyleSelect && polyStyleSelect.selectedOptions && polyStyleSelect.selectedOptions[0])
+          ? polyStyleSelect.selectedOptions[0].textContent
+          : "All 24 Styles (1 per pane)";
+        promptHintBadge.textContent = `Poly-Graphic · ${styleLbl} · ${p}`;
+        promptHintText.textContent = "24 unique rendering stacks: GLSL SDF, Watercolor, Inline SVG, PBR 3D, Mode-7, Sumi-e, PS1, Cel 3D/2D, Low-Poly, Sprite-Stack, Paper Craft, CRT, Spider-Verse Halftone, Gummy SSS, GPU Particles, Old-Master Oil, Impressionism, Stained Glass, Claymation & Kinetic ASCII.";
       } else if (track === "iso") {
         const sz = isoSizeSelect ? isoSizeSelect.value : "72";
         const cityLbl = (isoCitySelect && isoCitySelect.selectedOptions && isoCitySelect.selectedOptions[0])
@@ -7124,12 +7248,18 @@
           entry.prompt = d.prompt;
           entry.kind = d.kind || "art";
           entry.custom = true;
+        } else if (track === "mix" || track === "poly") {
+          if (d.title) entry.title = stripVariantSuffix(d.title);
+          if (d.kind) entry.kind = d.kind;
+          if (d.style_id) entry.style_id = d.style_id;
+          if (d.style_name) entry.style_name = d.style_name;
+          if (d.render_stack) entry.render_stack = d.render_stack;
         }
         return entry;
       };
 
       let worldsPayload = null;
-      if (track === "custom" || track === "animation" || hasPerPaneOverride || !isDefaultDraftSelection() || resolvedDraft.some(d => d.duplicateCount > 1)) {
+      if (track === "custom" || track === "animation" || track === "mix" || track === "poly" || hasPerPaneOverride || !isDefaultDraftSelection() || resolvedDraft.some(d => d.duplicateCount > 1)) {
         worldsPayload = resolvedDraft.map(buildLaneEntry);
       } else if (worldsInput.value.trim()) {
         worldsPayload = worldsInput.value.trim();
@@ -7146,7 +7276,8 @@
         track,
         custom_prompt: track === "custom" ? customPrompt : "",
         custom_title: track === "custom" ? customTitle : "",
-        custom_kind: track === "custom" ? customKind : (track === "animation" ? "animation" : (track === "iso" ? "iso" : (track === "bitmap" ? "bitmap" : "art"))),
+        custom_kind: track === "custom" ? customKind : ((track === "poly" || track === "mix") ? "graphic" : (track === "animation" ? "animation" : (track === "iso" ? "iso" : (track === "bitmap" ? "bitmap" : "art")))),
+        poly_style: (track === "poly" && polyStyleSelect) ? polyStyleSelect.value : "",
         iso_city: (track === "iso" && isoCitySelect) ? isoCitySelect.value : "",
         iso_size: (track === "iso" || (track === "custom" && customKind === "iso")) && isoSizeSelect ? Number(isoSizeSelect.value) || 72 : null,
         prompt_style: promptStyleSelect.value,
@@ -7572,7 +7703,10 @@
       catalogWorlds = cfg.worlds || [];
       catalogAnimations = cfg.animations || [];
       catalogIsoWorlds = cfg.iso_worlds || [];
+      catalogGraphicWorlds = cfg.graphic_worlds || [];
+      catalogMixWorlds = cfg.mix_worlds || [];
       populateIsoCitySelect();
+      populatePolyStyleSelect();
       savedCustomPrompts = Array.isArray(cfg.custom_prompts) ? cfg.custom_prompts : [];
       engineModelsCatalog = cfg.engine_models || {};
       maxAgents = Number(cfg.max_agents) || 24;
@@ -7692,6 +7826,19 @@
       }
       if (isoCitySelect) {
         isoCitySelect.addEventListener("change", () => {
+          const n = Math.max(1, Math.min(maxAgents, Number(agentCountInput.value) || defaultAgents));
+          resetDraftToDefaults(n);
+          syncWorldsInputFromDraft();
+          syncModeAndPromptHints();
+          if (!lastState || !lastState.running) {
+            previewingDraft = true;
+            buildPanes([]);
+          }
+          clearActiveSessionTestResults();
+        });
+      }
+      if (polyStyleSelect) {
+        polyStyleSelect.addEventListener("change", () => {
           const n = Math.max(1, Math.min(maxAgents, Number(agentCountInput.value) || defaultAgents));
           resetDraftToDefaults(n);
           syncWorldsInputFromDraft();
@@ -8194,6 +8341,9 @@
         if (art.contact_sheet) {
           artBits.push(`<a class="run-art-link" href="${galPrefix}/${encodeURIComponent(sheetFile)}" target="_blank" rel="noopener">Contact Sheet ↗</a>`);
         }
+        if (art.contact_sheet_gif) {
+          artBits.push(`<a class="run-art-link" href="${galPrefix}/contact-sheet.gif" target="_blank" rel="noopener">Contact GIF ↗</a>`);
+        }
         if (art.highlight_reel) {
           artBits.push(`<a class="run-art-link" href="${galPrefix}/highlight-reel.mp4" target="_blank" rel="noopener">Highlight Reel ↗</a>`);
         }
@@ -8212,7 +8362,7 @@
             <div class="run-card-id-row">
               <span class="run-card-id" title="Click to copy Run ID (${escHtml(r.path)})">${escHtml(r.run_id)}</span>
               <span class="run-tag mode-${escHtml(r.mode)}">${escHtml(r.mode)}</span>
-              ${(r.kind === "iso" || r.track === "iso") ? `<span class="run-tag" style="color:#6ee7b7;border-color:rgba(110,231,183,0.4);background:rgba(16,185,129,0.12)">SimCity 2000 iso</span>` : ((r.kind === "bitmap" || r.track === "bitmap") ? `<span class="run-tag" style="color:#7dd3fc;border-color:rgba(125,211,252,0.4);background:rgba(56,189,248,0.12)">HD-2D bitmap</span>` : "")}
+              ${r.track === "mix" ? `<span class="run-tag" style="color:#f5d0fe;border-color:rgba(192,132,252,0.5);background:rgba(168,85,247,0.16)">All-Styles Mix</span>` : ((r.track === "poly" || r.kind === "graphic") ? `<span class="run-tag" style="color:#fbcfe8;border-color:rgba(244,114,182,0.45);background:rgba(244,114,182,0.14)">Poly-Graphic</span>` : ((r.kind === "iso" || r.track === "iso") ? `<span class="run-tag" style="color:#6ee7b7;border-color:rgba(110,231,183,0.4);background:rgba(16,185,129,0.12)">SimCity 2000 iso</span>` : ((r.kind === "bitmap" || r.track === "bitmap") ? `<span class="run-tag" style="color:#7dd3fc;border-color:rgba(125,211,252,0.4);background:rgba(56,189,248,0.12)">HD-2D bitmap</span>` : "")))}
               <span class="run-tag">${escHtml(r.prompt_style || "creative")}</span>
               ${r.source === "examples" ? `<span class="run-tag src-example">example</span>` : ""}
               ${r.effort ? `<span class="run-tag">${escHtml(r.effort)}</span>` : ""}
@@ -8542,14 +8692,16 @@
       cmpCancelBtn.classList.toggle("hidden", !isRunning);
     }
 
-    const CMP_TRACK_TAGS = new Set(["SimCity Iso", "HD-2D Bitmap", "Animation", "Voxel Art", "Custom"]);
+    const CMP_TRACK_TAGS = new Set(["All-Styles Mix", "Poly-Graphic", "SimCity Iso", "HD-2D Bitmap", "Animation", "Voxel Art", "Custom"]);
 
     function getCmpRunTags(r) {
       if (!r) return [];
       if (Array.isArray(r.tags) && r.tags.length) return r.tags;
       const tags = [];
       const tr = String(r.track || r.kind || "").toLowerCase();
-      if (tr === "iso") tags.push("SimCity Iso");
+      if (tr === "mix") tags.push("All-Styles Mix");
+      else if (tr === "poly" || tr === "graphic") tags.push("Poly-Graphic");
+      else if (tr === "iso") tags.push("SimCity Iso");
       else if (tr === "bitmap") tags.push("HD-2D Bitmap");
       else if (tr === "animation") tags.push("Animation");
       else tags.push("Voxel Art");
@@ -8558,6 +8710,8 @@
     }
 
     function cmpTagClass(tag) {
+      if (tag === "All-Styles Mix") return "track-mix";
+      if (tag === "Poly-Graphic") return "track-poly";
       if (tag === "SimCity Iso") return "track-iso";
       if (tag === "HD-2D Bitmap") return "track-bitmap";
       if (tag === "Animation") return "track-animation";

@@ -17,9 +17,9 @@ DEFAULT_MAX_PASSES = 3
 VALID_MODES = ("scratch", "studio", "fixed-engine", "hybrid")
 VALID_PROMPT_STYLES = ("creative", "standard")
 DEFAULT_PROMPT_STYLE = "creative"
-VALID_TRACKS = ("art", "animation", "bitmap", "iso", "custom")
+VALID_TRACKS = ("art", "animation", "bitmap", "iso", "poly", "mix", "custom")
 DEFAULT_TRACK = "art"
-VALID_KINDS = ("art", "animation", "bitmap", "iso")
+VALID_KINDS = ("art", "animation", "bitmap", "iso", "graphic")
 
 # Author-recommended sampling & reasoning defaults for known model families.
 # Avoids temp=0 greedy collapse/loops on creative & reasoning voxel workloads.
@@ -142,18 +142,26 @@ def make_custom_world(prompt_text, *, title="", world_id="", kind="art", index="
             clean_title = (
                 "Custom Animation" if norm_kind == "animation"
                 else ("Custom Bitmap World" if norm_kind == "bitmap"
-                else ("Custom Iso City" if norm_kind == "iso" else "Custom Prompt"))
+                else ("Custom Iso City" if norm_kind == "iso"
+                else ("Custom Graphic Scenario" if norm_kind == "graphic" else "Custom Prompt")))
             )
     fallback_slug = (
         "custom-animation" if norm_kind == "animation"
         else ("custom-bitmap" if norm_kind == "bitmap"
-        else ("custom-iso" if norm_kind == "iso" else "custom-prompt"))
+        else ("custom-iso" if norm_kind == "iso"
+        else ("custom-graphic" if norm_kind == "graphic" else "custom-prompt")))
     )
     clean_id = slugify_prompt_id(world_id or clean_title or clean_prompt, fallback=fallback_slug)
     is_anim = norm_kind == "animation"
     is_bmp = norm_kind == "bitmap"
     is_iso = norm_kind == "iso"
-    kind_label = "Voxel Animation" if is_anim else ("HD-2D Bitmap" if is_bmp else ("SimCity 2000 Iso" if is_iso else "Custom Voxel"))
+    is_gfx = norm_kind == "graphic"
+    kind_label = (
+        "Voxel Animation" if is_anim
+        else ("HD-2D Bitmap" if is_bmp
+        else ("SimCity 2000 Iso" if is_iso
+        else ("Poly-Graphic" if is_gfx else "Custom Voxel")))
+    )
     return {
         "index": str(index).zfill(2),
         "id": clean_id,
@@ -163,8 +171,18 @@ def make_custom_world(prompt_text, *, title="", world_id="", kind="art", index="
         "kind": norm_kind,
         "custom": True,
         "tier": 1,
-        "tag": "Custom Animation" if is_anim else ("Custom Bitmap" if is_bmp else ("Custom Iso" if is_iso else "Custom Prompt")),
-        "video_tag": "CUSTOM ANIMATION" if is_anim else ("CUSTOM BITMAP" if is_bmp else ("CUSTOM ISO" if is_iso else "CUSTOM PROMPT")),
+        "tag": (
+            "Custom Animation" if is_anim
+            else ("Custom Bitmap" if is_bmp
+            else ("Custom Iso" if is_iso
+            else ("Custom Graphic" if is_gfx else "Custom Prompt")))
+        ),
+        "video_tag": (
+            "CUSTOM ANIMATION" if is_anim
+            else ("CUSTOM BITMAP" if is_bmp
+            else ("CUSTOM ISO" if is_iso
+            else ("CUSTOM GRAPHIC" if is_gfx else "CUSTOM PROMPT")))
+        ),
         "desc": clean_prompt[:140],
         "prompt": clean_prompt,
         "prompt_creative": clean_prompt,
@@ -192,7 +210,7 @@ def _builtin_catalog_ids(root=ROOT):
     if path.is_file():
         try:
             data = json.loads(path.read_text(encoding="utf-8"))
-            for key in ("worlds", "animations", "iso_worlds"):
+            for key in ("worlds", "animations", "iso_worlds", "graphic_worlds"):
                 for item in data.get(key) or []:
                     if isinstance(item, dict) and item.get("id"):
                         ids.add(str(item["id"]).strip())
@@ -386,6 +404,11 @@ def all_catalog_worlds(cat):
         if item["id"] not in seen:
             seen.add(item["id"])
             out.append(item)
+    for raw in cat.get("graphic_worlds") or []:
+        item = _normalize_catalog_entry(raw, default_kind="graphic")
+        if item["id"] not in seen:
+            seen.add(item["id"])
+            out.append(item)
     for raw in cat.get("custom_prompts") or []:
         item = _normalize_catalog_entry(raw, default_kind=raw.get("kind") or "art")
         item["custom"] = True
@@ -393,6 +416,55 @@ def all_catalog_worlds(cat):
         if item["id"] not in seen:
             seen.add(item["id"])
             out.append(item)
+    return out
+
+
+def resolve_mix_worlds(cat):
+    """Resolve the curated all-styles mix playlist into full catalog world dicts."""
+    if not isinstance(cat, dict):
+        return []
+    by_id = {w["id"]: w for w in all_catalog_worlds(cat)}
+    raw_mix = cat.get("mix_worlds") or []
+    out = []
+    for idx, ref in enumerate(raw_mix, 1):
+        if isinstance(ref, str):
+            wid = ref.strip()
+            ref_dict = {}
+        elif isinstance(ref, dict):
+            wid = str(ref.get("id") or "").strip()
+            ref_dict = ref
+        else:
+            continue
+        base = by_id.get(wid)
+        if not base:
+            continue
+        item = dict(base)
+        kind_override = str(ref_dict.get("kind") or "").strip().lower()
+        if kind_override in VALID_KINDS:
+            item["kind"] = kind_override
+        if ref_dict.get("style_name"):
+            item["style_name"] = str(ref_dict["style_name"]).strip()
+        elif not item.get("style_name"):
+            k = item.get("kind", "art")
+            item["style_name"] = (
+                "SimCity 2000 Iso" if k == "iso"
+                else ("HD-2D Bitmap" if k == "bitmap"
+                else ("Voxel Animation" if k == "animation" else "Voxel Art"))
+            )
+        if item["kind"] == "bitmap" and "HD-2D" not in str(item.get("title") or ""):
+            item["title"] = f"{item['title']} (HD-2D Bitmap)"
+            item["tag"] = "HD-2D Bitmap"
+            item["video_tag"] = "HD-2D BITMAP"
+        elif item["kind"] == "art" and not item.get("render_stack"):
+            item["render_stack"] = "Three.js InstancedMesh 3D voxel diorama"
+        elif item["kind"] == "animation" and not item.get("render_stack"):
+            item["render_stack"] = "Three.js articulated 3D voxel animation"
+        elif item["kind"] == "iso" and not item.get("render_stack"):
+            item["render_stack"] = "SimCity 2000 2:1 isometric 2D pixel-art canvas"
+        elif item["kind"] == "bitmap" and not item.get("render_stack"):
+            item["render_stack"] = "Three.js HD-2D nearest-neighbor pixel-art bitmap 3D"
+        item["index"] = f"{idx:02d}"
+        out.append(item)
     return out
 
 
@@ -405,12 +477,15 @@ def load_catalog(root=ROOT):
         worlds = [_normalize_catalog_entry(w, default_kind="art") for w in (data.get("worlds") or [])]
         animations = [_normalize_catalog_entry(a, default_kind="animation") for a in (data.get("animations") or [])]
         iso_worlds = [_normalize_catalog_entry(iw, default_kind="iso") for iw in (data.get("iso_worlds") or [])]
-        if worlds or animations or iso_worlds:
+        graphic_worlds = [_normalize_catalog_entry(gw, default_kind="graphic") for gw in (data.get("graphic_worlds") or [])]
+        if worlds or animations or iso_worlds or graphic_worlds:
             data = dict(data)
             data["worlds"] = worlds
             data["animations"] = animations
             data["iso_worlds"] = iso_worlds
+            data["graphic_worlds"] = graphic_worlds
             data["custom_prompts"] = saved_custom
+            data["mix_worlds_resolved"] = resolve_mix_worlds(data)
             return data
     # Support runs imported from voxel-animation-benchmark (scenarios.json)
     scen_path = root / "scenarios.json"
@@ -526,9 +601,14 @@ def select_worlds(catalog_worlds, count=None, select=None, allow_duplicates=True
                 if item.get("variant") is not None:
                     explicit_variant = int(item["variant"])
                 explicit_seed = _parse_seed(item.get("seed"))
-                for ek in ("backend", "model", "provider", "thinking"):
+                for ek in ("backend", "model", "provider", "thinking", "kind", "style_id", "style_name", "render_stack"):
                     if item.get(ek):
-                        extra_fields[ek] = str(item[ek]).strip()
+                        val = str(item[ek]).strip()
+                        if ek == "kind":
+                            val = val.lower()
+                            if val not in VALID_KINDS:
+                                continue
+                        extra_fields[ek] = val
                 if item.get("custom") or (item.get("prompt") and token not in by_id):
                     custom_inline = make_custom_world(
                         item.get("prompt") or item.get("prompt_creative") or "",
@@ -760,7 +840,17 @@ def active_worlds(root=ROOT):
 
     count_cfg = run_cfg.get("world_count") or run_cfg.get("scenario_count")
     if isinstance(count_cfg, int) and count_cfg > 0:
-        pool = cat.get("animations", []) if run_cfg.get("track") == "animation" else art_worlds
+        tr = str(run_cfg.get("track") or "").strip().lower()
+        if tr == "animation":
+            pool = cat.get("animations", [])
+        elif tr == "iso":
+            pool = cat.get("iso_worlds", [])
+        elif tr == "poly":
+            pool = cat.get("graphic_worlds", [])
+        elif tr == "mix":
+            pool = cat.get("mix_worlds_resolved") or resolve_mix_worlds(cat)
+        else:
+            pool = art_worlds
         if pool:
             return select_worlds(pool, count=min(count_cfg, len(pool)))
 
@@ -828,8 +918,35 @@ def is_iso_world(world=None, run_cfg=None):
     return False
 
 
+def is_graphic_world(world=None, run_cfg=None):
+    """Return True when a world or its run is a Poly-Graphic multi-stack scenario."""
+    if isinstance(world, dict) and str(world.get("kind") or "").strip().lower() == "graphic":
+        return True
+    if isinstance(run_cfg, dict):
+        if str(run_cfg.get("kind") or "").strip().lower() == "graphic":
+            return True
+        if str(run_cfg.get("track") or "").strip().lower() == "poly":
+            return True
+    return False
+
+
+def is_poly_or_mix_track(track=None, run_cfg=None, worlds=None):
+    """Return True when a run uses heterogeneous/multi-stack graphic scenarios (poly or mix)."""
+    t = str(track or (run_cfg.get("track") if isinstance(run_cfg, dict) else "") or "").strip().lower()
+    if t in ("poly", "mix"):
+        return True
+    if isinstance(run_cfg, dict) and str(run_cfg.get("kind") or "").strip().lower() == "graphic":
+        return True
+    wlist = list(worlds or [])
+    if wlist:
+        kinds = {str(w.get("kind") or "art").strip().lower() for w in wlist if isinstance(w, dict)}
+        if "graphic" in kinds or len(kinds) > 1:
+            return True
+    return False
+
+
 def run_track(run_cfg=None, worlds=None):
-    """Resolve the track ('art' | 'animation' | 'bitmap' | 'iso' | 'custom') for a run."""
+    """Resolve the track ('art' | 'animation' | 'bitmap' | 'iso' | 'poly' | 'mix' | 'custom') for a run."""
     cfg = run_cfg if isinstance(run_cfg, dict) else {}
     t = str(cfg.get("track") or "").strip().lower()
     if t in VALID_TRACKS:
@@ -837,6 +954,11 @@ def run_track(run_cfg=None, worlds=None):
     wlist = list(worlds or [])
     if cfg.get("custom_prompt") or any(isinstance(w, dict) and w.get("custom") for w in wlist):
         return "custom"
+    kinds = {str(w.get("kind") or "art").strip().lower() for w in wlist if isinstance(w, dict)}
+    if len(kinds) > 1:
+        return "mix"
+    if str(cfg.get("kind") or "").strip().lower() == "graphic" or (wlist and all(is_graphic_world(w) for w in wlist)):
+        return "poly"
     if str(cfg.get("kind") or "").strip().lower() == "animation" or (wlist and all(is_animation_world(w) for w in wlist)):
         return "animation"
     if str(cfg.get("kind") or "").strip().lower() == "iso" or (wlist and all(is_iso_world(w) for w in wlist)):
@@ -871,6 +993,7 @@ def prompt_markdown(world, prompt_style=DEFAULT_PROMPT_STYLE):
     is_anim = is_animation_world(world)
     is_bmp = is_bitmap_world(world)
     is_iso = is_iso_world(world)
+    is_gfx = is_graphic_world(world)
     if is_bmp and not world.get("custom"):
         text = re.sub(r"\bvoxel\s+art\b", "HD-2D pixel-art bitmap 3D", text, flags=re.I)
         text = re.sub(r"\bvoxel\s+world\b", "HD-2D pixel-art bitmap world", text, flags=re.I)
@@ -885,6 +1008,9 @@ def prompt_markdown(world, prompt_style=DEFAULT_PROMPT_STYLE):
         default_suffix = "HD-2D Bitmap World Benchmark Prompt"
     elif is_iso:
         default_suffix = "SimCity 2000 Isometric 2D Bitmap Prompt"
+    elif is_gfx:
+        style_lbl = str(world.get("style_name") or "Poly-Graphic").strip()
+        default_suffix = f"{style_lbl} Prompt"
     else:
         default_suffix = "Voxel Art Benchmark Prompt"
     heading = (
@@ -894,12 +1020,21 @@ def prompt_markdown(world, prompt_style=DEFAULT_PROMPT_STYLE):
     )
     if style == "creative" and not world.get("custom") and not is_anim:
         heading = f"{heading} (Creative)"
-    return f"# {heading}\n\n> {text}\n"
+    stack_line = ""
+    if is_gfx and world.get("render_stack"):
+        stack_line = f"\n- **Rendering Stack**: {world['render_stack']}\n"
+    return f"# {heading}\n{stack_line}\n> {text}\n"
 
 
 def benchmark_title(world_count, track=DEFAULT_TRACK, kind="art"):
     t = str(track or DEFAULT_TRACK).strip().lower()
     k = str(kind or "art").strip().lower()
+    if t == "mix":
+        noun = "Scenario" if world_count == 1 else "Scenarios"
+        return f"All-Styles Graphic Mix Benchmark ({world_count} {noun})"
+    if t == "poly" or (t == "custom" and k == "graphic"):
+        noun = "Scenario" if world_count == 1 else "Scenarios"
+        return f"Poly-Graphic Benchmark ({world_count} {noun})"
     if t == "animation" or (t == "custom" and k == "animation"):
         noun = "Scenario" if world_count == 1 else "Scenarios"
         return f"Voxel Animation Benchmark ({world_count} {noun})"
