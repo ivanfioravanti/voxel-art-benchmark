@@ -71,6 +71,13 @@ FIXED_BITMAP_ENGINE_MAP = [
     ("docs/BITMAP_SCENE_GUIDE.md", "docs/SCENE_GUIDE.md"),
 ]
 
+FIXED_ISO_ENGINE_MAP = [
+    ("src-iso/frame.html", "src/frame.html"),
+    ("src-iso/engine.js", "src/engine.js"),
+    ("src-iso/controls.js", "src/controls.js"),
+    ("docs/ISO_SCENE_GUIDE.md", "docs/SCENE_GUIDE.md"),
+]
+
 
 def build_start_md(
     world_list,
@@ -85,11 +92,16 @@ def build_start_md(
 ):
     n = len(world_list)
     is_bitmap = run_kind == "bitmap" or track == "bitmap"
+    is_iso = run_kind == "iso" or track == "iso"
     is_anim = run_kind == "animation" or track == "animation"
     bench_heading = (
-        f"Fresh {n}-World HD-2D Bitmap Benchmark Run"
-        if is_bitmap
-        else (f"Fresh {n}-World Voxel Animation Benchmark Run" if is_anim else f"Fresh {n}-World Voxel Benchmark Run")
+        f"Fresh {n}-World Isometric 2D Bitmap (SimCity 2000) Benchmark Run"
+        if is_iso
+        else (
+            f"Fresh {n}-World HD-2D Bitmap Benchmark Run"
+            if is_bitmap
+            else (f"Fresh {n}-World Voxel Animation Benchmark Run" if is_anim else f"Fresh {n}-World Voxel Benchmark Run")
+        )
     )
     ids_line = ", ".join(w["id"] for w in world_list)
     model_line = f"- **Model**: `{model}`\n" if model else ""
@@ -249,6 +261,11 @@ def prepare(
             raise ValueError("No animation scenarios defined in worlds.json")
         repeat_n = max(1, int(worlds_count or 1))
         effective_select = [anims[i % len(anims)]["id"] for i in range(repeat_n)]
+    elif track == "iso" and not effective_select:
+        isos = cat.get("iso_worlds") or []
+        if isos:
+            repeat_n = max(1, int(worlds_count or 1))
+            effective_select = [isos[i % len(isos)]["id"] for i in range(repeat_n)]
 
     if effective_select:
         selected = catalog.select_worlds(
@@ -273,22 +290,36 @@ def prepare(
         or (track == "custom" and custom_kind == "animation")
         or (n > 0 and all(catalog.is_animation_world(w) for w in selected))
     )
+    is_iso_run = (
+        not is_anim_run
+        and (
+            track == "iso"
+            or (track == "custom" and custom_kind == "iso")
+            or (n > 0 and all(catalog.is_iso_world(w) for w in selected))
+        )
+    )
     is_bitmap_run = (
         not is_anim_run
+        and not is_iso_run
         and (
             track == "bitmap"
             or (track == "custom" and custom_kind == "bitmap")
             or (n > 0 and all(catalog.is_bitmap_world(w) for w in selected))
         )
     )
-    if is_bitmap_run:
+    if is_iso_run:
+        for w in selected:
+            w["kind"] = "iso"
+    elif is_bitmap_run:
         for w in selected:
             w["kind"] = "bitmap"
-    run_kind = "animation" if is_anim_run else ("bitmap" if is_bitmap_run else "art")
+    run_kind = "animation" if is_anim_run else ("iso" if is_iso_run else ("bitmap" if is_bitmap_run else "art"))
     if not clean_custom_prompt and any(w.get("custom") for w in selected):
         track = "custom"
     elif track == "art" and is_anim_run:
         track = "animation"
+    elif track == "art" and is_iso_run:
+        track = "iso"
     elif track == "art" and is_bitmap_run:
         track = "bitmap"
 
@@ -312,6 +343,8 @@ def prepare(
     if mode == "fixed-engine":
         if is_anim_run and (ROOT / "src-anim" / "frame.html").is_file():
             copy_list.extend(STUDIO_TOOL_FILES)
+        elif is_iso_run and (ROOT / "src-iso" / "frame.html").is_file():
+            copy_list.extend(STUDIO_TOOL_FILES)
         elif is_bitmap_run and (ROOT / "src-bitmap" / "frame.html").is_file():
             copy_list.extend(STUDIO_TOOL_FILES)
         else:
@@ -331,6 +364,14 @@ def prepare(
 
     if mode == "fixed-engine" and is_anim_run and (ROOT / "src-anim" / "frame.html").is_file():
         for src_rel, dst_rel in FIXED_ANIM_ENGINE_MAP:
+            src = ROOT / src_rel
+            if not src.exists():
+                continue
+            dst = dest / dst_rel
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(src, dst)
+    elif mode == "fixed-engine" and is_iso_run and (ROOT / "src-iso" / "frame.html").is_file():
+        for src_rel, dst_rel in FIXED_ISO_ENGINE_MAP:
             src = ROOT / src_rel
             if not src.exists():
                 continue
@@ -418,7 +459,7 @@ def prepare(
                     "title": w["title"],
                     "variant": w.get("variant"),
                     "seed": w.get("seed"),
-                    "kind": w.get("kind") if w.get("kind") in ("animation", "bitmap") else None,
+                    "kind": w.get("kind") if w.get("kind") in ("animation", "bitmap", "iso") else None,
                     "custom": True if w.get("custom") else None,
                     "prompt": w.get("prompt") if w.get("custom") else None,
                     "backend": w.get("backend"),

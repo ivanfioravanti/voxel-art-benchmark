@@ -417,8 +417,28 @@ def _summarize_local_run(root, run_dir, source):
     prompt_style = str(run_cfg.get("prompt_style") or stats_obj.get("prompt_style") or catalog.DEFAULT_PROMPT_STYLE)
     sampling = run_cfg.get("sampling") or stats_obj.get("sampling") or {}
     effort = str(sampling.get("effort") or sampling.get("thinking") or "")
-    run_track = str(run_cfg.get("track") or stats_obj.get("track") or ("bitmap" if catalog.is_bitmap_world(run_cfg=run_cfg) or catalog.is_bitmap_world(run_cfg=stats_obj) else ("animation" if catalog.is_animation_world(run_cfg=run_cfg) or catalog.is_animation_world(run_cfg=stats_obj) else "art")))
-    run_kind = str(run_cfg.get("kind") or stats_obj.get("kind") or ("bitmap" if run_track == "bitmap" else ("animation" if run_track == "animation" else "art")))
+    run_track = str(
+        run_cfg.get("track")
+        or stats_obj.get("track")
+        or (
+            "iso"
+            if catalog.is_iso_world(run_cfg=run_cfg) or catalog.is_iso_world(run_cfg=stats_obj)
+            else (
+                "bitmap"
+                if catalog.is_bitmap_world(run_cfg=run_cfg) or catalog.is_bitmap_world(run_cfg=stats_obj)
+                else (
+                    "animation"
+                    if catalog.is_animation_world(run_cfg=run_cfg) or catalog.is_animation_world(run_cfg=stats_obj)
+                    else "art"
+                )
+            )
+        )
+    )
+    run_kind = str(
+        run_cfg.get("kind")
+        or stats_obj.get("kind")
+        or ("iso" if run_track == "iso" else ("bitmap" if run_track == "bitmap" else ("animation" if run_track == "animation" else "art")))
+    )
 
     return {
         "run_id": str(run_cfg.get("run") or stats_obj.get("run") or run_dir.name),
@@ -1064,6 +1084,7 @@ def build_worker_prompt(
     variant = world.get("variant")
     is_anim = catalog.is_animation_world(world)
     is_bmp = catalog.is_bitmap_world(world)
+    is_iso = catalog.is_iso_world(world)
     is_custom = bool(world.get("custom"))
     target_file = f"{wid}/index.html" if mode == "scratch" else f"src/{wid}.js"
     if max_passes:
@@ -1081,6 +1102,10 @@ def build_worker_prompt(
     if is_anim:
         creative_note = (
             " Invent expressive articulated character/object motion, choreography, lighting atmosphere, and dynamic camera direction to bring the animation prompt to life."
+        )
+    elif is_iso:
+        creative_note = (
+            " Craft a classic SimCity 2000-style 2:1 isometric 2D pixel-art city diorama: stepped terrain & seawalls, crisp road/avenue grids with crosswalks, iconic landmarks & multi-tier Art Deco/modern skyscrapers with sheared pixel window grids, rooftop water towers, suspension bridges, pixel-art sprites, living yellow taxis/ferries/helicopters, drifting clouds, and Day/Golden/Night lighting."
         )
     elif is_bmp:
         creative_note = (
@@ -1113,6 +1138,13 @@ def build_worker_prompt(
                 f"(expose `window.__VOXEL_ANIM__` with `ready: true`, `count`, `duration`, `setTime(seconds)`, and `setHudVisible(visible)` so multi-timestamp verification, storyboard previews, and MP4 filming work cleanly; also support `?capture` and `H` to hide UI overlays). "
                 f"Visually inspect your animation beats via `python3 tools/preview.py {wid}` (read the compact `.captures/agents/{wid}/strip.jpg` 4-beat storyboard and `hero.jpg` — avoid reading large PNGs like `hero.png`, and do NOT waste turns writing custom screenshot scripts)."
             )
+        elif is_iso:
+            extra = (
+                f"Build a completely self-contained single-file HTML SimCity 2000-style 2:1 isometric 2D pixel-art bitmap world at `{target_file}` "
+                f"using crisp nearest-neighbor pixel rendering, stepped isometric terrain, skyscrapers, bridges, animated pixel traffic, pan/zoom, and 90-degree rotation "
+                f"(expose `window.__VOXEL_BENCH__` with `ready: true`, `count`, `shots`, `setShot(index)`, and `setHudVisible(visible)` so multi-angle previews and filming work cleanly). "
+                f"Visually inspect your scene via `python3 tools/preview.py {wid}` (read the compact `.captures/agents/{wid}/strip.jpg` and `hero.jpg` — avoid reading large PNGs like `hero.png`, and do NOT waste turns writing custom screenshot scripts)."
+            )
         elif is_bmp:
             extra = (
                 f"Build a completely self-contained single-file HTML HD-2D pixel-art bitmap 3D world at `{target_file}` "
@@ -1127,7 +1159,7 @@ def build_worker_prompt(
                 f"Visually inspect your scene via `python3 tools/preview.py {wid}` (read the compact `.captures/agents/{wid}/strip.jpg` and `hero.jpg` — avoid reading large PNGs like `hero.png`, and do NOT waste turns writing custom screenshot scripts)."
             )
     else:
-        eng_kind_lbl = "animation " if is_anim else ("HD-2D bitmap " if is_bmp else "")
+        eng_kind_lbl = "animation " if is_anim else ("SimCity 2000 isometric 2D bitmap " if is_iso else ("HD-2D bitmap " if is_bmp else ""))
         extra = (
             f"Read `docs/SCENE_GUIDE.md` and author `{target_file}` for the shared {eng_kind_lbl}engine. "
             f"Build and preview via `python3 tools/preview.py {wid}` (inspect compact `.captures/agents/{wid}/strip.jpg` and `hero.jpg` rather than lossless `hero.png` to keep vision requests fast)."
@@ -1756,9 +1788,13 @@ def parse_stream_event(raw_line, *, json_only=False):
         }
 
     if ev_type == "result":
-        u = _usage_from_dict(obj.get("usage"))
-        if obj.get("is_error"):
-            err_msg = str(obj.get("result") or obj.get("error") or "agent returned error").strip()
+        res_obj = obj.get("result") if isinstance(obj.get("result"), dict) else {}
+        u = _usage_from_dict(obj.get("usage") or res_obj.get("usage"))
+        res_status = str(res_obj.get("status") or "").strip().upper()
+        is_err = bool(obj.get("is_error")) or res_status in ("ERROR", "FAILED", "CANCELLED") or bool(res_obj.get("error"))
+        if is_err:
+            err_raw = res_obj.get("error") or obj.get("error") or (obj.get("result") if isinstance(obj.get("result"), str) else "") or f"agent returned {res_status or 'error'}"
+            err_msg = str(err_raw).strip()
             return {
                 "kind": "usage" if u else "log",
                 "text": f"[error] {err_msg}",
@@ -1770,6 +1806,104 @@ def parse_stream_event(raw_line, *, json_only=False):
                 "stop_reason": "error",
             }
         return {"kind": "usage" if u else "ignore", "text": "", "delta_chars": 0, "usage": u, "scope": "cumulative", "msg_id": None}
+
+    # ---------------- Antigravity (agy --output-format stream-json) events ----------------
+    if ev_type == "init" and isinstance(obj.get("init"), dict):
+        init_obj = obj["init"]
+        mod = str(init_obj.get("model") or "").strip()
+        lbl = f"[agy] session started ({mod})" if mod else "[agy] session started"
+        return {"kind": "log", "text": lbl, "delta_chars": 0, "usage": None, "scope": "turn", "msg_id": None}
+
+    if ev_type == "step_update" and isinstance(obj.get("step_update"), dict):
+        su = obj["step_update"]
+        stype = str(su.get("step_type") or "").strip().lower()
+        state = str(su.get("state") or "").strip().upper()
+        step_idx = su.get("step_index")
+        mid = f"agy-step-{step_idx}" if step_idx is not None else None
+        if stype == "user_input":
+            return {
+                "kind": "turn_start",
+                "turn_source": "turn",
+                "text": "",
+                "delta_chars": 0,
+                "usage": None,
+                "scope": "turn",
+                "msg_id": None,
+            }
+        if stype in ("agent_response", "planner_response", "assistant"):
+            u = _usage_from_dict(su.get("usage"))
+            td = su.get("text_delta") if isinstance(su.get("text_delta"), str) else ""
+            thd = su.get("thinking_delta") if isinstance(su.get("thinking_delta"), str) else ""
+            if state == "DONE" and u:
+                return {
+                    "kind": "usage",
+                    "text": td,
+                    "delta_chars": len(td),
+                    "usage": u,
+                    "scope": "turn",
+                    "msg_id": mid,
+                    "first_token": True,
+                }
+            chunk = td or thd
+            if chunk:
+                return {
+                    "kind": "delta",
+                    "text": chunk,
+                    "delta_chars": len(chunk),
+                    "usage": None,
+                    "scope": "turn",
+                    "msg_id": mid,
+                    "first_token": True,
+                }
+            return {"kind": "ignore", "text": "", "delta_chars": 0, "usage": None, "scope": "turn", "msg_id": None}
+        if stype == "tool" or su.get("tool_name"):
+            tinfo = su.get("tool_info") if isinstance(su.get("tool_info"), dict) else {}
+            tname = str(su.get("tool_name") or tinfo.get("name") or "tool")
+            params = tinfo.get("parameters") if isinstance(tinfo.get("parameters"), dict) else {}
+            hint = (
+                params.get("CommandLine")
+                or params.get("Path")
+                or params.get("TargetFile")
+                or params.get("FilePath")
+                or params.get("path")
+                or params.get("command")
+                or ""
+            )
+            if state == "ACTIVE":
+                hint_s = f" {str(hint)[:100]}" if hint else ""
+                return {
+                    "kind": "log",
+                    "text": f"[tool] {tname}{hint_s}",
+                    "delta_chars": 0,
+                    "usage": None,
+                    "scope": "turn",
+                    "msg_id": None,
+                    "first_token": True,
+                }
+            if state == "DONE":
+                status = "error" if tinfo.get("error") else "ok"
+                return {
+                    "kind": "log",
+                    "text": f"[tool:{status}] {tname}",
+                    "delta_chars": 0,
+                    "usage": None,
+                    "scope": "turn",
+                    "msg_id": None,
+                }
+            return {"kind": "ignore", "text": "", "delta_chars": 0, "usage": None, "scope": "turn", "msg_id": None}
+        if su.get("error") or stype == "error":
+            err_msg = str(su.get("error") or "agy step error").strip()
+            return {
+                "kind": "log",
+                "text": f"[error] {err_msg}",
+                "delta_chars": 0,
+                "usage": None,
+                "scope": "turn",
+                "msg_id": mid,
+                "error": err_msg,
+                "stop_reason": "error",
+            }
+        return {"kind": "ignore", "text": "", "delta_chars": 0, "usage": None, "scope": "turn", "msg_id": None}
 
     # ---------------- Codex / OpenAI / Agy JSONL events ----------------
     if ev_type == "thread.started":
@@ -2467,6 +2601,9 @@ class ArenaManager:
     def catalog_animations(self):
         return catalog.load_catalog(self.root).get("animations", [])[:MAX_AGENTS]
 
+    def catalog_iso_worlds(self):
+        return catalog.load_catalog(self.root).get("iso_worlds", [])[:MAX_AGENTS]
+
     def aggregate_snapshot(self, include_logs=False):
         now_mono = time.monotonic()
         with self.lock:
@@ -2680,7 +2817,10 @@ class ArenaManager:
             raise ValueError(f"Unsupported track: {track!r} (supported: {', '.join(catalog.VALID_TRACKS)})")
         custom_prompt = str(params.get("custom_prompt") or "").strip()
         custom_title = str(params.get("custom_title") or "").strip()
-        custom_kind = str(params.get("custom_kind") or ("animation" if track == "animation" else ("bitmap" if track == "bitmap" else "art"))).strip().lower()
+        custom_kind = str(
+            params.get("custom_kind")
+            or ("animation" if track == "animation" else ("iso" if track == "iso" else ("bitmap" if track == "bitmap" else "art")))
+        ).strip().lower()
         if custom_kind not in catalog.VALID_KINDS:
             raise ValueError(f"Unsupported custom_kind: {custom_kind!r}")
         if track == "custom" and not custom_prompt and not params.get("worlds"):
@@ -2760,12 +2900,19 @@ class ArenaManager:
             if not anims:
                 raise ValueError("No animation scenarios defined in worlds.json")
             select = [anims[i % len(anims)]["id"] for i in range(count)]
+        elif track == "iso" and not select:
+            isos = cat.get("iso_worlds") or []
+            if isos:
+                select = [isos[i % len(isos)]["id"] for i in range(count)]
 
         if select:
             selected = catalog.select_worlds(combined_w, count=count, select=select, allow_duplicates=True, seeds=seeds)
         else:
             selected = catalog.select_worlds(self.catalog_worlds(), count=count, select=None, allow_duplicates=True, seeds=seeds)
-        if track == "bitmap":
+        if track == "iso":
+            for w in selected:
+                w["kind"] = "iso"
+        elif track == "bitmap":
             for w in selected:
                 w["kind"] = "bitmap"
         if len(selected) > MAX_AGENTS:
@@ -3800,7 +3947,7 @@ class ArenaManager:
                     prompt_style=self.prompt_style,
                     model=display_model,
                     effort=effort,
-                    kind=self.custom_kind if self.track in ("animation", "bitmap", "custom") else "art",
+                    kind=self.custom_kind if self.track in ("animation", "bitmap", "iso", "custom") else "art",
                 )
             else:
                 display_model = self.export_model or eff_model or ENGINE_LABELS.get(eff_backend, eff_backend)
@@ -4866,6 +5013,9 @@ class ArenaHub:
     def catalog_animations(self):
         return self.get_session().catalog_animations()
 
+    def catalog_iso_worlds(self):
+        return self.get_session().catalog_iso_worlds()
+
     def list_custom_prompts(self):
         return catalog.load_saved_custom_prompts(self.root)
 
@@ -5631,9 +5781,11 @@ def make_handler(manager, read_only_xr=False):
                         "engine_models": load_engine_models(hub.root, hub.pi_models_path, fast_only=True),
                         "worlds": hub.catalog_worlds(),
                         "animations": hub.catalog_animations(),
+                        "iso_worlds": hub.catalog_iso_worlds(),
                         "custom_prompts": hub.list_custom_prompts(),
                         "has_anim_engine": (ROOT / "src-anim" / "frame.html").is_file(),
                         "has_bitmap_engine": (ROOT / "src-bitmap" / "frame.html").is_file(),
+                        "has_iso_engine": (ROOT / "src-iso" / "frame.html").is_file(),
                         "active_session_id": sess.session_id,
                         "sessions": sessions_info,
                         "state": sess.aggregate_snapshot(include_logs=True),

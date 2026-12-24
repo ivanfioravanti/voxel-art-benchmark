@@ -179,25 +179,38 @@ def render_sheet(stats_path=None, heroes_dir=None, out_path=None, width=3840):
     prompt_style = (s.get("prompt_style") or catalog.DEFAULT_PROMPT_STYLE).strip().lower()
     prompt_badge = f"  ·  {prompt_style.upper()} PROMPTS" if prompt_style != "standard" else ""
     run_cfg = catalog.load_run_config(stats_path.parent)
-    is_bitmap = (
-        catalog.is_bitmap_world(run_cfg=s)
-        or catalog.is_bitmap_world(run_cfg=run_cfg)
-        or ("bitmap" in str(s.get("benchmark") or "").lower())
+    is_iso = (
+        catalog.is_iso_world(run_cfg=s)
+        or catalog.is_iso_world(run_cfg=run_cfg)
+        or ("isometric" in str(s.get("benchmark") or "").lower())
     )
+    is_bitmap = (
+        not is_iso
+        and (
+            catalog.is_bitmap_world(run_cfg=s)
+            or catalog.is_bitmap_world(run_cfg=run_cfg)
+            or ("bitmap" in str(s.get("benchmark") or "").lower())
+        )
+    )
+    is_pixel_run = is_bitmap or is_iso
     is_anim = (
-        not is_bitmap
+        not is_pixel_run
         and (
             catalog.is_animation_world(run_cfg=s)
             or catalog.is_animation_world(run_cfg=run_cfg)
         )
     )
-    run_track = s.get("track") or run_cfg.get("track") or ("bitmap" if is_bitmap else ("animation" if is_anim else "art"))
-    run_kind = "bitmap" if is_bitmap else ("animation" if is_anim else "art")
+    run_track = s.get("track") or run_cfg.get("track") or ("iso" if is_iso else ("bitmap" if is_bitmap else ("animation" if is_anim else "art")))
+    run_kind = "iso" if is_iso else ("bitmap" if is_bitmap else ("animation" if is_anim else "art"))
     bench_title = s.get("benchmark") or catalog.benchmark_title(n, track=run_track, kind=run_kind)
     eyebrow_study = (
-        "AUTONOMOUS HD-2D BITMAP STUDY"
-        if is_bitmap
-        else ("AUTONOMOUS VOXEL ANIMATION STUDY" if is_anim else "AUTONOMOUS VOXEL SCENE STUDY")
+        "AUTONOMOUS ISOMETRIC 2D BITMAP STUDY"
+        if is_iso
+        else (
+            "AUTONOMOUS HD-2D BITMAP STUDY"
+            if is_bitmap
+            else ("AUTONOMOUS VOXEL ANIMATION STUDY" if is_anim else "AUTONOMOUS VOXEL SCENE STUDY")
+        )
     )
 
     # ---------------- header
@@ -235,7 +248,7 @@ def render_sheet(stats_path=None, heroes_dir=None, out_path=None, width=3840):
     )
     parallel_rate = totals.get("parallel_tok_s", 0.0)
     stat_blocks = [
-        ("BITMAP PIXELS" if is_bitmap else "RENDERED VOXELS", f"{totals.get('rendered_voxels', 0):,}", WHITE),
+        ("BITMAP PIXELS" if is_pixel_run else "RENDERED VOXELS", f"{totals.get('rendered_voxels', 0):,}", WHITE),
         ("OUTPUT TOKENS", f"{totals.get('output_tokens', 0):,}", WHITE),
         ("PARALLEL THROUGHPUT", f"{parallel_rate:.1f} tok/s" if parallel_rate else totals.get("duration_label", "—"), WHITE),
         ("BROWSER ERRORS", f"{err_total}", GREEN if err_total == 0 else (255, 130, 120)),
@@ -323,7 +336,7 @@ def render_sheet(stats_path=None, heroes_dir=None, out_path=None, width=3840):
 
         sy = cy + (64 if compact else 80)
         scene_errs = scene.get("console_errors", 0) + scene.get("page_errors", 0) + scene.get("browser_errors", 0)
-        count_lab = ("px" if compact else "bitmap px") if is_bitmap else ("vox" if compact else "voxels")
+        count_lab = ("px" if compact else "bitmap px") if is_pixel_run else ("vox" if compact else "voxels")
         parts = [
             (f"{scene.get('rendered_voxels', 0):,}", WHITE, count_lab),
             (f"{scene.get('output_tokens', 0):,}", WHITE, "tok" if compact else "output tokens"),
@@ -360,9 +373,13 @@ def render_sheet(stats_path=None, heroes_dir=None, out_path=None, width=3840):
         else ""
     )
     count_method_line = (
-        "Bitmap pixels are the total procedural pixel-art texels authored across textures and animated sprite frames in each HD-2D world."
-        if is_bitmap
-        else "Voxels are the live instanced-cuboid count reported by the final renderer for each world; scenery and animated blocks count once across shadow and reflection passes."
+        "Bitmap pixels are the total isometric pixel-art tiles, buildings, and sprite texels authored in each SimCity 2000-style world."
+        if is_iso
+        else (
+            "Bitmap pixels are the total procedural pixel-art texels authored across textures and animated sprite frames in each HD-2D world."
+            if is_bitmap
+            else "Voxels are the live instanced-cuboid count reported by the final renderer for each world; scenery and animated blocks count once across shadow and reflection passes."
+        )
     )
     method_lines = [
         count_method_line,
@@ -393,9 +410,13 @@ def render_sheet(stats_path=None, heroes_dir=None, out_path=None, width=3840):
             "RENDERER",
             s.get(
                 "renderer",
-                "WebGL 2 · HD-2D pixel-art bitmaps · 2.5D billboards · shadows · bloom · tilt-shift"
-                if is_bitmap
-                else "WebGL 2 · instanced cuboids · shadows · reflections · bloom · FXAA",
+                "IsoForge 2000 · 2:1 orthographic isometric pixel-art canvas · 90° rotation · Day/Golden/Night"
+                if is_iso
+                else (
+                    "WebGL 2 · HD-2D pixel-art bitmaps · 2.5D billboards · shadows · bloom · tilt-shift"
+                    if is_bitmap
+                    else "WebGL 2 · instanced cuboids · shadows · reflections · bloom · FXAA"
+                ),
             ),
         ),
         ("DELIVERABLES", f"contact-sheet.png · {n}× showcase.mp4 · highlight-reel.mp4 · benchmark-stats.json"),

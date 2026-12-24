@@ -17,9 +17,9 @@ DEFAULT_MAX_PASSES = 3
 VALID_MODES = ("scratch", "studio", "fixed-engine")
 VALID_PROMPT_STYLES = ("creative", "standard")
 DEFAULT_PROMPT_STYLE = "creative"
-VALID_TRACKS = ("art", "animation", "bitmap", "custom")
+VALID_TRACKS = ("art", "animation", "bitmap", "iso", "custom")
 DEFAULT_TRACK = "art"
-VALID_KINDS = ("art", "animation", "bitmap")
+VALID_KINDS = ("art", "animation", "bitmap", "iso")
 
 # Author-recommended sampling & reasoning defaults for known model families.
 # Avoids temp=0 greedy collapse/loops on creative & reasoning voxel workloads.
@@ -141,16 +141,19 @@ def make_custom_world(prompt_text, *, title="", world_id="", kind="art", index="
         else:
             clean_title = (
                 "Custom Animation" if norm_kind == "animation"
-                else ("Custom Bitmap World" if norm_kind == "bitmap" else "Custom Prompt")
+                else ("Custom Bitmap World" if norm_kind == "bitmap"
+                else ("Custom Iso City" if norm_kind == "iso" else "Custom Prompt"))
             )
     fallback_slug = (
         "custom-animation" if norm_kind == "animation"
-        else ("custom-bitmap" if norm_kind == "bitmap" else "custom-prompt")
+        else ("custom-bitmap" if norm_kind == "bitmap"
+        else ("custom-iso" if norm_kind == "iso" else "custom-prompt"))
     )
     clean_id = slugify_prompt_id(world_id or clean_title or clean_prompt, fallback=fallback_slug)
     is_anim = norm_kind == "animation"
     is_bmp = norm_kind == "bitmap"
-    kind_label = "Voxel Animation" if is_anim else ("HD-2D Bitmap" if is_bmp else "Custom Voxel")
+    is_iso = norm_kind == "iso"
+    kind_label = "Voxel Animation" if is_anim else ("HD-2D Bitmap" if is_bmp else ("SimCity 2000 Iso" if is_iso else "Custom Voxel"))
     return {
         "index": str(index).zfill(2),
         "id": clean_id,
@@ -160,8 +163,8 @@ def make_custom_world(prompt_text, *, title="", world_id="", kind="art", index="
         "kind": norm_kind,
         "custom": True,
         "tier": 1,
-        "tag": "Custom Animation" if is_anim else ("Custom Bitmap" if is_bmp else "Custom Prompt"),
-        "video_tag": "CUSTOM ANIMATION" if is_anim else ("CUSTOM BITMAP" if is_bmp else "CUSTOM PROMPT"),
+        "tag": "Custom Animation" if is_anim else ("Custom Bitmap" if is_bmp else ("Custom Iso" if is_iso else "Custom Prompt")),
+        "video_tag": "CUSTOM ANIMATION" if is_anim else ("CUSTOM BITMAP" if is_bmp else ("CUSTOM ISO" if is_iso else "CUSTOM PROMPT")),
         "desc": clean_prompt[:140],
         "prompt": clean_prompt,
         "prompt_creative": clean_prompt,
@@ -189,7 +192,7 @@ def _builtin_catalog_ids(root=ROOT):
     if path.is_file():
         try:
             data = json.loads(path.read_text(encoding="utf-8"))
-            for key in ("worlds", "animations"):
+            for key in ("worlds", "animations", "iso_worlds"):
                 for item in data.get(key) or []:
                     if isinstance(item, dict) and item.get("id"):
                         ids.add(str(item["id"]).strip())
@@ -378,6 +381,11 @@ def all_catalog_worlds(cat):
         if item["id"] not in seen:
             seen.add(item["id"])
             out.append(item)
+    for raw in cat.get("iso_worlds") or []:
+        item = _normalize_catalog_entry(raw, default_kind="iso")
+        if item["id"] not in seen:
+            seen.add(item["id"])
+            out.append(item)
     for raw in cat.get("custom_prompts") or []:
         item = _normalize_catalog_entry(raw, default_kind=raw.get("kind") or "art")
         item["custom"] = True
@@ -396,10 +404,12 @@ def load_catalog(root=ROOT):
         data = json.loads(path.read_text(encoding="utf-8"))
         worlds = [_normalize_catalog_entry(w, default_kind="art") for w in (data.get("worlds") or [])]
         animations = [_normalize_catalog_entry(a, default_kind="animation") for a in (data.get("animations") or [])]
-        if worlds or animations:
+        iso_worlds = [_normalize_catalog_entry(iw, default_kind="iso") for iw in (data.get("iso_worlds") or [])]
+        if worlds or animations or iso_worlds:
             data = dict(data)
             data["worlds"] = worlds
             data["animations"] = animations
+            data["iso_worlds"] = iso_worlds
             data["custom_prompts"] = saved_custom
             return data
     # Support runs imported from voxel-animation-benchmark (scenarios.json)
@@ -664,7 +674,7 @@ def select_worlds(catalog_worlds, count=None, select=None, allow_duplicates=True
                     inst_title = f"{raw_title} #{variant}"
                 else:
                     inst_title = raw_title or f"{base_w['title']} #{variant}"
-            if entry["explicit_seed"] is not None and entry["explicit_seed"] not in assigned_seeds:
+            if entry["explicit_seed"] is not None:
                 seed = entry["explicit_seed"]
             else:
                 seed = _fresh_seed(used_seeds | assigned_seeds)
@@ -806,8 +816,20 @@ def is_bitmap_world(world=None, run_cfg=None):
     return False
 
 
+def is_iso_world(world=None, run_cfg=None):
+    """Return True when a world or its run is a SimCity 2000-style Isometric 2D Bitmap world."""
+    if isinstance(world, dict) and str(world.get("kind") or "").strip().lower() == "iso":
+        return True
+    if isinstance(run_cfg, dict):
+        if str(run_cfg.get("kind") or "").strip().lower() == "iso":
+            return True
+        if str(run_cfg.get("track") or "").strip().lower() == "iso":
+            return True
+    return False
+
+
 def run_track(run_cfg=None, worlds=None):
-    """Resolve the track ('art' | 'animation' | 'bitmap' | 'custom') for a run."""
+    """Resolve the track ('art' | 'animation' | 'bitmap' | 'iso' | 'custom') for a run."""
     cfg = run_cfg if isinstance(run_cfg, dict) else {}
     t = str(cfg.get("track") or "").strip().lower()
     if t in VALID_TRACKS:
@@ -817,6 +839,8 @@ def run_track(run_cfg=None, worlds=None):
         return "custom"
     if str(cfg.get("kind") or "").strip().lower() == "animation" or (wlist and all(is_animation_world(w) for w in wlist)):
         return "animation"
+    if str(cfg.get("kind") or "").strip().lower() == "iso" or (wlist and all(is_iso_world(w) for w in wlist)):
+        return "iso"
     if str(cfg.get("kind") or "").strip().lower() == "bitmap" or (wlist and all(is_bitmap_world(w) for w in wlist)):
         return "bitmap"
     return DEFAULT_TRACK
@@ -846,19 +870,26 @@ def prompt_markdown(world, prompt_style=DEFAULT_PROMPT_STYLE):
     text = world_prompt(world, style)
     is_anim = is_animation_world(world)
     is_bmp = is_bitmap_world(world)
+    is_iso = is_iso_world(world)
     if is_bmp and not world.get("custom"):
         text = re.sub(r"\bvoxel\s+art\b", "HD-2D pixel-art bitmap 3D", text, flags=re.I)
         text = re.sub(r"\bvoxel\s+world\b", "HD-2D pixel-art bitmap world", text, flags=re.I)
         text = re.sub(r"\bvoxel\b", "HD-2D pixel-art bitmap", text, flags=re.I)
+    elif is_iso and not world.get("custom") and "simcity" not in text.lower() and "isometric" not in text.lower():
+        text = re.sub(r"\bvoxel\s+art\b", "SimCity 2000-style isometric 2D pixel-art bitmap", text, flags=re.I)
+        text = re.sub(r"\bvoxel\s+world\b", "SimCity 2000-style isometric 2D pixel-art world", text, flags=re.I)
+        text = re.sub(r"\bvoxel\b", "isometric 2D pixel-art bitmap", text, flags=re.I)
     if is_anim:
         default_suffix = "Voxel Animation Benchmark Prompt"
     elif is_bmp:
         default_suffix = "HD-2D Bitmap World Benchmark Prompt"
+    elif is_iso:
+        default_suffix = "SimCity 2000 Isometric 2D Bitmap Prompt"
     else:
         default_suffix = "Voxel Art Benchmark Prompt"
     heading = (
         f"{world['title']} — {default_suffix}"
-        if is_bmp and not world.get("custom")
+        if (is_bmp or is_iso) and not world.get("custom") and not world.get("prompt_heading", "").lower().find("isometric") >= 0
         else (world.get("prompt_heading") or f"{world['title']} — {default_suffix}")
     )
     if style == "creative" and not world.get("custom") and not is_anim:
@@ -872,6 +903,9 @@ def benchmark_title(world_count, track=DEFAULT_TRACK, kind="art"):
     if t == "animation" or (t == "custom" and k == "animation"):
         noun = "Scenario" if world_count == 1 else "Scenarios"
         return f"Voxel Animation Benchmark ({world_count} {noun})"
+    if t == "iso" or (t == "custom" and k == "iso"):
+        noun = "City" if world_count == 1 else "Cities"
+        return f"Isometric 2D Bitmap Benchmark ({world_count} {noun})"
     if t == "bitmap" or (t == "custom" and k == "bitmap"):
         noun = "World" if world_count == 1 else "Worlds"
         return f"HD-2D Bitmap Benchmark ({world_count} {noun})"

@@ -104,10 +104,12 @@ def unified_patch(scene, before, after):
     )
 
 
-def build_details(scene, before, after):
+def build_details(scene, before, after, root=None):
     """The HTML embeds the exact scene, renderer and controls used in this build."""
+    base = Path(root) if root is not None else ROOT
+    prompt_path = base / scene / "prompt.md"
     details = {
-        "prompt": (ROOT / scene / "prompt.md").read_text().strip(),
+        "prompt": prompt_path.read_text(encoding="utf-8").strip() if prompt_path.is_file() else "",
         "previous_html_sha256": digest(before) if before is not None else None,
         "changed": before != after,
     }

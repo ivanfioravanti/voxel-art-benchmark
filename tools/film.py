@@ -113,7 +113,23 @@ def _run_meta(stats):
     return run_mode, prompt_style, effort
 
 
+def _is_iso_run(stats, root=ROOT):
+    if catalog.is_iso_world(run_cfg=stats):
+        return True
+    if "isometric" in str(stats.get("benchmark") or "").lower():
+        return True
+    try:
+        run_cfg = catalog.load_run_config(root)
+        if catalog.is_iso_world(run_cfg=run_cfg):
+            return True
+    except Exception:
+        pass
+    return False
+
+
 def _is_bitmap_run(stats, root=ROOT):
+    if _is_iso_run(stats, root=root):
+        return True
     if catalog.is_bitmap_world(run_cfg=stats):
         return True
     if "bitmap" in str(stats.get("benchmark") or "").lower():
@@ -128,6 +144,9 @@ def _is_bitmap_run(stats, root=ROOT):
 
 
 def _run_track_kind(stats, root=ROOT):
+    if _is_iso_run(stats, root=root):
+        track = str(stats.get("track") or "iso").strip().lower()
+        return track if track in catalog.VALID_TRACKS else "iso", "iso"
     if _is_bitmap_run(stats, root=root):
         track = str(stats.get("track") or "bitmap").strip().lower()
         return track if track in catalog.VALID_TRACKS else "bitmap", "bitmap"
@@ -152,8 +171,9 @@ def scene_opts(scene, stats, mode="scene", seg=0, timing=None, root=ROOT):
     features = _fallback_features(scene, cat_world)
     run_mode, prompt_style, effort = _run_meta(stats)
     track, run_kind = _run_track_kind(stats, root=root)
-    is_bitmap = run_kind == "bitmap"
-    default_tag = "HD-2D BITMAP" if is_bitmap else "VOXEL STUDY"
+    is_iso = run_kind == "iso"
+    is_bitmap = run_kind in ("bitmap", "iso")
+    default_tag = "SIMCITY 2000 ISO" if is_iso else ("HD-2D BITMAP" if is_bitmap else "VOXEL STUDY")
     raw_tag = tags.get(scene["id"], default_tag)
     if is_bitmap and raw_tag.upper() == "VOXEL STUDY":
         raw_tag = default_tag
@@ -351,7 +371,7 @@ def render_reel(stats, root=ROOT):
     timing = reel_timing(n)
     run_mode, prompt_style, effort = _run_meta(stats)
     track, run_kind = _run_track_kind(stats, root=root)
-    is_bitmap = run_kind == "bitmap"
+    is_bitmap = run_kind in ("bitmap", "iso")
     base_opts = {
         "model": catalog.resolve_export_model(stats, fallback=stats.get("model", "")),
         "runMode": run_mode,

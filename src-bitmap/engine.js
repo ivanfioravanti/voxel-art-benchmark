@@ -371,6 +371,32 @@ class PixelCanvas {
       }
     }
   }
+  windowGrid(x, y, w, h, cols, rows, frameHex = '#2a221c', glassHex = '#22364d', litHex = '#ffdf92', litChance = 0.55) {
+    const cw = Math.max(2, Math.floor(w / Math.max(1, cols)));
+    const ch = Math.max(2, Math.floor(h / Math.max(1, rows)));
+    for (let r = 0; r < rows; r++) {
+      for (let c = 0; c < cols; c++) {
+        const wx = x + c * cw + 1;
+        const wy = y + r * ch + 1;
+        const ww = Math.max(1, cw - 2);
+        const wh = Math.max(1, ch - 2);
+        this.rect(wx - 1, wy - 1, ww + 2, wh + 2, frameHex);
+        const isLit = rand() < litChance;
+        this.rect(wx, wy, ww, wh, isLit ? litHex : glassHex, isLit ? 0.92 : 0);
+        if (wh >= 3) this.rect(wx, wy, ww, 1, isLit ? '#fff6cf' : shadeBytes(hexToBytes(glassHex), 1.35), isLit ? 1.0 : 0);
+      }
+    }
+  }
+  archWindow(x, y, w, h, frameHex = '#28242e', glassHex = '#ffdc8a', glowVal = 0.9) {
+    const r = Math.max(1, Math.floor(w * 0.5));
+    const cx = x + r, cy = y + r;
+    this.rect(x, y + r, w, Math.max(1, h - r), frameHex);
+    this.circle(cx, cy, r, frameHex);
+    if (w >= 4 && h >= 5) {
+      this.rect(x + 1, y + r, w - 2, Math.max(1, h - r - 1), glassHex, glowVal);
+      this.circle(cx, cy, Math.max(1, r - 1), glassHex, glowVal);
+    }
+  }
   addOutline(hex = '#14111a') {
     const c = hexToBytes(hex);
     const copy = new Uint8Array(this.data);
@@ -802,6 +828,88 @@ const B = {
     return out;
   },
 
+  cylinder(x, y, z, rTop, rBot, h, texName, opts = {}) {
+    requireBuilding('cylinder');
+    const sides = clamp((opts.sides ?? 12) | 0, 5, 32);
+    const bm = getBitmap(texName);
+    const topBm = opts.topTex ? getBitmap(opts.topTex) : bm;
+    const botBm = opts.bottomTex ? getBitmap(opts.bottomTex) : bm;
+    const tpu = (opts.texelsPerUnit || stage.settings.texelsPerUnit || 8) * (opts.uvScale || 1);
+    const col = hexToLinear(opts.tint || '#ffffff');
+    const rot = opts.rot || [0, 0, 0];
+    const hh = Math.max(0.05, h);
+    const rt = Math.max(0.02, rTop), rb = Math.max(0.02, rBot);
+    const circ = PI * (rt + rb);
+    const uTotal = (circ * tpu) / bm.w;
+    const vSide = (hh * tpu) / bm.h;
+    const sideVerts = [], topVerts = [], botVerts = [];
+    const slope = (rb - rt) / hh;
+
+    for (let i = 0; i < sides; i++) {
+      const a0 = (i / sides) * TAU;
+      const a1 = ((i + 1) / sides) * TAU;
+      const c0 = Math.cos(a0), s0 = Math.sin(a0);
+      const c1 = Math.cos(a1), s1 = Math.sin(a1);
+      const am = (a0 + a1) * 0.5;
+      const nmLen = Math.hypot(Math.cos(am), slope, Math.sin(am)) || 1;
+      const n = [Math.cos(am) / nmLen, slope / nmLen, Math.sin(am) / nmLen];
+      const u0 = (i / sides) * uTotal, u1 = ((i + 1) / sides) * uTotal;
+      pushQuad(
+        sideVerts,
+        [c1 * rb, 0, s1 * rb],
+        [c0 * rb, 0, s0 * rb],
+        [c0 * rt, hh, s0 * rt],
+        [c1 * rt, hh, s1 * rt],
+        n,
+        u0, 0, u1, vSide,
+        col
+      );
+      if (opts.capTop !== false && rt > 0.03) {
+        const tu = (rt * tpu) / topBm.w;
+        pushTri(
+          topVerts,
+          [0, hh, 0], [c1 * rt, hh, s1 * rt], [c0 * rt, hh, s0 * rt],
+          [0, 1, 0],
+          [0.5, 0.5], [0.5 + c1 * tu, 0.5 + s1 * tu], [0.5 + c0 * tu, 0.5 + s0 * tu],
+          col
+        );
+      }
+      if (opts.capBottom !== false && rb > 0.03) {
+        const bu = (rb * tpu) / botBm.w;
+        pushTri(
+          botVerts,
+          [0, 0, 0], [c0 * rb, 0, s0 * rb], [c1 * rb, 0, s1 * rb],
+          [0, -1, 0],
+          [0.5, 0.5], [0.5 + c0 * bu, 0.5 + s0 * bu], [0.5 + c1 * bu, 0.5 + s1 * bu],
+          col
+        );
+      }
+    }
+    const baseCfg = {
+      glow: opts.glow || 0,
+      billboard: false,
+      doubleSided: false,
+      castShadow: opts.castShadow !== false,
+      group: opts.group || null,
+      pos: [x, y, z],
+      rot: [rot[0] * RAD, rot[1] * RAD, rot[2] * RAD],
+      scale: [1, 1, 1],
+      phase: 0,
+    };
+    const out = [addMeshEntry({ ...baseCfg, tex: bm.name, verts: new Float32Array(sideVerts) })];
+    if (topVerts.length) out.push(addMeshEntry({ ...baseCfg, tex: topBm.name, verts: new Float32Array(topVerts) }));
+    if (botVerts.length) out.push(addMeshEntry({ ...baseCfg, tex: botBm.name, verts: new Float32Array(botVerts) }));
+    const maxR = Math.max(rt, rb);
+    if (!opts.group && opts.solid !== false) {
+      addCollider(x - maxR, x + maxR, y, y + hh, z - maxR, z + maxR);
+    }
+    return out;
+  },
+
+  cone(x, y, z, r, h, texName, opts = {}) {
+    return B.cylinder(x, y, z, 0.02, r, h, texName, { ...opts, capTop: false });
+  },
+
   terrain(cx, cz, w, d, segX, segZ, heightFn, texName, opts = {}) {
     requireBuilding('terrain');
     const sx = Math.max(2, Math.min(128, segX | 0));
@@ -884,9 +992,17 @@ const B = {
     return out;
   },
 
-  light(x, y, z, color = '#ffbe73', radius = 14, intensity = 1.6) {
+  light(x, y, z, color = '#ffbe73', radius = 14, intensity = 1.6, opts = {}) {
     requireBuilding('light');
-    const l = { x, y, z, color: hexToLinear(color), radius, intensity };
+    const l = {
+      x, y, z,
+      color: hexToLinear(color),
+      radius,
+      intensity,
+      flicker: Number(opts.flicker) || 0,
+      speed: Number(opts.speed) || 6.5,
+      phase: rand() * TAU,
+    };
     lights.push(l);
     return l;
   },
@@ -983,7 +1099,7 @@ const rig = {
 let gl = null, canvas = null, W = 1, H = 1, DPR = 1;
 let rendererReady = false;
 let progScene, progShadow, progSky, progWater, progBloomBright, progBloomBlur, progComposite;
-let quadVao, shadowFbo, sceneFbo, bloomA, bloomB, waterVao;
+let quadVao, shadowFbo, sceneFbo, bloomA, bloomB, dofA, dofB, waterVao;
 const glTextures = new Map(); // texName -> { colorTexs: [WebGLTexture], glowTexs: [WebGLTexture], w, h, fps }
 let glMeshes = [];
 let particleVao = null, particleVbo = null, particleCap = 0;
@@ -1063,6 +1179,7 @@ void main() {
 
 const SCENE_FS = `#version 300 es
 precision highp float;
+precision highp int;
 in vec3 vWorldPos;
 in vec3 vNorm;
 in vec2 vUv;
@@ -1087,24 +1204,30 @@ uniform float uFogMax;
 uniform float uShadowStrength;
 uniform float uShadowBias;
 uniform float uShadowTexel;
+uniform int uBillboard;
+uniform float uWaterLevel;
 uniform int uLightCount;
-uniform vec4 uLightPos[24];
-uniform vec4 uLightCol[24];
+uniform vec4 uLightPos[32];
+uniform vec4 uLightCol[32];
 out vec4 fragColor;
 
 float calcShadow(vec4 sp, float nl) {
   if (uShadowStrength <= 0.0) return 1.0;
   vec3 proj = sp.xyz / sp.w * 0.5 + 0.5;
   if (proj.x <= 0.01 || proj.x >= 0.99 || proj.y <= 0.01 || proj.y >= 0.99 || proj.z > 1.0) return 1.0;
-  float bias = max(uShadowBias * (1.0 - nl), uShadowBias * 0.35);
+  float bias = max(uShadowBias * (1.0 - nl), uShadowBias * 0.32);
   float s = 0.0;
-  vec2 o = vec2(uShadowTexel * 1.15);
+  vec2 o = vec2(uShadowTexel * 1.05);
   s += texture(uShadowMap, vec3(proj.xy + vec2(-o.x, -o.y), proj.z - bias));
+  s += texture(uShadowMap, vec3(proj.xy + vec2( 0.0, -o.y), proj.z - bias));
   s += texture(uShadowMap, vec3(proj.xy + vec2( o.x, -o.y), proj.z - bias));
+  s += texture(uShadowMap, vec3(proj.xy + vec2(-o.x,  0.0), proj.z - bias));
+  s += texture(uShadowMap, vec3(proj.xy,                    proj.z - bias));
+  s += texture(uShadowMap, vec3(proj.xy + vec2( o.x,  0.0), proj.z - bias));
   s += texture(uShadowMap, vec3(proj.xy + vec2(-o.x,  o.y), proj.z - bias));
+  s += texture(uShadowMap, vec3(proj.xy + vec2( 0.0,  o.y), proj.z - bias));
   s += texture(uShadowMap, vec3(proj.xy + vec2( o.x,  o.y), proj.z - bias));
-  s += texture(uShadowMap, vec3(proj.xy, proj.z - bias));
-  return mix(1.0, s * 0.2, uShadowStrength);
+  return mix(1.0, s / 9.0, uShadowStrength);
 }
 
 void main() {
@@ -1114,6 +1237,13 @@ void main() {
   float pxGlow = texture(uGlowTex, vUv).r;
   float em = max(uGlow, pxGlow * 2.2);
 
+  // Micro-relief pixel emboss from adjacent texels (keeps nearest-neighbor crispness while adding tactile HD-2D depth)
+  vec2 texStep = 1.0 / max(vec2(textureSize(uTex, 0)), vec2(1.0));
+  float lC = dot(texel.rgb, vec3(0.299, 0.587, 0.114));
+  float lR = dot(texture(uTex, vUv + vec2(texStep.x, 0.0)).rgb, vec3(0.299, 0.587, 0.114));
+  float lU = dot(texture(uTex, vUv + vec2(0.0, -texStep.y)).rgb, vec3(0.299, 0.587, 0.114));
+  float relief = 1.0 + clamp((lC - lR) * 0.45 + (lC - lU) * 0.55, -0.16, 0.18);
+
   vec3 N = normalize(vNorm);
   if (!gl_FrontFacing) N = -N;
   vec3 V = normalize(uCamPos - vWorldPos);
@@ -1121,30 +1251,39 @@ void main() {
   float nl = max(dot(N, L), 0.0);
   float sh = calcShadow(vShadowPos, nl);
 
-  vec3 amb = mix(uAmbGround, uAmbSky, N.y * 0.5 + 0.5) * uAmbInt;
-  vec3 lit = albedo * (amb + uSunColor * nl * sh);
+  // Ground contact darkening + hemisphere ambient
+  float groundAo = mix(0.84, 1.0, smoothstep(-0.2, 2.2, vWorldPos.y - uWaterLevel));
+  vec3 amb = mix(uAmbGround, uAmbSky, N.y * 0.5 + 0.5) * uAmbInt * groundAo;
+  vec3 lit = albedo * (amb + uSunColor * nl * sh * relief);
 
-  // Warm HD-2D rim highlight
-  float rim = pow(1.0 - max(dot(N, V), 0.0), 3.0) * (0.35 + 0.65 * max(dot(L, -V), 0.0));
+  // Warm HD-2D rim highlight + backlit foliage/billboard translucency
+  float fres = pow(1.0 - max(dot(N, V), 0.0), 2.8);
+  float backSun = max(dot(L, -V), 0.0);
+  float rim = fres * (0.35 + 0.65 * backSun);
   lit += albedo * uRimColor * rim * uRimInt;
+  if (uBillboard >= 1) {
+    lit += albedo * uSunColor * pow(backSun, 2.0) * 0.24 * (0.35 + 0.65 * sh);
+  }
 
-  // Point lights
-  for (int i = 0; i < 24; i++) {
+  // Point lights (up to 32, with soft wrap lighting)
+  for (int i = 0; i < 32; i++) {
     if (i >= uLightCount) break;
     vec3 d = uLightPos[i].xyz - vWorldPos;
     float dist = length(d);
     float rad = uLightPos[i].w;
     if (dist < rad) {
-      float att = pow(1.0 - dist / rad, 2.0);
-      float ndl = max(dot(N, d / max(dist, 0.001)), 0.25);
-      lit += albedo * uLightCol[i].rgb * (uLightCol[i].a * att * ndl);
+      float att = pow(1.0 - dist / rad, 1.85);
+      float ndl = max(dot(N, d / max(dist, 0.001)), 0.30);
+      lit += albedo * uLightCol[i].rgb * (uLightCol[i].a * att * ndl * relief);
     }
   }
 
-  lit += albedo * em * 1.9;
+  lit += albedo * em * 2.05;
 
+  // Height-aware valley mist + atmospheric depth fog
   float distCam = length(uCamPos - vWorldPos);
-  float fogF = min(uFogMax, 1.0 - exp(-uFogDensity * max(0.0, distCam - uFogStart)));
+  float heightAtten = exp(-max(0.0, vWorldPos.y - uWaterLevel) * 0.022);
+  float fogF = min(uFogMax, (1.0 - exp(-uFogDensity * max(0.0, distCam - uFogStart))) * (0.58 + 0.42 * heightAtten));
   lit = mix(lit, uFogColor, fogF);
 
   fragColor = vec4(lit, 1.0);
@@ -1247,25 +1386,32 @@ void main() {
 const WATER_FS = `#version 300 es
 precision highp float;
 in vec3 vWorldPos;
-uniform vec3 uCamPos, uSunDir, uSunColor, uWaterColor, uDeepColor, uFogColor;
+uniform vec3 uCamPos, uSunDir, uSunColor, uWaterColor, uDeepColor, uFogColor, uSkyZenith, uSkyHorizon;
 uniform float uTime, uAlpha, uFogStart, uFogDensity, uFogMax;
 out vec4 fragColor;
 void main() {
-  // Crisp pixel-art water ripples (quantized to texel grid)
-  vec2 p = floor(vWorldPos.xz * 6.0) / 6.0;
-  float w1 = sin(p.x * 1.4 + uTime * 2.1 + sin(p.y * 0.9) * 1.2);
-  float w2 = cos(p.y * 1.8 - uTime * 1.7 + p.x * 0.5);
+  // Crisp pixel-art water ripples & caustics (quantized to texel grid)
+  vec2 p = floor(vWorldPos.xz * 7.0) / 7.0;
+  float w1 = sin(p.x * 1.45 + uTime * 2.1 + sin(p.y * 0.95) * 1.25);
+  float w2 = cos(p.y * 1.85 - uTime * 1.65 + p.x * 0.55);
+  float w3 = sin((p.x + p.y) * 2.4 - uTime * 2.6);
   float wave = (w1 + w2) * 0.5;
-  vec3 N = normalize(vec3(w1 * 0.09, 1.0, w2 * 0.09));
+  vec3 N = normalize(vec3((w1 + w3 * 0.4) * 0.08, 1.0, (w2 - w3 * 0.4) * 0.08));
   vec3 V = normalize(uCamPos - vWorldPos);
   vec3 L = normalize(uSunDir);
-  float fres = pow(1.0 - max(dot(N, V), 0.0), 3.0);
-  vec3 col = mix(uDeepColor, uWaterColor, 0.45 + 0.35 * fres + wave * 0.1);
+  vec3 R = reflect(-V, N);
+  vec3 skyRefl = mix(uSkyHorizon, uSkyZenith, pow(clamp(R.y, 0.0, 1.0), 0.55));
+  float fres = clamp(0.08 + 0.88 * pow(1.0 - max(dot(N, V), 0.0), 3.4), 0.0, 1.0);
+  vec3 baseCol = mix(uDeepColor, uWaterColor, 0.42 + wave * 0.14);
+  // Subtle pixel caustics shimmer in shallow highlights
+  float caustic = smoothstep(0.62, 0.92, abs(w1 * w2)) * 0.16;
+  vec3 col = mix(baseCol + uWaterColor * caustic, skyRefl, fres * 0.55);
   vec3 H = normalize(L + V);
-  float spec = step(0.965, max(dot(N, H), 0.0)) * 0.85 + pow(max(dot(N, H), 0.0), 64.0) * 0.6;
+  float nh = max(dot(N, H), 0.0);
+  float spec = step(0.962, nh) * 0.95 + pow(nh, 72.0) * 0.75;
   col += uSunColor * spec;
-  // Subtle pixel foam bands
-  col += vec3(0.22, 0.26, 0.28) * step(0.84, wave);
+  // Crisp pixel foam crests
+  col += vec3(0.24, 0.28, 0.30) * step(0.84, wave);
   float distCam = length(uCamPos - vWorldPos);
   float fogF = min(uFogMax, 1.0 - exp(-uFogDensity * max(0.0, distCam - uFogStart)));
   col = mix(col, uFogColor, fogF);
@@ -1304,15 +1450,18 @@ precision highp float;
 in vec2 vUv;
 uniform sampler2D uScene;
 uniform sampler2D uBloom;
+uniform sampler2D uDof;
 uniform float uBloomStrength, uExposure, uContrast, uSaturation, uVignette, uTiltShift;
 out vec4 fragColor;
 void main() {
   vec3 c = texture(uScene, vUv).rgb;
   vec3 b = texture(uBloom, vUv).rgb;
-  // Subtle HD-2D tilt-shift softness at top/bottom bands (disabled in first-person walk)
+  // Authentic Octopath-style HD-2D tilt-shift bokeh DOF using dedicated blurred color buffer (disabled in first-person walk)
   if (uTiltShift > 0.01) {
-    float band = smoothstep(0.22, 0.5, abs(vUv.y - 0.5));
-    c = mix(c, b * 1.2 + c * 0.7, band * uTiltShift * 0.28);
+    vec3 dof = texture(uDof, vUv).rgb;
+    float distFromBand = abs(vUv.y - 0.52);
+    float band = smoothstep(0.18, 0.48, distFromBand);
+    c = mix(c, dof, clamp(band * uTiltShift * 1.15, 0.0, 0.88));
   }
   c += b * uBloomStrength;
   c *= uExposure;
@@ -1434,10 +1583,15 @@ function resize() {
   if (sceneFbo) { gl.deleteFramebuffer(sceneFbo.fbo); gl.deleteTexture(sceneFbo.tex); if (sceneFbo.depth) gl.deleteRenderbuffer(sceneFbo.depth); }
   if (bloomA) { gl.deleteFramebuffer(bloomA.fbo); gl.deleteTexture(bloomA.tex); }
   if (bloomB) { gl.deleteFramebuffer(bloomB.fbo); gl.deleteTexture(bloomB.tex); }
+  if (dofA) { gl.deleteFramebuffer(dofA.fbo); gl.deleteTexture(dofA.tex); }
+  if (dofB) { gl.deleteFramebuffer(dofB.fbo); gl.deleteTexture(dofB.tex); }
   try { sceneFbo = makeTarget(W, H, true, hdrSupported); } catch (_) { hdrSupported = false; sceneFbo = makeTarget(W, H, true, false); }
   const bw = Math.max(1, W >> 2), bh = Math.max(1, H >> 2);
   bloomA = makeTarget(bw, bh, false, hdrSupported);
   bloomB = makeTarget(bw, bh, false, hdrSupported);
+  const dw = Math.max(1, W >> 1), dh = Math.max(1, H >> 1);
+  dofA = makeTarget(dw, dh, false, hdrSupported);
+  dofB = makeTarget(dw, dh, false, hdrSupported);
 }
 
 function meshWorldMatrix(m) {
@@ -1604,16 +1758,18 @@ function renderNow() {
   gl.uniform1f(u.uShadowStrength, s.shadow.enabled ? s.shadow.strength : 0);
   gl.uniform1f(u.uShadowBias, s.shadow.bias);
   gl.uniform1f(u.uShadowTexel, s.shadow.softness / (shadowFbo ? shadowFbo.size : 2048));
+  gl.uniform1f(u.uWaterLevel, s.water ? (s.water.level ?? 0) : (stage.bounds.min ? stage.bounds.min[1] : 0));
   gl.uniform1f(u.uTime, rig.time);
 
-  const lcount = Math.min(24, lights.length);
+  const lcount = Math.min(32, lights.length);
   gl.uniform1i(u.uLightCount, lcount);
   if (lcount > 0) {
     const lp = new Float32Array(lcount * 4), lc = new Float32Array(lcount * 4);
     for (let i = 0; i < lcount; i++) {
       const l = lights[i];
+      const fl = l.flicker ? (1 + Math.sin(rig.time * l.speed + l.phase) * l.flicker + Math.sin(rig.time * l.speed * 2.13 + l.phase) * l.flicker * 0.45) : 1;
       lp[i * 4] = l.x; lp[i * 4 + 1] = l.y; lp[i * 4 + 2] = l.z; lp[i * 4 + 3] = l.radius;
-      lc[i * 4] = l.color[0]; lc[i * 4 + 1] = l.color[1]; lc[i * 4 + 2] = l.color[2]; lc[i * 4 + 3] = l.intensity;
+      lc[i * 4] = l.color[0]; lc[i * 4 + 1] = l.color[1]; lc[i * 4 + 2] = l.color[2]; lc[i * 4 + 3] = l.intensity * fl;
     }
     gl.uniform4fv(u.uLightPos, lp);
     gl.uniform4fv(u.uLightCol, lc);
@@ -1711,6 +1867,8 @@ function renderNow() {
     gl.uniform3fv(wu.uWaterColor, hexToLinear(s.water.color || '#2b7a94'));
     gl.uniform3fv(wu.uDeepColor, hexToLinear(s.water.deepColor || '#133b54'));
     gl.uniform3fv(wu.uFogColor, hexToLinear(s.fog.color));
+    gl.uniform3fv(wu.uSkyZenith, hexToLinear(s.sky.zenith));
+    gl.uniform3fv(wu.uSkyHorizon, hexToLinear(s.sky.horizon));
     gl.uniform1f(wu.uTime, rig.time);
     gl.uniform1f(wu.uAlpha, s.water.alpha ?? 0.82);
     gl.uniform1f(wu.uFogStart, s.fog.start);
@@ -1723,10 +1881,37 @@ function renderNow() {
     gl.disable(gl.BLEND);
   }
 
-  // 3. Bloom + Composite
+  // 3. Half-res Tilt-Shift Color DOF + Quarter-res Bloom + Composite
   gl.disable(gl.DEPTH_TEST);
   gl.depthMask(false);
   gl.bindVertexArray(quadVao);
+
+  const tiltVal = cam.firstPerson ? 0.0 : (s.grade.tiltShift ?? 0.28);
+  if (tiltVal > 0.01 && dofA && dofB) {
+    gl.useProgram(progBloomBlur.p);
+    gl.activeTexture(gl.TEXTURE0);
+    gl.uniform1i(progBloomBlur.u.uTex, 0);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, dofA.fbo);
+    gl.viewport(0, 0, dofA.w, dofA.h);
+    gl.bindTexture(gl.TEXTURE_2D, sceneFbo.tex);
+    gl.uniform2f(progBloomBlur.u.uStep, 1.8 / dofA.w, 0);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+
+    gl.bindFramebuffer(gl.FRAMEBUFFER, dofB.fbo);
+    gl.bindTexture(gl.TEXTURE_2D, dofA.tex);
+    gl.uniform2f(progBloomBlur.u.uStep, 0, 1.8 / dofB.h);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+
+    gl.bindFramebuffer(gl.FRAMEBUFFER, dofA.fbo);
+    gl.bindTexture(gl.TEXTURE_2D, dofB.tex);
+    gl.uniform2f(progBloomBlur.u.uStep, 2.4 / dofA.w, 0);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+
+    gl.bindFramebuffer(gl.FRAMEBUFFER, dofB.fbo);
+    gl.bindTexture(gl.TEXTURE_2D, dofA.tex);
+    gl.uniform2f(progBloomBlur.u.uStep, 0, 2.4 / dofB.h);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+  }
 
   gl.bindFramebuffer(gl.FRAMEBUFFER, bloomA.fbo);
   gl.viewport(0, 0, bloomA.w, bloomA.h);
@@ -1754,12 +1939,13 @@ function renderNow() {
   const cu = progComposite.u;
   gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, sceneFbo.tex); gl.uniform1i(cu.uScene, 0);
   gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, bloomA.tex); gl.uniform1i(cu.uBloom, 1);
+  gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, dofB ? dofB.tex : sceneFbo.tex); gl.uniform1i(cu.uDof, 2);
   gl.uniform1f(cu.uBloomStrength, s.bloom.strength);
   gl.uniform1f(cu.uExposure, s.exposure);
   gl.uniform1f(cu.uContrast, s.grade.contrast);
   gl.uniform1f(cu.uSaturation, s.grade.saturation);
   gl.uniform1f(cu.uVignette, s.grade.vignette ?? 0.24);
-  gl.uniform1f(cu.uTiltShift, cam.firstPerson ? 0.0 : (s.grade.tiltShift ?? 0.28));
+  gl.uniform1f(cu.uTiltShift, tiltVal);
   gl.drawArrays(gl.TRIANGLES, 0, 3);
   gl.bindVertexArray(null);
 }

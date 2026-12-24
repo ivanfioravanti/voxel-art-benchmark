@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>%%TITLE%% — Isometric 2D Bitmap World</title>
+<link rel="icon" href="data:,">
+<style>
+  :root { color-scheme: dark; --ink:#070a11; --gold:#f2c777; --mint:#6ee7b7; }
+  * { box-sizing: border-box; }
+  html, body { width:100%; height:100%; margin:0; overflow:hidden; background:var(--ink); }
+  body { font-family:"Avenir Next","Helvetica Neue",Helvetica,Arial,sans-serif; color:#fff; -webkit-font-smoothing:antialiased; }
+  #stage { display:block; width:100vw; height:100vh; touch-action:none; cursor:grab; outline:none; background:#1c3048; image-rendering:pixelated; }
+  #stage:active { cursor:grabbing; }
+  #hud { position:fixed; inset:0; z-index:3; pointer-events:none; padding:clamp(18px,3vw,42px); display:flex; flex-direction:column; justify-content:space-between; transition:opacity .4s ease; }
+  body.hide-hud #hud, body.capture #hud { opacity:0; pointer-events:none; }
+  body.hide-hud #hud * , body.capture #hud * { pointer-events:none !important; }
+  .top { display:flex; align-items:flex-start; justify-content:space-between; gap:20px; }
+  .eyebrow { font-size:clamp(9px,.82vw,12px); font-weight:600; letter-spacing:.24em; text-transform:uppercase; color:rgba(255,255,255,.72); text-shadow:0 1px 14px rgba(0,0,0,.8); }
+  .eyebrow b { color:var(--mint); font-weight:700; }
+  .hud-title { margin-top:9px; font-size:clamp(28px,3.35vw,52px); line-height:.96; font-weight:700; letter-spacing:-.035em; max-width:15em; text-shadow:0 3px 28px rgba(0,0,0,.65); }
+  .hud-sub { margin-top:10px; font-size:clamp(11px,1.02vw,15px); line-height:1.45; max-width:34em; color:rgba(255,255,255,.86); text-shadow:0 1px 14px rgba(0,0,0,.88); }
+  .actions { display:flex; flex-wrap:wrap; justify-content:flex-end; gap:7px; pointer-events:auto; max-width:58vw; }
+  .pill { appearance:none; border:1px solid rgba(255,255,255,.22); border-radius:999px; background:rgba(7,11,20,.46); backdrop-filter:blur(12px); -webkit-backdrop-filter:blur(12px); color:rgba(255,255,255,.88); font:600 11px/1 "Avenir Next","Helvetica Neue",sans-serif; letter-spacing:.045em; padding:8px 12px; cursor:pointer; transition:background .18s,border-color .18s,color .18s; white-space:nowrap; }
+  .pill:hover { background:rgba(18,26,42,.74); border-color:rgba(255,255,255,.45); color:#fff; }
+  .pill.on { border-color:rgba(110,231,183,.72); color:#a7f3d0; background:rgba(12,48,38,.58); }
+  .pill .k { opacity:.55; margin-right:5px; font-weight:700; }
+  .bottom { display:flex; align-items:flex-end; justify-content:space-between; gap:18px; }
+  .hint { font-size:clamp(10px,.86vw,12.5px); line-height:1.55; color:rgba(255,255,255,.82); text-shadow:0 1px 14px rgba(0,0,0,.9); }
+  .hint b { color:#a7f3d0; font-weight:600; }
+  .hint .sep { opacity:.35; padding:0 5px; }
+  .chips { display:flex; flex-direction:column; align-items:flex-end; gap:7px; }
+  .chip { border:1px solid rgba(255,255,255,.2); border-radius:999px; padding:7px 11px; background:rgba(7,11,20,.44); backdrop-filter:blur(12px); -webkit-backdrop-filter:blur(12px); font-size:clamp(9px,.8vw,11.5px); letter-spacing:.11em; text-transform:uppercase; color:rgba(255,255,255,.84); white-space:nowrap; }
+  .chip b { color:#fff; font-weight:700; letter-spacing:.04em; }
+  .chip.model-badge { text-transform:none; letter-spacing:.04em; font-size:clamp(9px,.78vw,11px); color:rgba(255,255,255,.86); background:rgba(7,11,20,.52); }
+  #loading { position:fixed; inset:0; z-index:6; background:radial-gradient(circle at 50% 46%, #131b2b 0%, #070a11 70%); display:flex; flex-direction:column; align-items:center; justify-content:center; gap:14px; transition:opacity .5s ease; pointer-events:none; }
+  #loading.done { opacity:0; }
+  body.capture #loading { display:none !important; }
+  .load-mark { width:34px; height:34px; border:2px solid rgba(255,255,255,.16); border-top-color:var(--mint); border-radius:50%; animation:spin 1s linear infinite; }
+  .load-text { font-size:11px; letter-spacing:.26em; text-transform:uppercase; color:rgba(255,255,255,.62); }
+  @keyframes spin { to { transform:rotate(360deg); } }
+  @media (max-width:760px) {
+    .actions { max-width:66vw; }
+    .hint .desktop { display:none; }
+    .hud-sub { display:none; }
+  }
+</style>
+</head>
+<body>
+<canvas id="stage" tabindex="0" role="img" aria-label="%%TITLE%%. SimCity 2000-style Isometric 2D Bitmap World. Drag to pan, scroll to zoom, Q/E to rotate 90 degrees, L to cycle Day/Golden/Night."></canvas>
+<div id="hud">
+  <div class="top">
+    <div>
+      <div class="eyebrow">Isometric 2D Bitmap Benchmark <span style="opacity:.45">/</span> <b>%%INDEX%%</b></div>
+      <div class="hud-title">%%TITLE%%</div>
+      <div class="hud-sub" id="hudSub"></div>
+    </div>
+    <div class="actions" id="actions">
+      <button class="pill" id="btnRotL" type="button" title="Rotate map 90° counter-clockwise (Q)"><span class="k">Q</span>↺</button>
+      <button class="pill" id="btnRotR" type="button" title="Rotate map 90° clockwise (E)"><span class="k">E</span>↻</button>
+      <button class="pill" id="btnMood" type="button" title="Cycle Day / Golden Hour / Night lighting (L)"><span class="k">L</span>Day</button>
+      <button class="pill" id="btnAuto" type="button" title="Toggle gentle auto-pan (O)"><span class="k">O</span>Auto-pan</button>
+      <button class="pill" id="btnHide" type="button" title="Hide all interface overlays (H)"><span class="k">H</span>Hide UI</button>
+    </div>
+  </div>
+  <div class="bottom">
+    <div class="hint">
+      <span class="desktop"><b>Drag</b> pan<span class="sep">·</span><b>Scroll</b> zoom<span class="sep">·</span><b>Q/E</b> rotate 90°<span class="sep">·</span><b>L</b> day/sunset/night<span class="sep">·</span><b>Space</b> pause<span class="sep">·</span><b>H</b> hide UI</span>
+      <span style="display:none" class="mobile"><b>Drag</b> pan · <b>Pinch</b> zoom</span>
+    </div>
+    <div class="chips">
+      <div class="chip"><b id="chipVox">0</b> <span style="opacity:.4">·</span> IsoForge 2000</div>
+      <div class="chip model-badge">%%MODEL_BADGE%%</div>
+    </div>
+  </div>
+</div>
+<div id="loading"><div class="load-mark"></div><div class="load-text">Rendering isometric pixel city</div></div>
+<script>
+'use strict';
+%%ENGINE%%
+%%ART%%
+%%CONTROLS%%
+</script>
+</body>
+</html>

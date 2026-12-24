@@ -3876,6 +3876,182 @@ class MultiSessionArenaTests(unittest.TestCase):
             self.assertIn("worldPresentFn", (dest / "tools" / "film_overlay.js").read_text(encoding="utf-8"))
             self.assertIn("present(", (dest / "src" / "engine.js").read_text(encoding="utf-8"))
 
+    def test_identical_explicit_seeds_preserved_across_panes(self):
+        cat = catalog.load_catalog(catalog.ROOT)
+        # Explicit identical seeds (e.g. comparing reasoning levels with the same seed) must be preserved
+        same_seed_specs = [
+            {"id": "medieval-castle", "seed": 42, "thinking": "low"},
+            {"id": "medieval-castle", "seed": 42, "thinking": "medium"},
+            {"id": "medieval-castle", "seed": 42, "thinking": "high"},
+        ]
+        chosen = catalog.select_worlds(cat["worlds"], select=same_seed_specs, allow_duplicates=True)
+        self.assertEqual([w["seed"] for w in chosen], [42, 42, 42])
+        self.assertEqual([w["id"] for w in chosen], ["medieval-castle-1", "medieval-castle-2", "medieval-castle-3"])
+
+        # Auto-generated seeds (no explicit seed) remain distinct by default
+        auto_chosen = catalog.select_worlds(
+            cat["worlds"],
+            select=["medieval-castle", "medieval-castle", "medieval-castle"],
+            allow_duplicates=True,
+        )
+        self.assertEqual(len({w["seed"] for w in auto_chosen}), 3)
+
+        # Arena UI allows typing identical seeds across panes without rerolling on blur
+        html_txt = arena.ARENA_HTML.read_text(encoding="utf-8")
+        self.assertNotIn("otherSeeds.has(parsed)", html_txt)
+        self.assertNotIn("seenSeeds.has(s.seed)", html_txt)
+
+    def test_hd2d_upgrades_and_simcity_iso_nyc_track(self):
+        import build
+        import film
+        import sheet
+        import stats as stats_mod
+
+        # 1. HD-2D upgrades present in src-bitmap/engine.js & guide
+        hd_eng = (catalog.ROOT / "src-bitmap" / "engine.js").read_text(encoding="utf-8")
+        for token in ("cylinder(", "cone(", "windowGrid(", "archWindow(", "uDof", "dofA", "precision highp int;"):
+            self.assertIn(token, hd_eng)
+
+        # 2. SimCity 2000 Iso engine, guide & New York City prompt exist
+        for rel in ("src-iso/engine.js", "src-iso/controls.js", "src-iso/frame.html", "docs/ISO_SCENE_GUIDE.md"):
+            self.assertTrue((catalog.ROOT / rel).is_file(), f"missing {rel}")
+        self.assertIn("iso", catalog.VALID_TRACKS)
+        self.assertIn("iso", catalog.VALID_KINDS)
+        cat = catalog.load_catalog(catalog.ROOT)
+        iso_ids = [w["id"] for w in (cat.get("iso_worlds") or [])]
+        self.assertIn("new-york-city", iso_ids)
+
+        # 3. prepare_run + build + stats + film + sheet work end-to-end for track="iso"
+        with tempfile.TemporaryDirectory() as tmp:
+            dest = prepare_run.prepare(
+                "nyc-iso-1",
+                "Iso Model",
+                worlds_count=1,
+                parallel=1,
+                mode="fixed-engine",
+                track="iso",
+                dest_root=tmp,
+            )
+            cfg = catalog.load_run_config(dest)
+            self.assertEqual(cfg["track"], "iso")
+            self.assertEqual(cfg["kind"], "iso")
+            self.assertEqual(cfg["worlds"], ["new-york-city"])
+            self.assertTrue(catalog.is_iso_world(run_cfg=cfg))
+            self.assertIn("SimCity 2000", (dest / "new-york-city" / "prompt.md").read_text(encoding="utf-8"))
+            self.assertEqual(
+                (dest / "src" / "engine.js").read_bytes(),
+                (catalog.ROOT / "src-iso" / "engine.js").read_bytes(),
+            )
+            self.assertEqual(
+                (dest / "docs" / "SCENE_GUIDE.md").read_bytes(),
+                (catalog.ROOT / "docs" / "ISO_SCENE_GUIDE.md").read_bytes(),
+            )
+
+            (dest / "src" / "new-york-city.js").write_text(
+                'I.setWorld({ title: "NYC", build(I){ I.terrain(16,16,()=>({h:1,type:"concrete"})); I.box(6,6,2,2,24,"#b8b0a2"); } });\n',
+                encoding="utf-8",
+            )
+            orig_root = build.root
+            try:
+                build.root = dest
+                built = build.build(only={"new-york-city"}, quiet=True)
+            finally:
+                build.root = orig_root
+            self.assertEqual(built, ["new-york-city"])
+            out_html = (dest / "new-york-city" / "index.html").read_text(encoding="utf-8")
+            self.assertIn("isoforge-2000", out_html)
+
+            from PIL import Image
+            heroes_dir = dest / ".captures" / "heroes"
+            ver_dir = dest / ".captures" / "run" / "verified"
+            heroes_dir.mkdir(parents=True, exist_ok=True)
+            ver_dir.mkdir(parents=True, exist_ok=True)
+            (ver_dir / "new-york-city.json").write_text(
+                json.dumps({"count": 48000, "console_errors": 0, "page_errors": 0, "browser_errors": 0}),
+                encoding="utf-8",
+            )
+            Image.new("RGB", (320, 180), (45, 95, 145)).save(heroes_dir / "new-york-city.png")
+
+            st = stats_mod.compile_stats(dest)
+            self.assertEqual(st.get("track"), "iso")
+            self.assertEqual(st.get("kind"), "iso")
+            self.assertIn("Isometric 2D Bitmap Benchmark", st.get("benchmark", ""))
+            opts = film.scene_opts(st["scenes"][0], st, mode="scene", root=dest)
+            self.assertTrue(opts["isBitmap"])
+            self.assertEqual(opts["kind"], "iso")
+            sheet_out = sheet.render_sheet(
+                stats_path=dest / "benchmark-stats.json",
+                heroes_dir=heroes_dir,
+                out_path=dest / "contact-sheet.png",
+                width=1920,
+            )
+            self.assertTrue(sheet_out.is_file())
+
+            # Arena demo run supports track="iso" defaulting to new-york-city
+            mgr = arena.ArenaManager(root=catalog.ROOT)
+            try:
+                snap = mgr.start_run({
+                    "count": 1,
+                    "parallel": 1,
+                    "backend": "demo",
+                    "mode": "fixed-engine",
+                    "track": "iso",
+                    "model": "Demo Iso",
+                })
+                self.assertEqual(snap["track"], "iso")
+                self.assertEqual(snap["agents"][0]["id"], "new-york-city")
+                self.assertEqual(snap["agents"][0]["kind"], "iso")
+            finally:
+                mgr.close()
+
+        html_txt = arena.ARENA_HTML.read_text(encoding="utf-8")
+        self.assertIn('value="iso">SimCity 2000 Iso (NYC)</option>', html_txt)
+        self.assertIn('value="iso">SimCity 2000 Iso</option>', html_txt)
+
+    def test_agy_stream_json_event_parsing(self):
+        # Verify real `agy --output-format stream-json` init, step_update (delta, tool, usage) & result events
+        ev_init = arena.parse_stream_event(
+            json.dumps({"event": "init", "init": {"model": "gemini-4-neon-high"}}),
+            json_only=True,
+        )
+        self.assertEqual(ev_init["kind"], "log")
+        self.assertIn("gemini-4-neon-high", ev_init["text"])
+
+        ev_usr = arena.parse_stream_event(
+            json.dumps({"event": "step_update", "step_update": {"step_index": 0, "state": "DONE", "step_type": "user_input"}}),
+            json_only=True,
+        )
+        self.assertEqual(ev_usr["kind"], "turn_start")
+
+        ev_delta = arena.parse_stream_event(
+            json.dumps({"event": "step_update", "step_update": {"step_index": 1, "state": "ACTIVE", "step_type": "agent_response", "text_delta": "Building NYC"}}),
+            json_only=True,
+        )
+        self.assertEqual(ev_delta["kind"], "delta")
+        self.assertEqual(ev_delta["text"], "Building NYC")
+
+        ev_tool = arena.parse_stream_event(
+            json.dumps({"event": "step_update", "step_update": {"step_index": 2, "state": "ACTIVE", "step_type": "tool", "tool_name": "write_to_file", "tool_info": {"name": "write_to_file", "parameters": {"Path": "src/new-york-city-agy.js"}}}}),
+            json_only=True,
+        )
+        self.assertEqual(ev_tool["kind"], "log")
+        self.assertIn("[tool] write_to_file src/new-york-city-agy.js", ev_tool["text"])
+
+        ev_usage = arena.parse_stream_event(
+            json.dumps({"event": "step_update", "step_update": {"step_index": 1, "state": "DONE", "step_type": "agent_response", "usage": {"input_tokens": 19643, "output_tokens": 270, "thinking_tokens": 229, "cache_read_tokens": 12000}}}),
+            json_only=True,
+        )
+        self.assertEqual(ev_usage["kind"], "usage")
+        self.assertEqual(ev_usage["usage"], {"output": 270, "input": 19643, "cache": 12000})
+
+        ev_res = arena.parse_stream_event(
+            json.dumps({"event": "result", "result": {"status": "SUCCESS", "usage": {"input_tokens": 19643, "output_tokens": 270, "cache_read_tokens": 12000}}}),
+            json_only=True,
+        )
+        self.assertEqual(ev_res["kind"], "usage")
+        self.assertEqual(ev_res["scope"], "cumulative")
+        self.assertEqual(ev_res["usage"]["output"], 270)
+
 
 if __name__ == "__main__":
     unittest.main()

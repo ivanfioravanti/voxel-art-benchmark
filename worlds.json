@@ -311,5 +311,20 @@
       "prompt": "Create a voxel animation of a soccer player dribbling other players and scoring a super goal.",
       "prompt_creative": "Create a voxel animation of a soccer player dribbling other players and scoring a super goal."
     }
+  ],
+  "iso_worlds": [
+    {
+      "index": "01",
+      "id": "new-york-city",
+      "title": "New York City (SimCity 2000)",
+      "prompt_heading": "New York City — SimCity 2000 Isometric 2D Bitmap Prompt",
+      "kind": "iso",
+      "tier": 1,
+      "tag": "Iso Cityscape",
+      "video_tag": "SIMCITY 2000 · NYC",
+      "desc": "Manhattan island in classic SimCity 2000 2:1 isometric pixel-art style with Art Deco skyscrapers, Brooklyn Bridge, Central Park, Statue of Liberty, yellow cabs & harbor ferries.",
+      "prompt": "Design and create a rich, detailed New York City (Manhattan) diorama in classic SimCity 2000 2:1 isometric 2D pixel-art bitmap style. Include Midtown and Lower Manhattan's iconic skyline (Empire State Building, Chrysler Building with sunlit Art Deco crown, stepped skyscrapers, rooftop cedar water towers, and glowing window grids), a lush Central Park with lakes and trees, the Brooklyn Bridge spanning the East River with gothic stone towers and suspension cables, the Statue of Liberty on Liberty Island in the harbor, crisp street grids with avenues and crosswalks, animated yellow taxis, harbor ferries with pixel wakes, helicopters, drifting clouds, and Day / Golden Hour / Night lighting.",
+      "prompt_creative": "Create New York City in classic SimCity 2000 isometric 2D pixel-art bitmap style. Choose your own Manhattan districts, iconic skyscrapers, bridges, parks, harbor life, and lively tiny details to make the city feel unmistakably New York and bursting with miniature retro charm."
+    }
   ]
 }

@@ -70,9 +70,10 @@ function hasWorldEngine() {
 function isBitmapOpts(opts) {
   if (!opts) return false;
   if (opts.isBitmap === true) return true;
-  if (String(opts.kind || '').toLowerCase() === 'bitmap') return true;
-  if (String(opts.track || '').toLowerCase() === 'bitmap') return true;
-  return /bitmap/i.test(String(opts.benchmarkTitle || ''));
+  const k = String(opts.kind || '').toLowerCase();
+  const t = String(opts.track || '').toLowerCase();
+  if (k === 'bitmap' || k === 'iso' || t === 'bitmap' || t === 'iso') return true;
+  return /bitmap|isometric/i.test(String(opts.benchmarkTitle || ''));
 }
 function findSceneCanvas() {
   if (window.world && window.world.canvas && window.world.canvas !== cv) {

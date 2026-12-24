@@ -786,8 +786,8 @@
       }
 
       const isBitmap = Boolean(
-        (data && (data.kind === "bitmap" || data.track === "bitmap" || /bitmap/i.test(data.benchmark || ""))) ||
-        (runCfg && (runCfg.kind === "bitmap" || runCfg.track === "bitmap" || /bitmap/i.test(runCfg.benchmark || "")))
+        (data && (data.kind === "bitmap" || data.track === "bitmap" || data.kind === "iso" || data.track === "iso" || /bitmap|isometric/i.test(data.benchmark || ""))) ||
+        (runCfg && (runCfg.kind === "bitmap" || runCfg.track === "bitmap" || runCfg.kind === "iso" || runCfg.track === "iso" || /bitmap|isometric/i.test(runCfg.benchmark || "")))
       );
       window.__GALLERY_IS_BITMAP__ = isBitmap;
       const n = activeScenes.length;

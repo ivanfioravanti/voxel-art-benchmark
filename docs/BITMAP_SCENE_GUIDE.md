@@ -60,6 +60,8 @@ Creates a named pixel buffer (`w × h`, typically `16×16`, `32×32`, or `64×64
 - `px.bricks(x, y, w, h, palette, mortarHex, bw, bh)` — highlighted & shaded masonry courses
 - `px.planks(x, y, w, h, palette, seamHex, plankW, horizontal)` — wood planks with grain seams
 - `px.shingles(x, y, w, h, palette, shadowHex, sw, sh)` — overlapping roof tiles
+- `px.windowGrid(x, y, w, h, cols, rows, frameHex, glassHex, litHex, litChance)` — architectural window grid with automatic warm emissive lit panes
+- `px.archWindow(x, y, w, h, frameHex, glassHex, glowVal)` — arched castle/cathedral window with emissive glow
 - `px.stamp(asciiRows, paletteMap, ox, oy, glowChars)` — draw ASCII pixel art onto a tile (e.g., glowing windows on a wall)
 - `px.emissive(x, y, w, h, strength)` — mark a rectangular pixel region as self-illuminated (`0..1`)
 - `px.addOutline(hex)` — add a 1px crisp silhouette outline around opaque pixels
@@ -101,6 +103,8 @@ B.sprite("torch", [
   - Automatically tiles world-space UVs at `texelsPerUnit` so walls of any size keep crisp, uniform pixel scale!
 - **`B.roof(x, y, z, w, h, d, roofTex, opts)`** — Textured pitched gable roof (base at `y`, ridge at `y + h`).
   - `opts`: `{ axis: 'z' | 'x', overhang: 0.35, gableTex: 'stone_wall', tint, rot, group }`.
+- **`B.cylinder(x, y, z, rTop, rBot, h, tex, opts)`** — Tapered or straight polygonal tower, lighthouse, column, barrel, or chimney (`sides: 12`, `topTex`, `bottomTex`, `rot`, `tint`, `glow`, `group`).
+- **`B.cone(x, y, z, r, h, tex, opts)`** — Conical spire, turret roof, dome, or tent (`sides: 12`, `rot`, `tint`, `glow`, `group`).
 - **`B.plane(x, y, z, w, d, tex, opts)`** — Horizontal textured surface (plazas, rugs, docks, paths, ice).
 - **`B.terrain(cx, cz, w, d, segX, segZ, heightFn, topTex, opts)`** — Sculpted low-poly heightmap terrain!
   - `opts`: `{ cliffTex, cliffSlope: 0.68, tintFn: (x, y, z) => '#hex', uvScale, solid }`.
@@ -109,7 +113,7 @@ B.sprite("torch", [
 - **`B.billboard(x, y, z, w, h, spriteName, opts)`** — Shorthand for `B.card(..., { billboard: 'y' })` — always faces the camera horizontally (*Octopath Traveler* characters, trees, lanterns, flowers, banners, market stalls, ships' crew).
 - **`B.cross(x, y, z, w, h, spriteName, opts)`** — Crossed 2-plane (or `planes: 3`) upright cutout sprite — looks full from 360° orbit AND aerial views (ideal for trees, bushes, crops, crystals, campfires).
 - **`B.group(x, y, z, opts)`** — Animated parent group (`g.set({ x, y, z, rot: [rx, ry, rz], scale, visible })` inside `update(B, t, dt)`).
-- **`B.light(x, y, z, color, radius, intensity)`** — Dynamic point light (up to 24 per scene).
+- **`B.light(x, y, z, color, radius, intensity, opts?)`** — Dynamic point light (up to 32 per scene; pass `{ flicker: 0.15, speed: 6.5 }` for living torches, campfires, or neon signs!).
 - **`B.particles(count, { min, max, vel, size, color, glow, sway, sprite })`** — Animated pixel-art particles (petals, embers, rain, snow, fireflies, steam).
 
 ---

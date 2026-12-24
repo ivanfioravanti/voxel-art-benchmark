@@ -2674,11 +2674,12 @@
 
     <div class="controls">
       <div class="ctrl-row">
-        <div class="field" title="Choose benchmark track: 24 Voxel Art Worlds, Animation Scenarios, HD-2D Bitmap Worlds, or your own Custom Prompt">
+        <div class="field" title="Choose benchmark track: 24 Voxel Art Worlds, HD-2D Bitmap Worlds, SimCity 2000 Isometric 2D Bitmap Cities, Animation Scenarios, or Custom Prompt">
           <label for="trackSelect">Track</label>
           <select id="trackSelect">
             <option value="art" selected>Worlds (24)</option>
             <option value="bitmap">HD-2D Bitmap (24)</option>
+            <option value="iso">SimCity 2000 Iso (NYC)</option>
             <option value="animation">Animation</option>
             <option value="custom">Custom Prompt</option>
           </select>
@@ -2867,11 +2868,12 @@
 
   <div id="customPromptBar" role="region" aria-label="Custom Prompt Composer">
     <div class="custom-prompt-top">
-      <div class="field" title="Voxel Art uses src/, HD-2D Bitmap uses src-bitmap/, Voxel Animation uses src-anim/">
+      <div class="field" title="Voxel Art uses src/, HD-2D Bitmap uses src-bitmap/, SimCity 2000 Iso uses src-iso/, Voxel Animation uses src-anim/">
         <label for="customKindSelect">Kind</label>
         <select id="customKindSelect">
           <option value="art" selected>Voxel Art</option>
           <option value="bitmap">HD-2D Bitmap</option>
+          <option value="iso">SimCity 2000 Iso</option>
           <option value="animation">Voxel Animation</option>
         </select>
       </div>
@@ -2884,6 +2886,7 @@
         <span id="customPromptSaveHint">Optional — save now or after testing</span>
       </div>
       <div class="custom-prompt-examples">
+        <button class="custom-example-chip" type="button" data-kind="iso" data-title="New York City (SimCity 2000)" data-prompt="Create New York City in classic SimCity 2000 isometric 2D pixel-art bitmap style with Manhattan's iconic skyline (Empire State Building, Chrysler Building, rooftop water towers), Central Park, Brooklyn Bridge, Statue of Liberty, yellow cabs, and East River ferries.">🗽 NYC (SimCity 2000)</button>
         <button class="custom-example-chip" type="button" data-kind="animation" data-title="Soccer Super Goal" data-prompt="Create a voxel animation of a soccer player dribbling other players and scoring a super goal.">⚽ Soccer Super Goal</button>
         <button class="custom-example-chip" type="button" data-kind="animation" data-title="Samurai Rooftop Duel" data-prompt="Create a voxel animation of two samurai dueling across moonlit Edo rooftops with drifting cherry blossoms, flashing blade sparks, and a dramatic leaping finish.">⚔️ Samurai Duel</button>
         <button class="custom-example-chip" type="button" data-kind="art" data-title="Rainy Ramen Shop" data-prompt="Create a cozy, highly detailed voxel art scene of a late-night Japanese ramen shop tucked under an elevated train viaduct in warm rain, with glowing paper lanterns, rising steam, puddles, and passing train lights.">🍜 Rainy Ramen Shop</button>
@@ -3247,6 +3250,7 @@
 
     let catalogWorlds = [];
     let catalogAnimations = [];
+    let catalogIsoWorlds = [];
     let savedCustomPrompts = [];
     let customPromptHintTimer = null;
     let engineModelsCatalog = {};
@@ -3414,7 +3418,7 @@
     }
 
     function allCatalogItems() {
-      return [...catalogWorlds, ...catalogAnimations, ...savedCustomPrompts];
+      return [...catalogWorlds, ...catalogAnimations, ...catalogIsoWorlds, ...savedCustomPrompts];
     }
 
     function findSavedCustomPrompt(promptText, kind = "art") {
@@ -3737,7 +3741,9 @@
         }
         return;
       }
-      const pool = track === "animation" && catalogAnimations.length ? catalogAnimations : catalogWorlds;
+      const pool = track === "animation" && catalogAnimations.length
+        ? catalogAnimations
+        : (track === "iso" && catalogIsoWorlds.length ? catalogIsoWorlds : catalogWorlds);
       if (!pool.length) return;
       const usedWorlds = new Set(draftSlots.map(s => s.worldId));
       while (draftSlots.length < n) {
@@ -3777,7 +3783,9 @@
         }
         return;
       }
-      const pool = track === "animation" && catalogAnimations.length ? catalogAnimations : catalogWorlds;
+      const pool = track === "animation" && catalogAnimations.length
+        ? catalogAnimations
+        : (track === "iso" && catalogIsoWorlds.length ? catalogIsoWorlds : catalogWorlds);
       for (let i = 0; i < n; i++) {
         const w = pool[i % Math.max(1, pool.length)];
         if (!w) break;
@@ -3809,7 +3817,9 @@
     function isDefaultDraftSelection() {
       const track = trackSelect ? trackSelect.value : "art";
       if (track === "custom") return false;
-      const pool = track === "animation" && catalogAnimations.length ? catalogAnimations : catalogWorlds;
+      const pool = track === "animation" && catalogAnimations.length
+        ? catalogAnimations
+        : (track === "iso" && catalogIsoWorlds.length ? catalogIsoWorlds : catalogWorlds);
       if (!pool.length) return true;
       for (let i = 0; i < draftSlots.length; i++) {
         const expected = pool[i % pool.length];
@@ -3836,11 +3846,11 @@
       const n = Math.max(1, Math.min(maxAgents, Number(agentCountInput.value) || defaultAgents));
       ensureDraftSlots(n);
 
-      // Ensure strictly unique seeds and initialized backend across all slots
-      const seenSeeds = new Set();
+      // Ensure every slot has a valid positive seed and initialized backend (allow matching seeds across panes)
+      const seenSeeds = new Set(draftSlots.map(s => s.seed).filter(v => Number.isInteger(v) && v > 0));
       draftSlots.forEach((s, idx) => {
         if (!s.backend) s.backend = defaultEngineForSlot(idx);
-        if (!Number.isInteger(s.seed) || s.seed <= 0 || seenSeeds.has(s.seed)) {
+        if (!Number.isInteger(s.seed) || s.seed <= 0) {
           s.seed = freshRandomSeed(seenSeeds);
         } else {
           seenSeeds.add(s.seed);
@@ -3914,7 +3924,9 @@
 
       const combined = allCatalogItems();
       const byId = new Map(combined.map(w => [w.id, w]));
-      const fallbackPool = track === "animation" && catalogAnimations.length ? catalogAnimations : catalogWorlds;
+      const fallbackPool = track === "animation" && catalogAnimations.length
+        ? catalogAnimations
+        : (track === "iso" && catalogIsoWorlds.length ? catalogIsoWorlds : catalogWorlds);
       const counts = {};
       const bkCounts = {};
       draftSlots.forEach(s => {
@@ -4520,7 +4532,7 @@
           const dupSameEngine = !isEngine && a.duplicateCount > 1 && (a.distinctEngines || 1) <= 1;
           const variantHtml = dupSameEngine ? `<span class="pane-variant-pill">#${a.variant}</span>` : "";
           const seedHtml = dupSameEngine
-            ? `<span class="pane-seed-wrap" title="Unique seed passed to this agent (prompt, VOXEL_SEED, {seed})"><span>seed</span><input class="pane-seed-input" type="number" min="1" max="999999999" value="${a.seed}" /><button class="pane-seed-reroll" type="button" title="Roll new unique seed">↻</button></span>`
+            ? `<span class="pane-seed-wrap" title="Seed passed to this agent (prompt, VOXEL_SEED, {seed}). Set the same seed across panes to compare reasoning levels or models."><span>seed</span><input class="pane-seed-input" type="number" min="1" max="999999999" value="${a.seed}" /><button class="pane-seed-reroll" type="button" title="Roll new unique seed">↻</button></span>`
             : "";
           const titleControlHtml = isEngine
             ? `<span class="pane-title">${escHtml(a.title)}</span>`
@@ -4690,16 +4702,24 @@
 
           const sel = pane.querySelector(".pane-world-select");
           if (sel) {
-            if (catalogAnimations.length || savedCustomPrompts.length) {
+            if (catalogAnimations.length || catalogIsoWorlds.length || savedCustomPrompts.length) {
               const groups = [];
               if (savedCustomPrompts.length) {
                 const savedGroup = document.createElement("optgroup");
                 savedGroup.label = "★ Saved Custom Prompts";
                 savedCustomPrompts.forEach(w => {
-                  const icon = w.kind === "animation" ? "▶" : "🎨";
+                  const icon = w.kind === "animation" ? "▶" : (w.kind === "iso" ? "🏙" : (w.kind === "bitmap" ? "🖼" : "🎨"));
                   savedGroup.appendChild(new Option(`★ ${icon} ${w.title}`, w.id));
                 });
                 groups.push({ key: "saved", el: savedGroup });
+              }
+              if (catalogIsoWorlds.length) {
+                const isoGroup = document.createElement("optgroup");
+                isoGroup.label = "SimCity 2000 Iso Cities";
+                catalogIsoWorlds.forEach(w => {
+                  isoGroup.appendChild(new Option(`🏙 ${w.index} · ${w.title}`, w.id));
+                });
+                groups.push({ key: "iso", el: isoGroup });
               }
               if (catalogAnimations.length) {
                 const animGroup = document.createElement("optgroup");
@@ -4710,15 +4730,16 @@
                 groups.push({ key: "animation", el: animGroup });
               }
               const artGroup = document.createElement("optgroup");
-              artGroup.label = "Voxel Art Worlds (01–24)";
+              artGroup.label = "Worlds (01–24)";
               catalogWorlds.forEach(w => {
                 artGroup.appendChild(new Option(`${w.index} · ${w.title}`, w.id));
               });
               groups.push({ key: "art", el: artGroup });
 
-              const order = (trackSelect && trackSelect.value === "animation")
-                ? ["animation", "saved", "art"]
-                : ["art", "saved", "animation"];
+              const curTrk = trackSelect ? trackSelect.value : "art";
+              const order = curTrk === "animation"
+                ? ["animation", "saved", "iso", "art"]
+                : (curTrk === "iso" ? ["iso", "art", "saved", "animation"] : ["art", "iso", "saved", "animation"]);
               order.forEach(k => {
                 const found = groups.find(g => g.key === k);
                 if (found) sel.appendChild(found.el);
@@ -4735,8 +4756,8 @@
             sel.addEventListener("change", ev => {
               ev.stopPropagation();
               draftSlots[slotIdx].worldId = sel.value;
-              const otherSeeds = new Set(draftSlots.filter((_, idx) => idx !== slotIdx).map(s => s.seed));
-              if (otherSeeds.has(draftSlots[slotIdx].seed)) {
+              if (!Number.isInteger(draftSlots[slotIdx].seed) || draftSlots[slotIdx].seed <= 0) {
+                const otherSeeds = new Set(draftSlots.filter((_, idx) => idx !== slotIdx).map(s => s.seed));
                 draftSlots[slotIdx].seed = freshRandomSeed(otherSeeds);
               }
               syncWorldsInputFromDraft();
@@ -4754,8 +4775,8 @@
             seedInput.addEventListener("change", ev => {
               ev.stopPropagation();
               const parsed = parseInt(seedInput.value, 10);
-              const otherSeeds = new Set(draftSlots.filter((_, idx) => idx !== slotIdx).map(s => s.seed));
-              if (!Number.isInteger(parsed) || parsed <= 0 || otherSeeds.has(parsed)) {
+              if (!Number.isInteger(parsed) || parsed <= 0) {
+                const otherSeeds = new Set(draftSlots.filter((_, idx) => idx !== slotIdx).map(s => s.seed));
                 draftSlots[slotIdx].seed = freshRandomSeed(otherSeeds);
               } else {
                 draftSlots[slotIdx].seed = parsed;
@@ -4908,9 +4929,9 @@
         if (joined) prefillPart = ` · ${joined}`;
       }
       const isBmpSession = Boolean(
-        (lastState && (lastState.track === "bitmap" || lastState.kind === "bitmap")) ||
-        (trackSelect && trackSelect.value === "bitmap") ||
-        (trackSelect && trackSelect.value === "custom" && customKindSelect && customKindSelect.value === "bitmap")
+        (lastState && (lastState.track === "bitmap" || lastState.kind === "bitmap" || lastState.track === "iso" || lastState.kind === "iso")) ||
+        (trackSelect && (trackSelect.value === "bitmap" || trackSelect.value === "iso")) ||
+        (trackSelect && trackSelect.value === "custom" && customKindSelect && (customKindSelect.value === "bitmap" || customKindSelect.value === "iso"))
       );
       const voxPart = a.rendered_voxels > 0 ? ` · ${Number(a.rendered_voxels).toLocaleString()} ${isBmpSession ? "bitmap px" : "voxels"}` : "";
       const ratePart = a.tok_s > 0 ? `${a.tok_s.toFixed(1)} tok/s` : (a.model_tok_s > 0 ? `${a.model_tok_s.toFixed(1)} tok/s` : "0.0 tok/s");
@@ -4931,7 +4952,10 @@
         if (isPrefill) {
           node.rate.textContent = `pf ${fmtSec(a.live_prefill_s)}`;
         } else if (a.status === "done" && !a.tok_s && a.rendered_voxels > 0) {
-          const isBmp = Boolean((lastState && (lastState.track === "bitmap" || lastState.kind === "bitmap")) || (trackSelect && trackSelect.value === "bitmap"));
+          const isBmp = Boolean(
+            (lastState && (lastState.track === "bitmap" || lastState.kind === "bitmap" || lastState.track === "iso" || lastState.kind === "iso")) ||
+            (trackSelect && (trackSelect.value === "bitmap" || trackSelect.value === "iso"))
+          );
           node.rate.textContent = `${fmtTok(a.rendered_voxels)} ${isBmp ? "px" : "vox"}`;
         } else {
           node.rate.textContent = `${(a.tok_s || 0).toFixed(1)} t/s`;
@@ -6147,13 +6171,19 @@
         if (hwVal) metaBits.push(hwVal);
         if (passesN > 0) metaBits.push(`${passesN} pass${passesN === 1 ? "" : "es"}`);
         if (callsN > 0) metaBits.push(`${callsN} call${callsN === 1 ? "" : "s"}`);
-        const isBitmapShot = Boolean(
+        const isIsoShot = Boolean(
+          (ctxObj.win && ctxObj.win.__ISO_WORLD__) ||
+          (lastState && (lastState.track === "iso" || lastState.kind === "iso")) ||
+          (trackSelect && trackSelect.value === "iso") ||
+          (trackSelect && trackSelect.value === "custom" && customKindSelect && customKindSelect.value === "iso")
+        );
+        const isBitmapShot = isIsoShot || Boolean(
           (ctxObj.win && ctxObj.win.__BITMAP_WORLD__) ||
           (lastState && (lastState.track === "bitmap" || lastState.kind === "bitmap")) ||
           (trackSelect && trackSelect.value === "bitmap") ||
           (trackSelect && trackSelect.value === "custom" && customKindSelect && customKindSelect.value === "bitmap")
         );
-        metaBits.push(isBitmapShot ? "HD-2D Bitmap Benchmark" : "Voxel Art Benchmark");
+        metaBits.push(isIsoShot ? "Isometric 2D Bitmap Benchmark" : (isBitmapShot ? "HD-2D Bitmap Benchmark" : "Voxel Art Benchmark"));
         if (metaBits.length) {
           c.font = `500 ${Math.round(13.5 * sc)}px ${monoFont}`;
           c.fillStyle = "#8a9bb8";
@@ -6577,11 +6607,11 @@
         customPromptBar.classList.toggle("open", track === "custom");
       }
       if (agentCountLabel) {
-        agentCountLabel.textContent = track === "animation" ? "Runs" : (track === "custom" ? "Copies" : "Worlds");
+        agentCountLabel.textContent = track === "animation" ? "Runs" : (track === "iso" ? "Cities" : (track === "custom" ? "Copies" : "Worlds"));
       }
       if (adjustCount) {
         const curN = Number(agentCountInput.value) || defaultAgents;
-        if ((track === "animation" || track === "custom") && curN > 4) {
+        if ((track === "animation" || track === "iso" || track === "custom") && curN > 4) {
           agentCountInput.value = "4";
           desiredParallel = Math.min(4, desiredParallel || 4);
           parallelInput.value = String(desiredParallel);
@@ -6611,13 +6641,18 @@
       const p = promptStyleSelect.value || "creative";
       const track = trackSelect ? trackSelect.value : "art";
       const isAnimTrack = track === "animation" || (track === "custom" && customKindSelect && customKindSelect.value === "animation");
+      const isIsoTrack = track === "iso" || (track === "custom" && customKindSelect && customKindSelect.value === "iso");
       const isBitmapTrack = track === "bitmap" || (track === "custom" && customKindSelect && customKindSelect.value === "bitmap");
-      document.title = isBitmapTrack
-        ? "Bitmap Arena — HD-2D Live Mission Control"
-        : "Voxel Arena — 24-Agent Live Mission Control";
+      document.title = isIsoTrack
+        ? "IsoForge Arena — SimCity 2000 Mission Control"
+        : (isBitmapTrack
+          ? "Bitmap Arena — HD-2D Live Mission Control"
+          : "Voxel Arena — 24-Agent Live Mission Control");
       modeHintBadge.textContent = m;
       if (m === "fixed-engine" && isAnimTrack) {
         modeHintText.textContent = "Locked animation reference engine (src-anim/); agents author animated scene JS at t=0 with motion verification.";
+      } else if (m === "fixed-engine" && isIsoTrack) {
+        modeHintText.textContent = "Locked IsoForge 2000 isometric pixel engine (src-iso/); agents author SimCity 2000-style 2:1 cities with 90° rotation & Day/Sunset/Night.";
       } else if (m === "fixed-engine" && isBitmapTrack) {
         modeHintText.textContent = "Locked HD-2D Pixel Forge bitmap engine (src-bitmap/); agents author procedural pixel-art bitmaps, sprites & 3D diorama JS at t=0.";
       } else {
@@ -6625,8 +6660,11 @@
       }
       if (track === "custom") {
         const ck = customKindSelect ? customKindSelect.value : "art";
-        promptHintBadge.textContent = ck === "animation" ? "custom animation" : (ck === "bitmap" ? "custom bitmap" : "custom prompt");
+        promptHintBadge.textContent = ck === "animation" ? "custom animation" : (ck === "iso" ? "custom iso" : (ck === "bitmap" ? "custom bitmap" : "custom prompt"));
         promptHintText.textContent = "Your custom prompt runs across 1..N seeded copies using the full benchmark & verification pipeline.";
+      } else if (track === "iso") {
+        promptHintBadge.textContent = `SimCity 2000 iso · ${p}`;
+        promptHintText.textContent = "New York City (and any world) in crisp SimCity 2000 2:1 isometric pixel-art style — with 90° rotation (Q/E), Day/Golden/Night (L) & animated traffic.";
       } else if (track === "bitmap") {
         promptHintBadge.textContent = `HD-2D bitmap · ${p}`;
         promptHintText.textContent = "Same 24 world themes reimagined as Octopath-style HD-2D pixel-art bitmap 3D worlds with nearest-neighbor textures & animated sprites.";
@@ -6759,7 +6797,7 @@
         track,
         custom_prompt: track === "custom" ? customPrompt : "",
         custom_title: track === "custom" ? customTitle : "",
-        custom_kind: track === "custom" ? customKind : (track === "animation" ? "animation" : (track === "bitmap" ? "bitmap" : "art")),
+        custom_kind: track === "custom" ? customKind : (track === "animation" ? "animation" : (track === "iso" ? "iso" : (track === "bitmap" ? "bitmap" : "art"))),
         prompt_style: promptStyleSelect.value,
         model: isMulti ? "" : modelInput.value.trim(),
         export_model: exportModelInput.value.trim(),
@@ -7121,6 +7159,7 @@
       }
       catalogWorlds = cfg.worlds || [];
       catalogAnimations = cfg.animations || [];
+      catalogIsoWorlds = cfg.iso_worlds || [];
       savedCustomPrompts = Array.isArray(cfg.custom_prompts) ? cfg.custom_prompts : [];
       engineModelsCatalog = cfg.engine_models || {};
       maxAgents = Number(cfg.max_agents) || 24;
@@ -7724,7 +7763,7 @@
             <div class="run-card-id-row">
               <span class="run-card-id" title="Click to copy Run ID (${escHtml(r.path)})">${escHtml(r.run_id)}</span>
               <span class="run-tag mode-${escHtml(r.mode)}">${escHtml(r.mode)}</span>
-              ${(r.kind === "bitmap" || r.track === "bitmap") ? `<span class="run-tag" style="color:#7dd3fc;border-color:rgba(125,211,252,0.4);background:rgba(56,189,248,0.12)">HD-2D bitmap</span>` : ""}
+              ${(r.kind === "iso" || r.track === "iso") ? `<span class="run-tag" style="color:#6ee7b7;border-color:rgba(110,231,183,0.4);background:rgba(16,185,129,0.12)">SimCity 2000 iso</span>` : ((r.kind === "bitmap" || r.track === "bitmap") ? `<span class="run-tag" style="color:#7dd3fc;border-color:rgba(125,211,252,0.4);background:rgba(56,189,248,0.12)">HD-2D bitmap</span>` : "")}
               <span class="run-tag">${escHtml(r.prompt_style || "creative")}</span>
               ${r.source === "examples" ? `<span class="run-tag src-example">example</span>` : ""}
               ${r.effort ? `<span class="run-tag">${escHtml(r.effort)}</span>` : ""}
@@ -7740,7 +7779,7 @@
           <div class="run-card-meta">
             <span><strong>${escHtml(r.model)}</strong>${r.export_model ? ` <span class="run-tag mode-studio" title="Exported images &amp; videos use this stealth alias">export: ${escHtml(r.export_model)}</span>` : ""}${r.hardware ? ` · ${escHtml(r.hardware)}` : ""}</span>
             <span class="${builtCls}"><strong>${r.built_count}/${r.world_count}</strong> worlds</span>
-            ${r.rendered_voxels > 0 ? `<span><strong>${Number(r.rendered_voxels).toLocaleString()}</strong> ${(r.kind === "bitmap" || r.track === "bitmap") ? "bitmap px" : "voxels"}</span>` : ""}
+            ${r.rendered_voxels > 0 ? `<span><strong>${Number(r.rendered_voxels).toLocaleString()}</strong> ${(r.kind === "bitmap" || r.track === "bitmap" || r.kind === "iso" || r.track === "iso") ? "bitmap px" : "voxels"}</span>` : ""}
             ${r.output_tokens > 0 ? `<span><strong>${Number(r.output_tokens).toLocaleString()}</strong> tok</span>` : ""}
             ${r.parallel_tok_s > 0 ? `<span><strong>${Number(r.parallel_tok_s).toFixed(1)}</strong> tok/s</span>` : ""}
             ${r.prefill_tok_s > 0 ? `<span>pf <strong>${fmtCompactTokS(r.prefill_tok_s)}</strong> t/s</span>` : ""}
@@ -8078,7 +8117,7 @@
         item.innerHTML = `
           <div class="cmp-run-item-main">
             <div class="cmp-run-item-title">${escHtml(displayLabel)}${r.effort ? ` <span class="run-tag">${escHtml(r.effort)}</span>` : ""}</div>
-            <div class="cmp-run-item-sub">${escHtml(r.run_id)} · ${escHtml(r.mode)} · ${r.built_count}/${r.world_count}w${r.rendered_voxels ? ` · ${Number(r.rendered_voxels).toLocaleString()} ${(r.kind === "bitmap" || r.track === "bitmap") ? "px" : "vox"}` : ""}</div>
+            <div class="cmp-run-item-sub">${escHtml(r.run_id)} · ${escHtml(r.mode)} · ${r.built_count}/${r.world_count}w${r.rendered_voxels ? ` · ${Number(r.rendered_voxels).toLocaleString()} ${(r.kind === "bitmap" || r.track === "bitmap" || r.kind === "iso" || r.track === "iso") ? "px" : "vox"}` : ""}</div>
           </div>
           <div class="run-card-actions">${badgeHtml}</div>
         `;

@@ -439,12 +439,17 @@ def compile_stats(root=ROOT):
 
     track = catalog.run_track(run_cfg, world_list)
     is_anim = catalog.is_animation_world(run_cfg=run_cfg) or track == "animation" or (n > 0 and all(catalog.is_animation_world(w) for w in world_list))
-    is_bitmap = (not is_anim) and (
+    is_iso = (not is_anim) and (
+        catalog.is_iso_world(run_cfg=run_cfg)
+        or track == "iso"
+        or (n > 0 and all(catalog.is_iso_world(w) for w in world_list))
+    )
+    is_bitmap = (not is_anim) and (not is_iso) and (
         catalog.is_bitmap_world(run_cfg=run_cfg)
         or track == "bitmap"
         or (n > 0 and all(catalog.is_bitmap_world(w) for w in world_list))
     )
-    run_kind = "animation" if is_anim else ("bitmap" if is_bitmap else "art")
+    run_kind = "animation" if is_anim else ("iso" if is_iso else ("bitmap" if is_bitmap else "art"))
     bench_name = run_cfg.get("benchmark") or catalog.benchmark_title(n, track=track, kind=run_kind)
     rate_lo = min(per_agent_rates) if per_agent_rates else 0.0
     rate_hi = max(per_agent_rates) if per_agent_rates else 0.0
@@ -534,14 +539,22 @@ def compile_stats(root=ROOT):
 
     export_model = str(run_cfg.get("export_model") or "").strip()
     renderer_desc = run_cfg.get("renderer") or (
-        "WebGL 2 · HD-2D pixel-art bitmaps · 2.5D billboards · shadows · bloom · tilt-shift"
-        if is_bitmap
-        else ""
+        "IsoForge 2000 · 2:1 orthographic isometric pixel-art canvas · 90° rotation · Day/Golden/Night"
+        if is_iso
+        else (
+            "WebGL 2 · HD-2D pixel-art bitmaps · 2.5D billboards · 9-tap PCF shadows · tilt-shift DOF"
+            if is_bitmap
+            else ""
+        )
     )
     voxels_method = (
-        "Total procedural pixel-art bitmap texels authored across textures and animation frames in each HD-2D world (world.count / __BITMAP_WORLD__.texelCount)."
-        if is_bitmap
-        else "Instanced voxel cuboids submitted to the renderer in each final world (world.count / __VOXEL_BENCH__.count), counted once across shadow/reflection passes."
+        "Total isometric pixel-art tiles, building blocks, and sprite texels authored in each SimCity 2000-style world (world.count / __ISO_WORLD__.count)."
+        if is_iso
+        else (
+            "Total procedural pixel-art bitmap texels authored across textures and animation frames in each HD-2D world (world.count / __BITMAP_WORLD__.texelCount)."
+            if is_bitmap
+            else "Instanced voxel cuboids submitted to the renderer in each final world (world.count / __VOXEL_BENCH__.count), counted once across shadow/reflection passes."
+        )
     )
     stats = {
         "benchmark": bench_name,
@@ -627,7 +640,7 @@ def compile_stats(root=ROOT):
         },
     }
     (root / "benchmark-stats.json").write_text(json.dumps(stats, indent=2) + "\n", encoding="utf-8")
-    unit_label = "bitmap px" if is_bitmap else "voxels"
+    unit_label = "bitmap px" if (is_bitmap or is_iso) else "voxels"
     print(
         f"Wrote benchmark-stats.json · {n} worlds ({parallel_agents} parallel, mode={mode}) · "
         f"{stats['totals']['rendered_voxels']:,} {unit_label} · {total_output:,} tok · "

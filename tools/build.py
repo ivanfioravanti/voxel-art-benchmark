@@ -12,6 +12,7 @@ root = ROOT  # Legacy alias used by prepare_run.py and test_build_log.py
 SRC = ROOT / "src"
 SRC_ANIM = ROOT / "src-anim"
 SRC_BITMAP = ROOT / "src-bitmap"
+SRC_ISO = ROOT / "src-iso"
 RUN = catalog.load_run_config(ROOT)
 WORLDS = catalog.world_tuples(ROOT)
 worlds = [(wid, title) for _, wid, title in WORLDS]
@@ -23,6 +24,8 @@ def _resolve_src_dir(base_root, run_cfg=None):
         return candidate
     if catalog.is_animation_world(run_cfg=run_cfg) and (SRC_ANIM / "frame.html").is_file():
         return SRC_ANIM
+    if catalog.is_iso_world(run_cfg=run_cfg) and (SRC_ISO / "frame.html").is_file():
+        return SRC_ISO
     if catalog.is_bitmap_world(run_cfg=run_cfg) and (SRC_BITMAP / "frame.html").is_file():
         return SRC_BITMAP
     return SRC
@@ -81,7 +84,7 @@ def build(only=None, quiet=False):
         with build_log.step("build", name) as fields:
             target.write_bytes(after)
             if fields is not None and (base_root / name / "prompt.md").is_file():
-                fields.update(build_log.build_details(name, before, after))
+                fields.update(build_log.build_details(name, before, after, root=base_root))
         built.append(name)
         if not quiet:
             print(f"  built {name}: {len(after):,} bytes in {time.time()-t0:.2f}s")
