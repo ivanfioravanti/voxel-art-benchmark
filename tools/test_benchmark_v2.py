@@ -507,12 +507,15 @@ class ArenaMissionControlTests(unittest.TestCase):
                 dest_root=tmp,
             )
             mgr = arena.ArenaManager()
-            plan = mgr._build_postproc_plan(dest, include_film=True, film_jobs=2)
+            plan = mgr._build_postproc_plan(dest, include_film=True, film_jobs=8)
             names = [name for name, _, _ in plan]
             self.assertEqual(names, ["build", "verify", "capture", "stats", "sheet", "film", "gallery", "index"])
             film_cmd = dict((n, c) for n, c, _ in plan)["film"]
             self.assertIn("--reel", film_cmd)
-            self.assertIn("2", film_cmd)
+            self.assertEqual(film_cmd[film_cmd.index("--jobs") + 1], "2")
+            plan_def = mgr._build_postproc_plan(dest, include_film=True)
+            film_cmd_def = dict((n, c) for n, c, _ in plan_def)["film"]
+            self.assertEqual(film_cmd_def[film_cmd_def.index("--jobs") + 1], "2")
 
             # Scratch mode must ALSO include capture, sheet, and film (no src/frame.html required)
             dest_scratch = prepare_run.prepare(

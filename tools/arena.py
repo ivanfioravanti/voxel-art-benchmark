@@ -5193,8 +5193,9 @@ class ArenaManager:
         self.broadcast("state", snap)
         return snap
 
-    def _build_postproc_plan(self, run_dir, include_film=True, film_jobs=4):
+    def _build_postproc_plan(self, run_dir, include_film=True, film_jobs=2):
         run_dir = Path(run_dir)
+        film_jobs = max(1, min(2, int(film_jobs or 2)))
         py = sys.executable
         plan = []
         if (run_dir / "tools" / "build.py").is_file() and (run_dir / "src" / "frame.html").is_file():
@@ -5290,7 +5291,7 @@ class ArenaManager:
         self.broadcast("tick", snap)
         return snap
 
-    def start_finalize(self, run_dir=None, include_film=True, film_jobs=4, blocking=False, export_model=None):
+    def start_finalize(self, run_dir=None, include_film=True, film_jobs=2, blocking=False, export_model=None):
         target_dir = Path(run_dir).resolve() if run_dir else (Path(self.run_dir).resolve() if self.run_dir else None)
         if not target_dir or not target_dir.is_dir():
             raise ValueError("No active run directory to finalize")
@@ -5746,7 +5747,7 @@ class ArenaHub:
     def aggregate_snapshot(self, include_logs=False, session_id=None):
         return self.get_session(session_id).aggregate_snapshot(include_logs=include_logs)
 
-    def start_finalize(self, run_dir=None, include_film=True, film_jobs=4, blocking=False, session_id=None, export_model=None):
+    def start_finalize(self, run_dir=None, include_film=True, film_jobs=2, blocking=False, session_id=None, export_model=None):
         resolved_dir = resolve_local_run_dir(self.root, run_dir) if (run_dir and not Path(run_dir).is_absolute()) else run_dir
         return self.get_session(session_id).start_finalize(
             run_dir=resolved_dir,
@@ -6882,7 +6883,7 @@ def make_handler(manager, read_only_xr=False):
                     pp = hub.start_finalize(
                         run_dir=body.get("run_dir"),
                         include_film=bool(body.get("include_film", True)),
-                        film_jobs=int(body.get("film_jobs", 4)),
+                        film_jobs=max(1, min(2, int(body.get("film_jobs", 2)))),
                         session_id=sid,
                         export_model=body.get("export_model") if "export_model" in body else None,
                     )
@@ -7511,7 +7512,7 @@ def main():
     ap.add_argument("--parallel", type=int, default=0, help=f"Max concurrent agents for --demo (1..{MAX_AGENTS}; defaults to {DEFAULT_PARALLEL})")
     ap.add_argument("--pi-models", default=None, help="Explicit path to Pi models.json (defaults to ~/.pi/agent/models.json)")
     ap.add_argument("--finalize", default=None, help="Run post-production (build, verify, capture, stats, sheet, MP4s) on an existing run directory and exit")
-    ap.add_argument("--film-jobs", type=int, default=4, help="Parallel Chromium/ffmpeg workers for showcase MP4 rendering")
+    ap.add_argument("--film-jobs", type=int, default=2, help="Parallel Chromium/ffmpeg workers for showcase MP4 rendering (max 2)")
     ap.add_argument("--reload", action="store_true", help="Auto-restart server when tools/*.py or worlds.json change (defers while runs are active)")
     ap.add_argument("--no-reload", action="store_true", help="Disable auto-reload even when --reload is set")
     args = ap.parse_args()

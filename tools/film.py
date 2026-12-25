@@ -10,7 +10,7 @@ Usage:
   .venv/bin/python tools/film.py 3 7            # selected scene numbers or ids
   .venv/bin/python tools/film.py --reel         # highlight reel + showcases
   .venv/bin/python tools/film.py --reel --no-scenes
-  .venv/bin/python tools/film.py --jobs 4 --root runs/my-run
+  .venv/bin/python tools/film.py --jobs 2 --root runs/my-run
 """
 
 import argparse
@@ -39,6 +39,8 @@ PRESERVE_BUFFER_JS = """(() => {
 FFMPEG = shutil.which("ffmpeg") or "ffmpeg"
 FFPROBE = shutil.which("ffprobe") or "ffprobe"
 FPS = 30
+MAX_FILM_JOBS = 2
+DEFAULT_FILM_JOBS = 2
 SCENE_SECONDS = 14
 SCENE_FRAMES = FPS * SCENE_SECONDS
 REEL_SCENE_SECONDS = 3.0
@@ -388,7 +390,7 @@ def render_scene_worker(task):
     return meta
 
 
-def render_scene(scene_id, stats, jobs=4, root=ROOT):
+def render_scene(scene_id, stats, jobs=DEFAULT_FILM_JOBS, root=ROOT):
     scene = next(s for s in stats["scenes"] if s["id"] == scene_id)
     return render_scene_worker((scene_id, scene, stats, str(Path(root).resolve())))
 
@@ -499,7 +501,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("scenes", nargs="*", help="scene numbers (1-N) or ids")
     ap.add_argument("--reel", action="store_true")
-    ap.add_argument("--jobs", type=int, default=4)
+    ap.add_argument("--jobs", type=int, default=DEFAULT_FILM_JOBS)
     ap.add_argument("--no-scenes", action="store_true")
     ap.add_argument("--root", default=str(ROOT), help="run directory root")
     args = ap.parse_args()
@@ -520,13 +522,14 @@ def main():
         print(f"[reel] OK · {meta['frames']} frames · {meta['bytes']/1e6:.1f} MB · {meta['render_seconds']}s", flush=True)
     if not args.no_scenes:
         targets = selected or order
+        jobs = max(1, min(MAX_FILM_JOBS, int(args.jobs or DEFAULT_FILM_JOBS)))
         started = time.time()
-        if args.jobs <= 1 or len(targets) == 1:
+        if jobs <= 1 or len(targets) == 1:
             for sid in targets:
                 meta = render_scene(sid, stats, root=root)
                 print(f"[{sid}] OK · {meta['frames']} frames · {meta['bytes']/1e6:.1f} MB · {meta['render_seconds']}s", flush=True)
         else:
-            with ProcessPoolExecutor(max_workers=min(args.jobs, len(targets))) as pool:
+            with ProcessPoolExecutor(max_workers=min(jobs, len(targets))) as pool:
                 futs = {
                     pool.submit(
                         render_scene_worker,
