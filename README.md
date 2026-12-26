@@ -6,6 +6,16 @@ An open-ended **multi-style visual, spatial, parallel-throughput, and autonomous
 
 The benchmark defaults to **24 standalone creations built with 4 concurrent agents** (`--worlds 24 --parallel 4`) and scales cleanly to **any `--worlds N` (1–24 in [`worlds.json`](./worlds.json)) and `--parallel K` concurrency (1–24)** — while keeping the original Tier 1 Voxel worlds intact for apples-to-apples comparisons with earlier runs.
 
+## Poly-Graphic Benchmark Showcase — 24 Unique Rendering Styles (`--track poly`)
+
+All 24 standalone single-file HTML scenarios spanning **24 distinct rendering stacks** (GLSL SDF Raymarching, Storybook Watercolor, Inline Vector SVG, Photorealistic PBR 3D, Mode-7 Racer & Aerial Flight, Sumi-e Ink Scroll & Botanical, PS1 3D, Cel-Shaded 3D & 2D, Low-Poly Mesh, 2.5D Sprite-Stacking, Paper Craft 2.5D, Animated SVG, CRT Shader, Spider-Verse Halftone 3D, Translucent Gummy & SSS, GPU Curl-Noise Particles, Old-Master Chiaroscuro Oil, Impressionist Impasto, Cathedral Stained Glass, Claymation Stop-Motion, and Kinetic ASCII / ANSI Art) built from scratch with **0 browser errors**:
+
+[![Poly-Graphic Benchmark 24-Style Contact Sheet](./docs/images/poly-graphic-24-contact-sheet.webp)](./docs/images/poly-graphic-24-contact-sheet.webp)
+
+*`--track poly --worlds 24 --parallel 4 --mode scratch --prompt-style creative` · 24 standalone scenarios · 319,929 output tokens · 186.4 tok/s parallel (305.4 tok/s peak · 91.5% KV hit) · 28m 36s end-to-end · 0 browser errors.*
+
+---
+
 ## Live Mission Control & 3D World Previews
 
 https://github.com/user-attachments/assets/85538b2f-770f-4cf8-b5a3-097f439f63bf
