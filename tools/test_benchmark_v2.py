@@ -4690,7 +4690,8 @@ window.__POLY_BENCH__ = { ready: true, count: 42, style: 'isometric_vector_svg',
 
         html_txt = arena.ARENA_HTML.read_text(encoding="utf-8")
         self.assertIn(".field.hidden { display: none !important; }", html_txt)
-        self.assertIn('isoSizeField.classList.toggle("hidden", track !== "iso");', html_txt)
+        self.assertIn('setFieldVisible(isoCityField, track === "iso");', html_txt)
+        self.assertIn('setFieldVisible(isoSizeField, track === "iso");', html_txt)
         self.assertIn('value="poly">Poly-Graphic (24 · 24 Styles)</option>', html_txt)
         self.assertIn('value="mix">All-Styles Mix (24)</option>', html_txt)
         readme_txt = (catalog.ROOT / "README.md").read_text(encoding="utf-8")

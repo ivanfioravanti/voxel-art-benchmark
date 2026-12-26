@@ -1,10 +1,10 @@
-# N-World Voxel Art Benchmark (`AGENTS.md`)
+# PolyArt Benchmark (`AGENTS.md`)
 
-An open-ended visual, spatial, parallel-throughput, and autonomous-execution benchmark inspired by the viral *Voxel Pagoda* prompt.
+An open-ended multi-style visual, spatial, parallel-throughput, and autonomous-execution benchmark (formerly *Voxel Art Benchmark*, originally inspired by the viral *Voxel Pagoda* prompt), spanning 3D Voxels, HD-2D Pixel Art, SimCity 2000 Isometric Cities, Voxel Animation, 24 unique Poly-Graphic rendering stacks, and All-Styles Mix runs.
 
-By default, a benchmark run builds **all 24 standalone voxel art worlds with `4` concurrent agents** (`--worlds 24 --parallel 4`), and can be configured for **any world count (`--worlds N`, 1–24 in `worlds.json`) and concurrency (`--parallel K`, 1–24)** — including classic `8`-world or `16`-world runs for direct comparison with earlier runs.
+By default, a benchmark run builds **all 24 standalone scenarios with `4` concurrent agents** (`--worlds 24 --parallel 4`), and can be configured for **any count (`--worlds N`, 1–24 in `worlds.json`) and concurrency (`--parallel K`, 1–24)** — including classic `8`-world or `16`-world runs for direct comparison with earlier runs.
 
-Your job as the agent is to build every configured standalone voxel art world in this run (listed in `tools/run.json` or `worlds.json`), verify that every scene renders cleanly in a real browser, assemble a high-resolution contact sheet showing all worlds together, log structured performance and parallel-throughput telemetry to `benchmark-stats.json`, and produce X-ready MP4 showcase videos highlighting each creation's main features.
+Your job as the agent is to build every configured standalone creation in this run (listed in `tools/run.json` or `worlds.json`), verify that every scene renders cleanly in a real browser, assemble a high-resolution contact sheet (`contact-sheet.png` + 3-view animated `contact-sheet.gif`) showing all creations together, log structured performance and parallel-throughput telemetry to `benchmark-stats.json`, and produce X-ready MP4 showcase videos highlighting each creation's main features.
 
 ---
 
@@ -99,7 +99,7 @@ Produce a crisp, publication-ready contact sheet at the repository root:
   - Capture a clean, well-framed 16:9 hero screenshot of each scene with HUD/controls hidden so the artwork fills the frame.
   - Add a subtle, legible title label and creation stats for each tile (world number/name, rendered voxel count, output tokens, throughput, error count).
 - **Header / Footer**:
-  - Clean header banner naming the benchmark (`<N>-World Voxel Art Benchmark`), **model name**, `mode`, **parallel agent count**, and aggregate totals (total voxels, total output tokens, effective & peak parallel `tok/s`, KV-cache hit rate if available, total build time).
+  - Clean header banner naming the benchmark (`PolyArt Benchmark` / track title), **model name**, `mode`, **parallel agent count**, and aggregate totals (total voxels/elements, total output tokens, effective & peak parallel `tok/s`, KV-cache hit rate if available, total build time).
   - Dark neutral matte framing with thin consistent gutters so colors pop.
 - **Stats File (`benchmark-stats.json`)**:
   - Save structured per-scene and aggregate metrics: model name, hardware, mode, `world_count`, `parallel_agents`, rendered voxels, output/input/cache tokens, per-agent `tok/s`, effective `parallel_tok_s`, `peak_parallel_tok_s` (steady-state full-concurrency overlap), concurrency curve, call latency percentiles (`p50`/`p95`/`max`), FPS/load verification metrics, and file sizes.

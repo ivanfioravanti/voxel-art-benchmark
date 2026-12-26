@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Voxel Art Benchmark — Gallery &amp; Multi-Run Comparator</title>
+  <title>PolyArt Benchmark — Gallery &amp; Multi-Run Comparator</title>
   <style>
     :root {
       --bg: #0b0e14;
@@ -617,7 +617,7 @@
   <header>
     <div class="brand">
       <div class="brand-row">
-        <h1 id="benchTitle">Voxel Art Benchmark</h1>
+        <h1 id="benchTitle">PolyArt Benchmark</h1>
         <span id="modelPill" class="model-pill"><span class="model-dot"></span><span id="modelName"></span></span>
         <span id="modePill" class="mode-pill"></span>
         <div id="runTagsRow" class="run-tags" aria-label="Task tags for selected run"></div>
@@ -891,7 +891,7 @@
       window.__GALLERY_IS_BITMAP__ = isBitmap;
       window.__GALLERY_IS_POLY__ = isPolyOrMix;
       const n = activeScenes.length;
-      benchTitle.textContent = (data && data.benchmark) || (isPolyOrMix ? `Poly-Graphic Benchmark (${n} ${n === 1 ? "Scenario" : "Scenarios"})` : (isBitmap ? `HD-2D Bitmap Benchmark (${n} ${n === 1 ? "World" : "Worlds"})` : `${n}-World Voxel Art Benchmark`));
+      benchTitle.textContent = (data && data.benchmark) || (isPolyOrMix ? `PolyArt Benchmark (${n} ${n === 1 ? "Scenario" : "Scenarios"})` : (isBitmap ? `HD-2D Bitmap Benchmark (${n} ${n === 1 ? "World" : "Worlds"})` : `${n}-World Voxel Art Benchmark`));
       document.title = benchTitle.textContent;
 
       const shownModel = (data && (data.export_model || data.model)) || "";

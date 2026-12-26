@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Voxel Arena — 24-Agent Live Mission Control</title>
+  <title>PolyArt Arena — 24-Agent Live Mission Control</title>
   <style>
     :root {
       --bg: #070a10;
@@ -2802,7 +2802,7 @@
         <div class="field" title="Choose benchmark track: 24 Voxel Art Worlds, HD-2D Bitmap Worlds, SimCity 2000 Cities, Animation, Poly-Graphic (24 unique rendering styles), All-Styles Mix, or Custom Prompt">
           <label for="trackSelect">Track</label>
           <select id="trackSelect">
-            <option value="art" selected>Worlds (24)</option>
+            <option value="art" selected>Voxel Art (24)</option>
             <option value="bitmap">HD-2D Bitmap (24)</option>
             <option value="iso">SimCity 2000 Iso (24 Cities)</option>
             <option value="poly">Poly-Graphic (24 · 24 Styles)</option>
@@ -2811,19 +2811,19 @@
             <option value="custom">Custom Prompt</option>
           </select>
         </div>
-        <div id="polyStyleField" class="field hidden" title="Default: all 24 unique rendering styles (1 per pane). Or lock all panes to a single graphic rendering style.">
+        <div id="polyStyleField" class="field hidden" hidden title="Default: all 24 unique rendering styles (1 per pane). Or lock all panes to a single graphic rendering style.">
           <label for="polyStyleSelect">Style</label>
           <select id="polyStyleSelect">
             <option value="__all__" selected>All 24 Styles (1 per pane)</option>
           </select>
         </div>
-        <div id="isoCityField" class="field hidden" title="Default: 1 unique city per pane (up to 24 cities, like Voxel Worlds). Or lock all panes to a single city to compare models / reasoning levels.">
+        <div id="isoCityField" class="field hidden" hidden title="Default: 1 unique city per pane (up to 24 cities, like Voxel Worlds). Or lock all panes to a single city to compare models / reasoning levels.">
           <label for="isoCitySelect">Cities</label>
           <select id="isoCitySelect">
             <option value="__all__" selected>All 24 Cities (1 per pane)</option>
           </select>
         </div>
-        <div id="isoSizeField" class="field hidden" title="Target isometric map size (larger maps unlock more neighborhoods, landmarks, bridges, and urban detail)">
+        <div id="isoSizeField" class="field hidden" hidden title="Target isometric map size (larger maps unlock more neighborhoods, landmarks, bridges, and urban detail)">
           <label for="isoSizeSelect">Map</label>
           <select id="isoSizeSelect">
             <option value="48">48×48</option>
@@ -5593,6 +5593,7 @@
         backend: backendSelect.value,
         mode: modeSelect.value,
         track: trackSelect ? trackSelect.value : "art",
+        polyStyle: polyStyleSelect ? polyStyleSelect.value : "__all__",
         isoCity: isoCitySelect ? isoCitySelect.value : "__all__",
         isoSize: isoSizeSelect ? isoSizeSelect.value : "72",
         customPrompt: customPromptInput ? customPromptInput.value : "",
@@ -5644,6 +5645,9 @@
         }
         if (saved.mode) modeSelect.value = saved.mode;
         if (trackSelect) trackSelect.value = saved.track || "art";
+        if (polyStyleSelect && saved.polyStyle && Array.from(polyStyleSelect.options).some(o => o.value === saved.polyStyle)) {
+          polyStyleSelect.value = saved.polyStyle;
+        }
         if (isoCitySelect && saved.isoCity && Array.from(isoCitySelect.options).some(o => o.value === saved.isoCity)) {
           isoCitySelect.value = saved.isoCity;
         }
@@ -6538,7 +6542,11 @@
           (trackSelect && trackSelect.value === "bitmap") ||
           (trackSelect && trackSelect.value === "custom" && customKindSelect && customKindSelect.value === "bitmap")
         );
-        metaBits.push(isIsoShot ? "SimCity 2000 Isometric Benchmark" : (isBitmapShot ? "HD-2D Bitmap Benchmark" : "Voxel Art Benchmark"));
+        const isPolyShot = Boolean(
+          (lastState && (lastState.track === "poly" || lastState.track === "mix" || lastState.kind === "graphic")) ||
+          (trackSelect && (trackSelect.value === "poly" || trackSelect.value === "mix"))
+        );
+        metaBits.push(isPolyShot ? "PolyArt Benchmark" : (isIsoShot ? "SimCity 2000 Isometric Benchmark" : (isBitmapShot ? "HD-2D Bitmap Benchmark" : "Voxel Art Benchmark")));
         if (metaBits.length) {
           c.font = `500 ${Math.round(13.5 * sc)}px ${monoFont}`;
           c.fillStyle = "#8a9bb8";
@@ -6968,15 +6976,15 @@
       if (customPromptBar) {
         customPromptBar.classList.toggle("open", track === "custom");
       }
-      if (polyStyleField) {
-        polyStyleField.classList.toggle("hidden", track !== "poly");
-      }
-      if (isoCityField) {
-        isoCityField.classList.toggle("hidden", track !== "iso");
-      }
-      if (isoSizeField) {
-        isoSizeField.classList.toggle("hidden", track !== "iso");
-      }
+      const setFieldVisible = (el, visible) => {
+        if (!el) return;
+        el.classList.toggle("hidden", !visible);
+        el.hidden = !visible;
+        el.style.display = visible ? "" : "none";
+      };
+      setFieldVisible(polyStyleField, track === "poly");
+      setFieldVisible(isoCityField, track === "iso");
+      setFieldVisible(isoSizeField, track === "iso");
       if (modeSelect) {
         Array.from(modeSelect.options).forEach(opt => {
           if (opt.value === "fixed-engine" || opt.value === "studio") {
@@ -7029,14 +7037,14 @@
       const isIsoTrack = track === "iso" || (track === "custom" && customKindSelect && customKindSelect.value === "iso");
       const isBitmapTrack = track === "bitmap" || (track === "custom" && customKindSelect && customKindSelect.value === "bitmap");
       document.title = isMixTrack
-        ? "Poly-Graphic Mix Arena — All-Styles Mission Control"
+        ? "PolyArt Arena — All-Styles Mix Mission Control"
         : (isPolyTrack
-          ? "Poly-Graphic Arena — 24-Style Graphics Mission Control"
+          ? "PolyArt Arena — 24-Style Poly-Graphic Mission Control"
           : (isIsoTrack
-            ? "IsoForge Arena — SimCity 2000 Mission Control"
+            ? "PolyArt Arena — SimCity 2000 Iso Mission Control"
             : (isBitmapTrack
-              ? "Bitmap Arena — HD-2D Live Mission Control"
-              : "Voxel Arena — 24-Agent Live Mission Control")));
+              ? "PolyArt Arena — HD-2D Bitmap Mission Control"
+              : "PolyArt Arena — 24-Agent Live Mission Control")));
       modeHintBadge.textContent = m;
       if (isMixTrack || isPolyTrack) {
         modeHintText.textContent = m === "hybrid"

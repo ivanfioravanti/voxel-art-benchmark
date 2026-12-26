@@ -222,9 +222,9 @@ function titleBlock(c, opts, alpha = 1, slide = 0) {
   const benchUpper = (
     opts.benchmarkTitle ||
     (isMix
-      ? `${totalWorlds}-SCENARIO ALL-STYLES GRAPHIC MIX`
+      ? `${totalWorlds}-SCENARIO POLYART ALL-STYLES MIX`
       : (isPoly
-        ? `${totalWorlds}-SCENARIO POLY-GRAPHIC BENCHMARK`
+        ? `${totalWorlds}-SCENARIO POLYART BENCHMARK`
         : (isIso
           ? `${totalWorlds}-CITY SIMCITY 2000 ISOMETRIC BENCHMARK`
           : (isBmp ? `${totalWorlds}-WORLD HD-2D BITMAP BENCHMARK` : `${totalWorlds}-WORLD VOXEL ART BENCHMARK`))))
@@ -539,9 +539,9 @@ function drawIntro(t, opts) {
   c.fillStyle = shade(opts.accent || '#f5cd7e', 0.12);
   c.fillText(
     isMix
-      ? 'All-Styles Graphic Mix.'
+      ? 'PolyArt All-Styles Mix.'
       : (isPoly
-        ? 'One Poly-Graphic Benchmark.'
+        ? 'One PolyArt Benchmark.'
         : (isIso ? 'One SimCity 2000 Benchmark.' : (isBmp ? 'One Bitmap Benchmark.' : 'One Voxel Benchmark.'))),
     116,
     438

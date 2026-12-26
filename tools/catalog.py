@@ -1031,10 +1031,10 @@ def benchmark_title(world_count, track=DEFAULT_TRACK, kind="art"):
     k = str(kind or "art").strip().lower()
     if t == "mix":
         noun = "Scenario" if world_count == 1 else "Scenarios"
-        return f"All-Styles Graphic Mix Benchmark ({world_count} {noun})"
+        return f"PolyArt Benchmark — All-Styles Graphic Mix ({world_count} {noun})"
     if t == "poly" or (t == "custom" and k == "graphic"):
         noun = "Scenario" if world_count == 1 else "Scenarios"
-        return f"Poly-Graphic Benchmark ({world_count} {noun})"
+        return f"PolyArt Benchmark — Poly-Graphic ({world_count} {noun})"
     if t == "animation" or (t == "custom" and k == "animation"):
         noun = "Scenario" if world_count == 1 else "Scenarios"
         return f"Voxel Animation Benchmark ({world_count} {noun})"

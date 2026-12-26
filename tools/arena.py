@@ -1,4 +1,4 @@
-"""Live 1-to-24 Parallel Agent Mission Control server for the Voxel Art Benchmark.
+"""Live 1-to-24 Parallel Agent Mission Control server for the PolyArt Benchmark (formerly Voxel Art Benchmark).
 
 Starts up to 24 parallel coding agents (one per world), streams every agent's live coding
 output into its own browser pane over Server-Sent Events (SSE), displays live aggregated
@@ -6397,6 +6397,7 @@ def make_handler(manager, read_only_xr=False):
                 body = ARENA_HTML.read_bytes()
                 self.send_response(HTTPStatus.OK)
                 self.send_header("Content-Type", "text/html; charset=utf-8")
+                self.send_header("Cache-Control", "no-store, no-cache, must-revalidate")
                 self.send_header("Content-Length", str(len(body)))
                 self.end_headers()
                 self.wfile.write(body)
@@ -7556,7 +7557,7 @@ def main():
     scheme = "https" if use_https else "http"
     local_host = "127.0.0.1" if host in ("0.0.0.0", "::", "") else host
     url = f"{scheme}://{local_host}:{server.server_port}/"
-    print(f"Voxel Arena Mission Control running at {url} (max {MAX_AGENTS} parallel agents/session, up to {MAX_SESSIONS} sessions)", flush=True)
+    print(f"PolyArt Arena Mission Control running at {url} (max {MAX_AGENTS} parallel agents/session, up to {MAX_SESSIONS} sessions)", flush=True)
     if server.xr_info.get("ready_for_headset"):
         mode_tag = "Read-only WebXR Gallery (Vision Pro / Quest / VR)" if server.xr_info.get("read_only_sidecar") else "WebXR / Vision Pro / Quest LAN Gallery"
         print(f"🥽 {mode_tag}: {server.xr_info['lan_gallery_url']}", flush=True)
