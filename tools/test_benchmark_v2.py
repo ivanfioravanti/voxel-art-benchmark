@@ -819,6 +819,11 @@ class CreativePromptStyleTests(unittest.TestCase):
         self.assertEqual(qw["top_p"], 0.95)
         self.assertEqual(qw["top_k"], 20)
 
+        mg = catalog.resolve_model_defaults("Muse-Glimmer-1.5-30B-NVFP4")
+        self.assertEqual(mg["id"], "muse-glimmer")
+        self.assertEqual(mg["thinking"], "xhigh")
+        self.assertEqual(mg["effort"], "xhigh")
+
         fb = catalog.resolve_model_defaults("some-custom-local-llm")
         self.assertGreater(fb["temperature"], 0.0)
         self.assertEqual(fb["top_p"], 0.95)

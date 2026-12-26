@@ -90,6 +90,17 @@ MODEL_SAMPLING_DEFAULTS = [
         "effort": "high",
         "note": "OpenAI reasoning default (temp=1.0, reasoning effort=high)",
     },
+    {
+        "id": "muse-glimmer",
+        "label": "Muse Glimmer",
+        "patterns": ["muse-glimmer", "muse glimmer", "glimmer-1.5", "glimmer 1.5"],
+        "temperature": 1.0,
+        "top_p": 0.95,
+        "top_k": None,
+        "thinking": "xhigh",
+        "effort": "xhigh",
+        "note": "Muse Glimmer reasoning default (temp=1.0, top_p=0.95, reasoning effort=xhigh)",
+    },
 ]
 
 FALLBACK_SAMPLING_DEFAULT = {
