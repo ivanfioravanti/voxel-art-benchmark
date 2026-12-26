@@ -6,6 +6,8 @@ An open-ended **multi-style visual, spatial, parallel-throughput, and autonomous
 
 The benchmark defaults to **24 standalone creations built with 4 concurrent agents** (`--worlds 24 --parallel 4`) and scales cleanly to **any `--worlds N` (1–24 in [`worlds.json`](./worlds.json)) and `--parallel K` concurrency (1–24)** — while keeping the original Tier 1 Voxel worlds intact for apples-to-apples comparisons with earlier runs.
 
+> **1-Line Direct Agent Runs:** Because [`AGENTS.md`](./AGENTS.md) includes a built-in Quick-Start Protocol, you can launch any coding agent (Codex, Agy, Pi, Gemini CLI, etc.) in this repo and simply say **"Run a Poly-Graphic round"**, **"Run an All-Styles Mix round"**, or **"Run a SimCity 2000 round"** — the agent will ask how many scenarios/worlds you want (unless you already specified a count like *"4-style round"*), then auto-scaffold `runs/<run-id>/`, fan out parallel subagents, verify in headless Chromium, and generate `contact-sheet.png`, 3-view `contact-sheet.gif`, `benchmark-stats.json`, and MP4s automatically.
+
 ## Poly-Graphic Benchmark Showcase — 24 Unique Rendering Styles (`--track poly`)
 
 All 24 standalone single-file HTML scenarios spanning **24 distinct rendering stacks** (GLSL SDF Raymarching, Storybook Watercolor, Inline Vector SVG, Photorealistic PBR 3D, Mode-7 Racer & Aerial Flight, Sumi-e Ink Scroll & Botanical, PS1 3D, Cel-Shaded 3D & 2D, Low-Poly Mesh, 2.5D Sprite-Stacking, Paper Craft 2.5D, Animated SVG, CRT Shader, Spider-Verse Halftone 3D, Translucent Gummy & SSS, GPU Curl-Noise Particles, Old-Master Chiaroscuro Oil, Impressionist Impasto, Cathedral Stained Glass, Claymation Stop-Motion, and Kinetic ASCII / ANSI Art) built from scratch with **0 browser errors**:

@@ -8,6 +8,48 @@ Your job as the agent is to build every configured standalone creation in this r
 
 ---
 
+## One-Line Quick-Start Protocol (Direct Coding Agent Requests)
+
+When a user in the repository root asks you to run a benchmark round with a short prompt (e.g., *"Run a Poly-Graphic round"*, *"Run an All-Styles Mix round"*, *"Run a SimCity 2000 round"*, *"Run a Voxel Art round"*):
+
+1. **Confirm scenario/world count first (unless already specified)**:
+   - If the user did **not** specify a number (e.g., *"Run a Poly-Graphic round"*), ask **one brief question** asking how many scenarios/worlds (`N`, e.g., `4`, `8`, `16`, or `24` — or `1–4` for Animation) they want to run before scaffolding.
+   - If the user **already specified** a count or explicit scenario list (e.g., *"Run a Poly-Graphic 8-style round"*), skip asking and start immediately.
+   - Do **not** ask unnecessary questions about model, effort, or mode: auto-detect `--model "<your-active-model>"` and `--effort "<your-reasoning-level>"` (or omit `--effort` if unset) from your active session configuration, and use the track defaults below (`--parallel 4`, capped at `N`).
+2. **Map the user's request to `tools/prepare_run.py`** (use `.venv/bin/python` if present, else `python3`; pass the chosen `--worlds N` and `--parallel min(4, N)` unless the user overrides concurrency or passes specific scenario IDs via `--select`):
+
+| User Request | `--track` | Default `--mode` | Default `--worlds` | Deliverable per Worker |
+|---|---|---|---|---|
+| **"Run a Poly-Graphic round"** | `poly` | `scratch` | `24` (24 unique styles) | `<id>/index.html` (strictly match `prompt.md` stack) |
+| **"Run an All-Styles Mix round"** | `mix` | `scratch` | `24` (24 distinct styles) | `<id>/index.html` |
+| **"Run a Voxel Art round"** | `art` | `fixed-engine` | `24` | `src/<id>.js` (or `<id>/index.html` if `scratch`) |
+| **"Run an HD-2D Bitmap round"** | `bitmap` | `fixed-engine` | `24` | `src/<id>.js` (or `<id>/index.html` if `scratch`) |
+| **"Run a SimCity 2000 round"** | `iso` | `fixed-engine` | `24` | `src/<id>.js` (or `<id>/index.html` if `scratch`) |
+| **"Run a Voxel Animation round"** | `animation` | `fixed-engine` | `4` | `src/<id>.js` (or `<id>/index.html` if `scratch`) |
+
+3. **Scaffold an isolated run folder under `runs/`**:
+   ```bash
+   .venv/bin/python tools/prepare_run.py <track>-<N>-<YYYYMMDD-HHMMSS> \
+     --model "<your-model>" --effort "<your-effort>" \
+     --track <track> --worlds <N> --parallel <K> --mode <mode>
+   ```
+   All work happens strictly inside `runs/<run-id>/` — never overwrite the repository root.
+4. **Execute in parallel (`K` concurrent subagents, default `4`)**:
+   - Act as coordinator and dispatch up to `K` parallel subagents at a time (one scenario per subagent, strict per-scenario file ownership).
+   - Each worker reads `<id>/prompt.md` (plus `docs/SCENE_GUIDE.md` in `fixed-engine` mode), builds its creation, visually previews with `.venv/bin/python tools/preview.py <id>` (max `3` passes; inspect compact `.captures/agents/<id>/hero.jpg` & `strip.jpg`), passes `.venv/bin/python tools/verify.py <id>` with **0 browser errors**, and writes `.captures/agents/<id>/timing.json` (`started_at`, `finished_at`, `iterations`).
+5. **Finalize inside `runs/<run-id>/` and refresh the Gallery**:
+   ```bash
+   .venv/bin/python tools/capture.py
+   .venv/bin/python tools/stats.py
+   .venv/bin/python tools/sheet.py                  # builds contact-sheet.png + 3-view contact-sheet.gif
+   .venv/bin/python tools/film.py --reel --jobs 2   # builds showcase.mp4s + highlight-reel.mp4 (max 2 Chrome)
+   .venv/bin/python tools/verify.py --gallery
+   # From repo root:
+   .venv/bin/python tools/judge.py index            # registers the run in runs/index.json for Gallery
+   ```
+
+---
+
 ## Run Modes & Concurrency
 
 Check `tools/run.json` (created by `tools/prepare_run.py`) for the active run configuration:
@@ -93,7 +135,7 @@ For every active world `<folder>` in the run:
 
 Produce a crisp, publication-ready contact sheet at the repository root:
 
-- **File**: `contact-sheet.png`
+- **Files**: `contact-sheet.png` (high-res static grid) and `contact-sheet.gif` (3-view animated GIF showing 3 distinct angles/beats per scenario, generated automatically by `tools/sheet.py`).
 - **Layout**: Balanced landscape grid adapted to `N` (`4 × 4` for 16 worlds, `4 × 2` at `3840 × 2160` for 8 worlds, `6 × 4` for 24 worlds).
 - **Per-tile presentation**:
   - Capture a clean, well-framed 16:9 hero screenshot of each scene with HUD/controls hidden so the artwork fills the frame.
@@ -133,6 +175,6 @@ Before declaring the benchmark run complete, verify:
 
 - [ ] All configured `<folder>/index.html` files exist, are self-contained single HTML files, and pass `tools/verify.py` with zero runtime/console errors.
 - [ ] `benchmark-stats.json` exists with complete per-scene metrics and parallel throughput telemetry.
-- [ ] `contact-sheet.png` exists, is visually inspected, and cleanly shows all configured worlds framed and labeled.
+- [ ] `contact-sheet.png` and `contact-sheet.gif` exist, are visually inspected, and cleanly show all configured worlds framed and labeled.
 - [ ] All `<folder>/showcase.mp4` files exist, play cleanly (`h264`, `yuv420p`, `faststart`), highlight key features, and have zero blank/corrupted frames.
 - [ ] `highlight-reel.mp4` (if generated) plays cleanly and showcases all configured worlds.
